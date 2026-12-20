@@ -93,11 +93,28 @@ export default function CompactContextMenu({ position, items, onClose, paletteSt
 
     return groups
   }, [items])
+  const columns = useMemo(() => {
+    if (menuGroups.length < 2) return [menuGroups]
+    const weights = menuGroups.map(group => 1 + group.entries.filter(entry => !entry.item.separator).length)
+    const total = weights.reduce((sum, weight) => sum + weight, 0)
+    let split = 1
+    let left = 0
+    let best = Infinity
+    for (let i = 1; i < weights.length; i++) {
+      left += weights[i - 1]
+      const imbalance = Math.abs(total - 2 * left)
+      if (imbalance < best) {
+        best = imbalance
+        split = i
+      }
+    }
+    return [menuGroups.slice(0, split), menuGroups.slice(split)]
+  }, [menuGroups])
   const [activeItemIndex, setActiveItemIndex] = useState<number>(() => enabledActionIndices[0] ?? -1)
 
   const focusIndex = useCallback((index: number) => {
     setActiveItemIndex(index)
-    itemRefs.current[index]?.focus({ preventScroll: true })
+    itemRefs.current[index]?.focus()
   }, [])
 
   const moveActiveItem = useCallback((direction: 1 | -1) => {
@@ -178,6 +195,25 @@ export default function CompactContextMenu({ position, items, onClose, paletteSt
           event.stopPropagation()
           onClose()
           return
+        case 'ArrowLeft':
+        case 'ArrowRight': {
+          const current = document.activeElement
+          if (!(current instanceof HTMLButtonElement) || !menuRef.current?.contains(current)) return
+          const column = current.closest('.menu-column')
+          const other = event.key === 'ArrowLeft' ? column?.previousElementSibling : column?.nextElementSibling
+          if (!other || other.getBoundingClientRect().left === column?.getBoundingClientRect().left) return
+          const y = current.getBoundingClientRect().top
+          const nearest = enabledActionIndices
+            .filter(index => other.contains(itemRefs.current[index]))
+            .sort((a, b) => Math.abs(itemRefs.current[a]!.getBoundingClientRect().top - y)
+              - Math.abs(itemRefs.current[b]!.getBoundingClientRect().top - y))[0]
+          if (nearest !== undefined) {
+            event.preventDefault()
+            event.stopPropagation()
+            focusIndex(nearest)
+          }
+          return
+        }
         case 'ArrowDown':
           event.preventDefault()
           event.stopPropagation()
@@ -208,7 +244,8 @@ export default function CompactContextMenu({ position, items, onClose, paletteSt
       }
     }
 
-    const handleScroll = () => {
+    const handleScroll = (event: Event) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return
       onClose()
     }
 
@@ -287,72 +324,74 @@ export default function CompactContextMenu({ position, items, onClose, paletteSt
   const menu = (
     <div
       ref={menuRef}
-      className="puzzle-context-menu"
+      className={columns.length > 1 ? 'puzzle-context-menu menu-wide' : 'puzzle-context-menu'}
       role="menu"
       aria-orientation="vertical"
       tabIndex={-1}
       style={{ ...paletteStyle, left: position.x, top: position.y }}
     >
-      {menuGroups.map((group) => (
-        <div
-          key={group.key}
-          className="puzzle-context-menu-group"
-          role="group"
-          aria-label={group.title ?? undefined}
-        >
-          {group.title && (
-            <div className="puzzle-context-menu-group-title" role="presentation">
-              <span className="puzzle-context-menu-group-label">{group.title}</span>
-            </div>
-          )}
-          <div className="puzzle-context-menu-group-panel" role="presentation">
-            {group.entries.map(({ item, index }) => {
-              if (item.separator) {
-                return (
-                  <div
-                    key={`sep-${index}`}
-                    className="puzzle-context-menu-separator"
-                    data-emphasis={item.emphasis}
-                    role="separator"
-                  />
-                )
-              }
+      {columns.map(column => (
+        <div key={column[0]?.key} className="menu-column" role="presentation">
+          {column.map(group => (
+            <div
+              key={group.key}
+              className="puzzle-context-menu-group"
+              role="group"
+              aria-label={group.title ?? undefined}
+            >
+              {group.title && (
+                <div className="puzzle-context-menu-group-title" role="presentation">
+                  <span className="puzzle-context-menu-group-label">{group.title}</span>
+                </div>
+              )}
+              <div className="puzzle-context-menu-group-panel" role="presentation">
+                {group.entries.map(({ item, index }) => {
+                  if (item.separator) {
+                    return (
+                      <div
+                        key={`sep-${index}`}
+                        className="puzzle-context-menu-separator"
+                        data-emphasis={item.emphasis}
+                        role="separator"
+                      />
+                    )
+                  }
 
-              return (
-                <button
-                  key={`${item.label}-${item.meta ?? index}`}
-                  type="button"
-                  role="menuitem"
-                  className="puzzle-context-menu-item"
-                  data-active={activeItemIndex === index ? 'true' : undefined}
-                  disabled={item.disabled}
-                  tabIndex={item.disabled ? -1 : activeItemIndex === index ? 0 : -1}
-                  ref={(element) => {
-                    itemRefs.current[index] = element
-                  }}
-                  onFocus={() => {
-                    if (!item.disabled) {
-                      setActiveItemIndex(index)
-                    }
-                  }}
-                  onMouseEnter={() => {
-                    if (!item.disabled) {
-                      setActiveItemIndex(index)
-                    }
-                  }}
-                  onClick={() => handleItemClick(item.onClick)}
-                  data-app-tooltip={item.meta ? `${item.label} (${item.meta}).` : item.label}
-                  data-app-tooltip-align="start"
-                >
-                  <span className="puzzle-context-menu-content">
-                    <ContextMenuIcon name={item.icon} />
-                    <span className="puzzle-context-menu-label">{item.label}</span>
-                  </span>
-                  {item.meta ? <kbd className="puzzle-context-menu-hotkey">{item.meta}</kbd> : null}
-                </button>
-              )
-            })}
-          </div>
+                  return (
+                    <button
+                      key={`${item.label}-${item.meta ?? index}`}
+                      type="button"
+                      role="menuitem"
+                      className="puzzle-context-menu-item"
+                      data-active={activeItemIndex === index ? 'true' : undefined}
+                      disabled={item.disabled}
+                      tabIndex={item.disabled ? -1 : activeItemIndex === index ? 0 : -1}
+                      ref={(element) => {
+                        itemRefs.current[index] = element
+                      }}
+                      onFocus={() => {
+                        if (!item.disabled) {
+                          setActiveItemIndex(index)
+                        }
+                      }}
+                      onMouseMove={() => {
+                        if (!item.disabled) {
+                          setActiveItemIndex(index)
+                        }
+                      }}
+                      onClick={() => handleItemClick(item.onClick)}
+                    >
+                      <span className="puzzle-context-menu-content">
+                        <ContextMenuIcon name={item.icon} />
+                        <span className="puzzle-context-menu-label">{item.label}</span>
+                      </span>
+                      {item.meta ? <kbd className="puzzle-context-menu-hotkey">{item.meta}</kbd> : null}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       ))}
     </div>

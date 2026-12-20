@@ -111,17 +111,16 @@ export function getStatsDifficultyKey(config: Pick<PuzzleConfig, 'rows' | 'cols'
   return `${config.rows}x${config.cols}`
 }
 
-export function buildStatsDifficultyColorMap(rows: DifficultyReportRow[]): Map<string, string> {
-  let colorIndex = 0
-
+export function buildStatsDifficultyColorMap(rows: DifficultyReportRow[], includeUnsolved = false): Map<string, string> {
   return rows.reduce<Map<string, string>>((colorMap, row) => {
-    if (row.solveCount <= 0) return colorMap
+    if (!includeUnsolved && row.solveCount <= 0) return colorMap
 
+    const levelIndex = DIFFICULTY_OPTIONS.findIndex(option => option.key === row.option.key)
+    const colorIndex = levelIndex < 0 ? colorMap.size : levelIndex
     colorMap.set(
       getStatsDifficultyKey(row.option),
       STATS_DIFFICULTY_COLORS[colorIndex % STATS_DIFFICULTY_COLORS.length]
     )
-    colorIndex += 1
 
     return colorMap
   }, new Map())
@@ -243,6 +242,11 @@ export function formatTime(seconds: number): string {
   const mins = Math.floor(seconds / 60)
   const secs = seconds % 60
   return `${mins}:${secs.toString().padStart(2, '0')}`
+}
+
+export function formatSeriesTimeDelta(delta: number): string {
+  if (delta === 0) return 'Gleich'
+  return `${formatTime(Math.abs(delta))} ${delta < 0 ? 'schneller' : 'langsamer'}`
 }
 
 export function formatDuration(seconds: number): string {

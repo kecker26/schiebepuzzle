@@ -96,6 +96,7 @@ import { usePuzzleKeyboardShortcuts } from './puzzle/usePuzzleKeyboardShortcuts.
 import { usePuzzleSolverWorker } from './puzzle/usePuzzleSolverWorker.ts'
 import { shouldPreserveNativeContextMenu } from '../utils/contextWindow.ts'
 import '../styles/screens/puzzle.css'
+import '../styles/screens/puzzle-layout.css'
 interface PuzzleScreenProps {
   image: string
   config: PuzzleConfig
@@ -2880,11 +2881,23 @@ export default function PuzzleScreen({
           </div>
         )}
 
-        <div className="puzzle-main-layout">
-            <PuzzleLeftPanel
-              config={config}
-              moveCount={moveCount}
+        <div
+          className="puzzle-main-layout"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || !(event.target instanceof Element)) return
+            const details = event.target.closest('details[open]')
+            if (!(details instanceof HTMLDetailsElement)) return
+            event.preventDefault()
+            event.stopPropagation()
+            details.open = false
+            details.querySelector('summary')?.focus()
+          }}
+        >
+          <PuzzleLeftPanel
+            config={config}
+            moveCount={moveCount}
             actionMoves={runMetrics.actionMoves}
+            boardCaption={boardCaption}
             optimalMoveSummary={optimalMoveSummary}
             isImprovingStartSolution={isImprovingStartSolution}
             challengeTarget={challengeTarget}
@@ -2925,33 +2938,33 @@ export default function PuzzleScreen({
             onToggleGhostPreview={toggleGhostPreviewVisibility}
             onToggleHeatmapOverlay={toggleHeatmapOverlayVisibility}
             onShowTileNumbers={handleShowTileNumbers}
-              onGhostPreviewModeChange={handleGhostPreviewModeChange}
-              onGhostPreviewScopeChange={handleGhostPreviewScopeChange}
-              onGhostPreviewMotionChange={handleGhostPreviewMotionChange}
-              onToggleGhostPreviewProgressive={toggleGhostPreviewProgressive}
-              onGhostPreviewWeightChange={handleGhostPreviewWeightChange}
-              onHeatmapModeChange={handleHeatmapModeChange}
-              onHeatmapIntensityChange={handleHeatmapIntensityChange}
-              onToggleHeatmapDistances={toggleHeatmapDistancesVisibility}
-              onToggleHeatmapTargetPath={toggleHeatmapTargetPathVisibility}
-              onUndo={handleUndoMove}
-              onRedo={handleRedoMove}
-              onQuit={handleQuitPuzzle}
-              onOpenHelp={onOpenHelp}
-              actionButtonRefs={{
-                hint: hintButtonRef,
-                suggestedMove: suggestedMoveButtonRef,
-                preview: previewToggleButtonRef,
-                ghostPreview: ghostPreviewButtonRef,
-                heatmap: heatmapButtonRef,
-                tileNumbers: tileNumbersButtonRef,
-                undo: undoButtonRef,
-                redo: redoButtonRef,
-                helpTrigger: helpTriggerButtonRef,
-                pause: pauseButtonRef,
-                quit: quitButtonRef,
-              }}
-            />
+            onGhostPreviewModeChange={handleGhostPreviewModeChange}
+            onGhostPreviewScopeChange={handleGhostPreviewScopeChange}
+            onGhostPreviewMotionChange={handleGhostPreviewMotionChange}
+            onToggleGhostPreviewProgressive={toggleGhostPreviewProgressive}
+            onGhostPreviewWeightChange={handleGhostPreviewWeightChange}
+            onHeatmapModeChange={handleHeatmapModeChange}
+            onHeatmapIntensityChange={handleHeatmapIntensityChange}
+            onToggleHeatmapDistances={toggleHeatmapDistancesVisibility}
+            onToggleHeatmapTargetPath={toggleHeatmapTargetPathVisibility}
+            onUndo={handleUndoMove}
+            onRedo={handleRedoMove}
+            onQuit={handleQuitPuzzle}
+            onOpenHelp={onOpenHelp}
+            actionButtonRefs={{
+              hint: hintButtonRef,
+              suggestedMove: suggestedMoveButtonRef,
+              preview: previewToggleButtonRef,
+              ghostPreview: ghostPreviewButtonRef,
+              heatmap: heatmapButtonRef,
+              tileNumbers: tileNumbersButtonRef,
+              undo: undoButtonRef,
+              redo: redoButtonRef,
+              helpTrigger: helpTriggerButtonRef,
+              pause: pauseButtonRef,
+              quit: quitButtonRef,
+            }}
+          />
 
           <div className="puzzle-content-area">
             <div className={`puzzle-board-stage${isBoardFocused ? ' is-board-focused' : ''}`}>
@@ -2969,7 +2982,7 @@ export default function PuzzleScreen({
                       ref={canvasRef}
                       className={`puzzle-canvas${isInteractionLocked ? ' is-locked' : ''}`}
                       data-page-primary-focus="true"
-                      data-tab-actionable="true"
+                      data-tab-actionable={isPaused ? undefined : 'true'}
                       style={canvasDisplaySize ? { width: '100%', height: '100%' } : undefined}
                       onClick={handleCanvasClick}
                       onFocus={() => setIsBoardFocused(true)}
@@ -3022,13 +3035,13 @@ export default function PuzzleScreen({
                       style={canvasDisplaySize ? { width: '100%', height: '100%' } : undefined}
                       aria-hidden="true"
                     />
-                    {isPaused && (
-                      <PuzzlePauseOverlay
-                        elapsedTime={elapsedTime}
-                        onResume={resumePuzzle}
-                      />
-                    )}
                   </div>
+                  {isPaused && (
+                    <PuzzlePauseOverlay
+                      elapsedTime={elapsedTime}
+                      onResume={resumePuzzle}
+                    />
+                  )}
                 </div>
               </div>
               <p id={boardDescriptionId} className="visually-hidden">
@@ -3063,6 +3076,7 @@ export default function PuzzleScreen({
         <AnimatePresence initial={false}>
           {isRestartConfirmOpen && (
             <PuzzleRestartConfirmDialog
+              round={{ label: `${config.rows} × ${config.cols} · ${difficultyLabel}`, moves: moveCount, elapsedTime }}
               onCancel={closeRestartConfirm}
               onConfirm={confirmRestartPuzzle}
               confirmButtonRef={restartConfirmButtonRef}

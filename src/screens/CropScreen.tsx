@@ -1,10 +1,11 @@
+import { Check, Hand } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 import { type AppContextMenuHandler, type AppContextMenuRequest } from '../app/appContextMenu.ts'
 import { handleDirectionalFocusNavigation } from '../app/directionalFocusNavigation.ts'
-import { handleSelectEnterKeyDown } from '../app/formControlUtils.ts'
+import StartScreenBrand from '../components/StartScreenBrand.tsx'
 import { isEditableTarget } from '../app/keyboardShortcutUtils.ts'
-import CropScreenIcon, { type CropScreenIconName } from '../components/CropScreenIcon.tsx'
+import CropScreenIcon from '../components/CropScreenIcon.tsx'
 import CompactContextMenu, { type ContextMenuItem, type ContextMenuPosition } from '../components/CompactContextMenu.tsx'
 import AnimatedButton from '../motion/AnimatedButton.tsx'
 import AnimatedReveal from '../motion/AnimatedReveal.tsx'
@@ -17,14 +18,14 @@ import {
   exportCroppedImage,
   exportFullImage,
   getCropViewportSize,
-  renderCropPreview,
 } from '../services/CropService.ts'
 import { type RandomImageSourceInfo } from '../services/RandomImageService.ts'
 import ErrorToast from '../components/ErrorToast.tsx'
+import '../styles/screens/start.css'
 import '../styles/screens/crop.css'
 import { PuzzleConfig } from '../types/index'
 import { shouldPreserveNativeContextMenu } from '../utils/contextWindow.ts'
-import { DIFFICULTY_OPTIONS, getDifficultyOption } from '../utils/puzzleDifficulty.ts'
+import { DIFFICULTY_OPTIONS } from '../utils/puzzleDifficulty.ts'
 
 interface CropScreenProps {
   image: string
@@ -80,7 +81,7 @@ export default function CropScreen({
   const KEYBOARD_ZOOM_STEP = 0.1
   const KEYBOARD_ZOOM_STEP_LARGE = 0.25
   const screenRef = useRef<HTMLDivElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const frameRef = useRef<HTMLDivElement>(null)
   const previewStageRef = useRef<HTMLDivElement>(null)
   const activeDifficultyButtonRef = useRef<HTMLButtonElement>(null)
   const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null)
@@ -97,17 +98,10 @@ export default function CropScreen({
   const [isDragging, setIsDragging] = useState(false)
   const [imageLoadError, setImageLoadError] = useState(false)
   const [contextMenuPosition, setContextMenuPosition] = useState<ContextMenuPosition | null>(null)
-  const [cropPreviewDisplaySize, setCropPreviewDisplaySize] = useState(320)
 
   const zoomPercent = Math.round((transform.zoom - 1) * 100)
   const cropAspectRatio = 1
   const viewportSize = useMemo(() => getCropViewportSize(cropAspectRatio), [])
-  const modeIconName: CropScreenIconName = useFullImage ? 'maximize' : 'crop'
-  const hintIconName: CropScreenIconName = useFullImage ? 'maximize' : 'move'
-  const selectedDifficulty = getDifficultyOption(config)
-  const selectedDifficultyLabel = selectedDifficulty
-    ? `${selectedDifficulty.label} ${selectedDifficulty.description}`
-    : `${config.rows}x${config.cols}`
   const previewTileCount = config.rows * config.cols
   const fullImageRotationDeg = ((transform.rotationDeg % 360) + 360) % 360
   const hasReplayCrop = replayCropTransform !== null
@@ -138,12 +132,16 @@ export default function CropScreen({
   useEffect(() => {
     let isCancelled = false
 
+    setSourceImage(null)
+    setImageLoadError(false)
     const loadedImage = new Image()
     loadedImage.onload = () => {
       if (isCancelled) return
       setSourceImage(loadedImage)
-      setImageLoadError(false)
-      const nextTransform = initialTransformRef.current ?? createDefaultCropTransform()
+      const initial = initialTransformRef.current ?? createDefaultCropTransform()
+      const nextTransform = initialUseFullImageRef.current
+        ? initial
+        : clampCropTransform(loadedImage, viewportSize.width, viewportSize.height, initial).transform
       transformRef.current = nextTransform
       useFullImageRef.current = initialUseFullImageRef.current
       setTransform(nextTransform)
@@ -161,7 +159,7 @@ export default function CropScreen({
     return () => {
       isCancelled = true
     }
-  }, [image])
+  }, [image, viewportSize])
 
   useEffect(() => {
     onSessionDraftChange?.({
@@ -223,64 +221,25 @@ export default function CropScreen({
     }
   }, [onBack])
 
-  useEffect(() => {
-    if (useFullImage) return
-    if (!canvasRef.current || !sourceImage) return
-    const canvas = canvasRef.current
-    canvas.width = viewportSize.width
-    canvas.height = viewportSize.height
-
-    try {
-      const bounded = renderCropPreview(canvas, sourceImage, transform)
-      const next = bounded.transform
-      const hasChanged =
-        Math.abs(next.zoom - transform.zoom) > 0.0001 ||
-        Math.abs(next.rotationDeg - transform.rotationDeg) > 0.0001 ||
-        Math.abs(next.offsetX - transform.offsetX) > 0.0001 ||
-        Math.abs(next.offsetY - transform.offsetY) > 0.0001
-
-      if (hasChanged) {
-        transformRef.current = next
-        setTransform(next)
-      }
-    } catch {
-      // noop
-    }
-  }, [sourceImage, transform, viewportSize.width, viewportSize.height, useFullImage])
-
-  useEffect(() => {
-    if (useFullImage || !sourceImage) return
-
-    const wrapper = previewStageRef.current?.parentElement
-    if (!wrapper) return
-
-    const updatePreviewSize = () => {
-      const computed = window.getComputedStyle(wrapper)
-      const horizontalPadding = parseFloat(computed.paddingLeft) + parseFloat(computed.paddingRight)
-      const verticalPadding = parseFloat(computed.paddingTop) + parseFloat(computed.paddingBottom)
-      const availableWidth = wrapper.clientWidth - horizontalPadding
-      const availableHeight = wrapper.clientHeight - verticalPadding
-      const nextSize = Math.round(Math.max(220, Math.min(560, availableWidth, availableHeight)))
-
-      setCropPreviewDisplaySize((previousSize) => (
-        Math.abs(previousSize - nextSize) > 1 ? nextSize : previousSize
-      ))
-    }
-
-    updatePreviewSize()
-
-    const observer = new ResizeObserver(updatePreviewSize)
-    observer.observe(wrapper)
-    window.addEventListener('resize', updatePreviewSize)
-
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', updatePreviewSize)
-    }
-  }, [sourceImage, useFullImage])
+  // The frame uses the same fixed coordinate space as export and saved drafts.
+  // Show the original photo beyond its edges without changing the saved crop.
+  const preview = sourceImage && !useFullImage
+    ? clampCropTransform(sourceImage, viewportSize.width, viewportSize.height, transform)
+    : null
+  const isQuarterTurn = fullImageRotationDeg % 180 === 90
+  const imageRatio = sourceImage ? sourceImage.width / sourceImage.height : 1
+  const frameRatio = useFullImage ? (isQuarterTurn ? 1 / imageRatio : imageRatio) : 1
+  const photoStyle = {
+    width: preview && sourceImage
+      ? `${100 * sourceImage.width * preview.metrics.appliedScale / viewportSize.width}%`
+      : isQuarterTurn ? `${100 * imageRatio}%` : '100%',
+    left: `${50 + 100 * (preview?.transform.offsetX ?? 0) / viewportSize.width}%`,
+    top: `${50 + 100 * (preview?.transform.offsetY ?? 0) / viewportSize.height}%`,
+    transform: `translate(-50%, -50%) rotate(${fullImageRotationDeg}deg)`,
+  }
 
   const handleConfirm = () => {
-    if (!sourceImage) return
+    if (!sourceImage || imageLoadError || isFetchingRandom) return
     const confirmedTransform = transformRef.current
     const confirmedUseFullImage = useFullImageRef.current
 
@@ -362,9 +321,14 @@ export default function CropScreen({
   }
 
   const setCropMode = (nextUseFullImage: boolean) => {
+    if (nextUseFullImage === useFullImageRef.current) return
     setIsUsingOriginalCrop(false)
     useFullImageRef.current = nextUseFullImage
     setUseFullImage(nextUseFullImage)
+    if (!nextUseFullImage) {
+      transformRef.current = applyClampedTransform(transformRef.current)
+      setTransform(transformRef.current)
+    }
     dragRef.current = null
     setIsDragging(false)
   }
@@ -442,14 +406,12 @@ export default function CropScreen({
     })
   }
 
-  const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (useFullImage) return
-    if (!sourceImage || !canvasRef.current) return
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (useFullImage || !event.isPrimary || !sourceImage || !frameRef.current) return
     if (event.pointerType === 'mouse' && event.button !== 0) return
 
     previewStageRef.current?.focus({ preventScroll: true })
-    const canvas = canvasRef.current
-    canvas.setPointerCapture(event.pointerId)
+    event.currentTarget.setPointerCapture(event.pointerId)
     dragRef.current = {
       pointerId: event.pointerId,
       lastX: event.clientX,
@@ -458,36 +420,29 @@ export default function CropScreen({
     setIsDragging(true)
   }
 
-  const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!dragRef.current || !canvasRef.current) return
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current || !frameRef.current) return
     if (dragRef.current.pointerId !== event.pointerId) return
 
-    const canvas = canvasRef.current
-    const rect = canvas.getBoundingClientRect()
+    const rect = frameRef.current.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return
 
-    const scaleX = canvas.width / rect.width
-    const scaleY = canvas.height / rect.height
+    const scaleX = viewportSize.width / rect.width
+    const scaleY = viewportSize.height / rect.height
     const deltaX = (event.clientX - dragRef.current.lastX) * scaleX
     const deltaY = (event.clientY - dragRef.current.lastY) * scaleY
 
     dragRef.current.lastX = event.clientX
     dragRef.current.lastY = event.clientY
 
-    setIsUsingOriginalCrop(false)
-    const nextTransform = {
-      ...transformRef.current,
-      offsetX: transformRef.current.offsetX + deltaX,
-      offsetY: transformRef.current.offsetY + deltaY,
-    }
-    transformRef.current = nextTransform
-    setTransform(nextTransform)
+    handleNudgeCrop(deltaX, deltaY)
   }
 
-  const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!canvasRef.current) return
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     if (dragRef.current?.pointerId !== event.pointerId) return
-    canvasRef.current.releasePointerCapture(event.pointerId)
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
     dragRef.current = null
     setIsDragging(false)
   }
@@ -592,7 +547,7 @@ export default function CropScreen({
   }
 
   const handleFetchRandomWithCurrentQuery = () => {
-    if (!onFetchNewRandomImage) return
+    if (!onFetchNewRandomImage || isFetchingRandom) return
 
     if (trimmedRandomImageQuery) {
       onFetchNewRandomImage(trimmedRandomImageQuery)
@@ -672,39 +627,29 @@ export default function CropScreen({
 
   return (
     <div ref={screenRef} className="crop-screen" data-page-focus-root="true" onContextMenu={handleOpenContextWindow}>
+      <StartScreenBrand onHome={onGoToStartScreen} />
       <AnimatedStaggerGroup className="crop-container" level="medium">
-        <AnimatedReveal as="header" level="medium">
-          <div className="crop-header">
-            <div className="crop-header-title">
-              <span className="crop-title-icon-shell" aria-hidden="true">
-                <CropScreenIcon name="scan" className="crop-title-icon" />
-              </span>
-              <div>
-                <span className="crop-kicker">Puzzle vorbereiten</span>
-                <h2>Einstellungen</h2>
-              </div>
-            </div>
-            {isRandomImage && randomImageSource?.label && (
-              <div className="crop-source-row">
-                <p className="crop-random-source">
-                  Quelle:{' '}
-                  {randomImageSource.url ? (
-                    <a href={randomImageSource.url} target="_blank" rel="noreferrer" tabIndex={-1}>
-                      {randomImageSource.label}
-                    </a>
-                  ) : (
-                    randomImageSource.label
-                  )}
-                </p>
-              </div>
-            )}
-            <div className="crop-header-summary" aria-label="Aktuelle Auswahl">
-              <span>{selectedDifficultyLabel}</span>
-              <span>{useFullImage ? 'Komplettes Bild' : 'Ausschnitt aktiv'}</span>
-            </div>
+        <AnimatedReveal as="header" className="crop-header" level="medium">
+          <h2>Puzzle vorbereiten</h2>
+          <div className="crop-mode" role="group" aria-label="Bildmodus" onKeyDown={handleDirectionalFocusNavigation}>
+            <AnimatedButton
+              aria-pressed={!useFullImage}
+              onClick={() => setCropMode(false)}
+              disabled={!sourceImage}
+              data-app-tooltip="Ausschnitt frei positionieren."
+            >
+              <CropScreenIcon name="crop" /> Ausschnitt
+            </AnimatedButton>
+            <AnimatedButton
+              aria-pressed={useFullImage}
+              onClick={() => setCropMode(true)}
+              disabled={!sourceImage}
+              data-app-tooltip="Komplettes Bild verwenden."
+            >
+              <CropScreenIcon name="image" /> Komplettes Bild
+            </AnimatedButton>
           </div>
         </AnimatedReveal>
-
         <ErrorToast message={randomImageError || null} />
 
         {hasReplayCrop && (
@@ -718,6 +663,7 @@ export default function CropScreen({
             <div className="crop-replay-banner-actions">
               <button
                 type="button"
+                aria-pressed={isUsingOriginalCrop}
                 className={`crop-replay-banner-button${isUsingOriginalCrop ? ' is-active' : ''}`}
                 onClick={handleUseReplayCrop}
                 disabled={!sourceImage}
@@ -728,6 +674,7 @@ export default function CropScreen({
               </button>
               <button
                 type="button"
+                aria-pressed={!isUsingOriginalCrop}
                 className={`crop-replay-banner-button${!isUsingOriginalCrop ? ' is-active' : ''}`}
                 onClick={handleRecropReplayImage}
                 disabled={!sourceImage}
@@ -740,111 +687,21 @@ export default function CropScreen({
           </AnimatedReveal>
         )}
 
-        <div className="crop-side-panel">
-          <AnimatedStaggerGroup className="crop-controls" level="medium">
-            <AnimatedReveal className="config-selector crop-control-block" level="medium">
-            <div id="puzzle-size-label" className="crop-control-label">
-              <span className="crop-control-label-head">
-                <span className="crop-control-label-icon-shell" aria-hidden="true">
-                  <CropScreenIcon name="grid" className="crop-control-label-icon" />
-                </span>
-                <span>Schwierigkeitsgrad</span>
-              </span>
-            </div>
-            <AnimatedStaggerGroup
-              className="crop-difficulty-grid"
-              role="radiogroup"
-              aria-labelledby="puzzle-size-label"
-              level="subtle"
-              onKeyDown={handleDirectionalFocusNavigation}
-            >
-              {DIFFICULTY_OPTIONS.map((option) => (
-                <button
-                  key={option.key}
-                  ref={option.rows === config.rows && option.cols === config.cols ? activeDifficultyButtonRef : undefined}
-                  type="button"
-                  className={`crop-difficulty-card${option.rows === config.rows && option.cols === config.cols ? ' is-active' : ''}`}
-                  role="radio"
-                  aria-checked={option.rows === config.rows && option.cols === config.cols}
-                  data-page-primary-focus={option.rows === config.rows && option.cols === config.cols ? 'true' : undefined}
-                  onClick={() => onConfigChange(option.rows, option.cols)}
-                  data-app-tooltip={`${option.label}: ${option.description}, ${option.tileCount - 1} bewegliche Teile und ein Leerfeld.`}
-                  data-app-tooltip-align="start"
-                >
-                  <span className="crop-difficulty-card-top">
-                    <span className="crop-difficulty-card-label">{option.label}</span>
-                    <span className="crop-difficulty-card-size">{option.description}</span>
-                  </span>
-                  <span
-                    className="crop-difficulty-mini-grid"
-                    style={{
-                      '--difficulty-grid-rows': option.rows,
-                      '--difficulty-grid-cols': option.cols,
-                    } as CSSProperties}
-                    aria-hidden="true"
-                  >
-                    {Array.from({ length: option.tileCount }, (_, index) => (
-                      <span key={index} />
-                    ))}
-                  </span>
-                  <span className="crop-difficulty-card-meta">
-                    <span>{option.tileCount - 1} Teile</span>
-                    <span>+ Leerfeld</span>
-                  </span>
-                </button>
-              ))}
-            </AnimatedStaggerGroup>
-          </AnimatedReveal>
-
-          <AnimatedReveal className="crop-control-block" level="medium">
-            <label htmlFor="crop-mode" className="crop-control-label">
-              <span className="crop-control-label-head">
-                <span className="crop-control-label-icon-shell" aria-hidden="true">
-                  <CropScreenIcon name={modeIconName} className="crop-control-label-icon" />
-                </span>
-                <span>Bildmodus:</span>
-              </span>
-            </label>
-            <select
-              id="crop-mode"
-              value={useFullImage ? 'full' : 'crop'}
-              onKeyDown={handleSelectEnterKeyDown}
-              onChange={(event) => {
-                setCropMode(event.target.value === 'full')
-              }}
-              disabled={!sourceImage}
-              data-app-tooltip="Ausschnitt frei positionieren oder das komplette Bild als Puzzle verwenden."
-              data-app-tooltip-align="start"
-            >
-              <option value="crop">Ausschnitt (frei positionieren)</option>
-              <option value="full">Komplettes Bild verwenden</option>
-            </select>
-          </AnimatedReveal>
-
-          </AnimatedStaggerGroup>
-
-          <AnimatedReveal className="crop-hint-row" level="medium">
-            <p id="crop-hint" className="crop-hint">
-              <span className="crop-hint-icon-shell" aria-hidden="true">
-                <CropScreenIcon name={hintIconName} className="crop-hint-icon" />
-              </span>
-              <span className="crop-hint-copy">
-              {useFullImage
-                ? 'B fokussiert die Vorschau. Mit Q/E drehen, mit R zurücksetzen und mit Enter starten.'
-                : 'B fokussiert die Vorschau. Ziehen verschiebt, Plus/Minus zoomt, Q/E dreht und R setzt zurück.'}
-              </span>
-            </p>
-          </AnimatedReveal>
-        </div>
-
-        <AnimatedReveal className="crop-preview-wrapper" interaction="surface" level="medium">
+        <AnimatedReveal className="crop-preview-wrapper" level="medium">
           {sourceImage ? (
             <div
               ref={previewStageRef}
-              className={`crop-preview-stage${useFullImage ? ' is-full-image' : ' is-croppable'}`}
-              style={!useFullImage ? {
-                '--crop-preview-size': `${cropPreviewDisplaySize}px`,
-              } as CSSProperties : undefined}
+              className={`crop-preview-stage${useFullImage ? ' is-full-image' : ' is-croppable'}${isDragging ? ' is-dragging' : ''}`}
+              onWheel={(event) => {
+                if (!useFullImage && !event.ctrlKey && !event.metaKey && event.deltaY !== 0) {
+                  handleZoomChange(transformRef.current.zoom - Math.sign(event.deltaY) * KEYBOARD_ZOOM_STEP)
+                }
+              }}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onLostPointerCapture={handlePointerUp}
               tabIndex={0}
               data-tab-actionable="true"
               role="group"
@@ -855,72 +712,31 @@ export default function CropScreen({
                   : 'Bildzuschnitt. B fokussiert diese Vorschau, Pfeiltasten verschieben den Ausschnitt, Plus und Minus zoomen, Q und E drehen, R setzt zurück, Enter startet das Spiel.'
               }
               onKeyDown={handlePreviewKeyDown}
-              data-app-tooltip={useFullImage
-                ? 'Fokussieren mit B. Q/E drehen, R setzt zurück, Enter startet.'
-                : 'Fokussieren mit B. Ziehen, Pfeile, Shift+Pfeile, Plus/Minus, Q/E und R steuern den Zuschnitt.'}
-              data-app-tooltip-align="start"
             >
-              {useFullImage ? (
-                <div className="crop-full-image-stage">
-                  <div
-                    className="crop-full-image-frame"
-                    style={{
-                      '--full-image-rotation': `${fullImageRotationDeg}deg`,
-                      '--crop-grid-rows': config.rows,
-                      '--crop-grid-cols': config.cols,
-                    } as CSSProperties}
-                  >
-                    <img src={image} alt="Volles Bild" className="crop-full-image-preview" />
-                    <div className="crop-tile-preview-grid crop-tile-preview-grid-full" aria-hidden="true">
-                      {Array.from({ length: previewTileCount }, (_, index) => (
-                        <span key={index} />
-                      ))}
-                    </div>
-                    <span className="crop-full-image-badge" aria-hidden="true">
-                      <CropScreenIcon name="image" className="crop-full-image-badge-icon" />
-                      Komplett
-                    </span>
-                  </div>
+              <img className="crop-backdrop" src={image} alt="" draggable={false} />
+              <div
+                ref={frameRef}
+                className="crop-frame"
+                style={{
+                  '--frame-ratio': frameRatio,
+                  '--crop-grid-rows': config.rows,
+                  '--crop-grid-cols': config.cols,
+                } as CSSProperties}
+              >
+                <img src={image} alt={useFullImage ? 'Volles Bild' : ''} draggable={false} style={photoStyle} />
+                <div className="crop-tile-preview-grid" aria-hidden="true">
+                  {Array.from({ length: previewTileCount }, (_, index) => <span key={index} />)}
                 </div>
-              ) : (
-                <div className="crop-canvas-stage">
-                  <div
-                    className="crop-tile-preview-grid"
-                    style={{
-                      '--crop-grid-rows': config.rows,
-                      '--crop-grid-cols': config.cols,
-                    } as CSSProperties}
-                    aria-hidden="true"
-                  >
-                    {Array.from({ length: previewTileCount }, (_, index) => (
-                      <span key={index} />
-                    ))}
-                  </div>
-                  <canvas
-                    ref={canvasRef}
-                    className={`crop-canvas${isDragging ? ' is-dragging' : ''}`}
-                    width={viewportSize.width}
-                    height={viewportSize.height}
-                    onPointerDown={handlePointerDown}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                    onPointerCancel={handlePointerUp}
-                  />
+                {!useFullImage && (
                   <div className="crop-frame-handles" aria-hidden="true">
-                    <span className="is-top-left" />
-                    <span className="is-top-right" />
-                    <span className="is-bottom-left" />
-                    <span className="is-bottom-right" />
+                    <span /><span /><span /><span />
                   </div>
-                  <span className="crop-canvas-badge" aria-hidden="true">
-                    {selectedDifficultyLabel}
-                  </span>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           ) : imageLoadError ? (
             <div className="crop-load-error">
-              <span className="crop-load-error-icon" aria-hidden="true">⚠️</span>
+              <CropScreenIcon name="alertTriangle" />
               <strong>Das Bild konnte nicht geladen werden.</strong>
               <p>Bitte gehe zurück und wähle ein anderes Bild.</p>
               <AnimatedButton
@@ -945,6 +761,13 @@ export default function CropScreen({
 
         {sourceImage && (
           <AnimatedReveal className="crop-image-toolbar" level="medium">
+            <div className="crop-hint" id="crop-hint">
+              {useFullImage ? <CropScreenIcon name="image" /> : <Hand aria-hidden="true" />}
+              <span>{useFullImage ? 'Komplettes Bild' : 'Zum Verschieben ziehen'}</span>
+              <span className="visually-hidden">
+                B fokussiert die Vorschau. Q/E dreht, R setzt zurück und Enter startet das Spiel.
+              </span>
+            </div>
             {!useFullImage && (
               <label
                 htmlFor="crop-zoom"
@@ -959,6 +782,8 @@ export default function CropScreen({
                 <input
                   id="crop-zoom"
                   type="range"
+                  aria-label="Zoom"
+                  aria-valuetext={`${zoomPercent} Prozent`}
                   min={0}
                   max={300}
                   step={1}
@@ -970,7 +795,7 @@ export default function CropScreen({
             )}
             <div className="crop-toolbar-rotate" onKeyDown={handleDirectionalFocusNavigation}>
               <AnimatedButton
-                className="secondary crop-toolbar-btn"
+                className="crop-toolbar-btn"
                 onClick={() => handleRotateCrop(-90)}
                 disabled={!sourceImage}
                 data-app-tooltip="Bild oder Ausschnitt um 90 Grad gegen den Uhrzeigersinn drehen."
@@ -982,7 +807,7 @@ export default function CropScreen({
                 <span>-90°</span>
               </AnimatedButton>
               <AnimatedButton
-                className="secondary crop-toolbar-btn"
+                className="crop-toolbar-btn"
                 onClick={() => handleRotateCrop(90)}
                 disabled={!sourceImage}
                 data-app-tooltip="Bild oder Ausschnitt um 90 Grad im Uhrzeigersinn drehen."
@@ -994,8 +819,9 @@ export default function CropScreen({
                 <span>+90°</span>
               </AnimatedButton>
               <AnimatedButton
-                className="secondary crop-toolbar-btn"
+                className="crop-toolbar-btn"
                 onClick={handleResetCrop}
+                aria-label="Zurücksetzen"
                 disabled={!sourceImage}
                 data-app-tooltip="Zoom, Position und Rotation auf den Ausgangszustand setzen."
                 data-app-tooltip-position="top"
@@ -1009,96 +835,150 @@ export default function CropScreen({
           </AnimatedReveal>
         )}
 
-        <AnimatedStaggerGroup className="crop-actions" level="subtle" onKeyDown={handleDirectionalFocusNavigation}>
-          {isRandomImage && onFetchNewRandomImage && (
-            <div className="crop-random-refresh-group">
-              <AnimatedButton
-                onClick={handleFetchRandomWithCurrentQuery}
-                className="secondary random-refresh-btn"
-                busy={Boolean(isFetchingRandom)}
-                busyLabel="Suche anderes Bild ..."
-                data-app-tooltip="Neues Online-Motiv mit den aktuellen Suchbegriffen laden."
-                data-app-tooltip-align="start"
-                reveal
-                revealLevel="subtle"
-              >
-                <span className="crop-inline-button-content">
-                  <CropScreenIcon name="refreshCw" className="crop-inline-button-icon" />
-                  <span>Anderes Bild laden</span>
-                </span>
-              </AnimatedButton>
-              <form className="crop-random-search" onSubmit={handleRandomSearchSubmit}>
-                <label
-                  className="crop-random-search-label"
-                  htmlFor="crop-random-query-input"
-                  data-app-tooltip="Suchbegriffe für das nächste Online-Motiv."
-                  data-app-tooltip-position="top"
+        {isRandomImage && (
+          <AnimatedReveal className="crop-online" level="subtle">
+            {randomImageSource?.label && (
+              <p className="crop-random-source">
+                Quelle: {randomImageSource.url ? (
+                  <a href={randomImageSource.url} target="_blank" rel="noreferrer" data-tab-actionable="true">
+                    {randomImageSource.label}
+                  </a>
+                ) : randomImageSource.label}
+              </p>
+            )}
+            {onFetchNewRandomImage && (
+              <div className="crop-random-refresh-group">
+                <AnimatedButton
+                  onClick={handleFetchRandomWithCurrentQuery}
+                  className="random-refresh-btn"
+                  busy={Boolean(isFetchingRandom)}
+                  busyLabel="Suche anderes Bild ..."
+                  data-app-tooltip="Neues Online-Motiv mit den aktuellen Suchbegriffen laden."
+                  data-app-tooltip-align="start"
+                  reveal
+                  revealLevel="subtle"
                 >
-                  Suchbegriffe
-                </label>
-                <span className="crop-random-search-row">
-                  <span className="crop-random-search-field">
-                    <input
-                      id="crop-random-query-input"
-                      className="crop-random-search-input"
-                      type="search"
-                      value={randomImageQuery}
-                      onChange={(event) => onRandomImageQueryChange?.(event.target.value)}
-                      placeholder="Leer = echter Zufall"
-                      disabled={Boolean(isFetchingRandom)}
-                      data-app-tooltip="Suchbegriffe für das nächste Online-Motiv."
-                      data-app-tooltip-position="top"
-                    />
-                    <button
-                      type="button"
-                      className="crop-random-search-clear"
-                      aria-label="Suchbegriffe löschen"
-                      onClick={() => onRandomImageQueryChange?.('')}
-                      disabled={!trimmedRandomImageQuery || Boolean(isFetchingRandom)}
-                      data-app-tooltip="Suchbegriffe löschen."
-                      data-app-tooltip-position="top"
-                    >
-                      <CropScreenIcon name="x" className="crop-random-search-icon" />
-                    </button>
+                  <span className="crop-inline-button-content">
+                    <CropScreenIcon name="refreshCw" className="crop-inline-button-icon" />
+                    <span>Anderes Bild laden</span>
                   </span>
-                  <button
-                    type="submit"
-                    className="crop-random-search-submit"
-                    aria-label="Anderes Bild mit diesen Suchbegriffen laden"
-                    disabled={Boolean(isFetchingRandom)}
-                    data-app-tooltip="Neues Bild zu diesen Suchbegriffen suchen."
+                </AnimatedButton>
+                <form className="crop-random-search" onSubmit={handleRandomSearchSubmit}>
+                  <label
+                    className="crop-random-search-label"
+                    htmlFor="crop-random-query-input"
+                    data-app-tooltip="Suchbegriffe für das nächste Online-Motiv."
                     data-app-tooltip-position="top"
                   >
-                    <CropScreenIcon name="search" className="crop-random-search-icon" />
-                  </button>
-                </span>
-              </form>
-            </div>
-          )}
-          <AnimatedButton
-            onClick={onBack}
-            className="secondary"
-            data-app-tooltip="Zur Bildauswahl zurückkehren."
-            data-app-tooltip-position="top"
-            reveal
-            revealLevel="subtle"
+                    Suchbegriffe
+                  </label>
+                  <span className="crop-random-search-row">
+                    <span className="crop-random-search-field">
+                      <input
+                        id="crop-random-query-input"
+                        className="crop-random-search-input"
+                        type="search"
+                        value={randomImageQuery}
+                        onChange={(event) => onRandomImageQueryChange?.(event.target.value)}
+                        placeholder="Leer = echter Zufall"
+                        disabled={Boolean(isFetchingRandom)}
+                        data-app-tooltip="Suchbegriffe für das nächste Online-Motiv."
+                        data-app-tooltip-position="top"
+                      />
+                      <button
+                        type="button"
+                        className="crop-random-search-clear"
+                        aria-label="Suchbegriffe löschen"
+                        onClick={() => onRandomImageQueryChange?.('')}
+                        disabled={!trimmedRandomImageQuery || Boolean(isFetchingRandom)}
+                        data-app-tooltip="Suchbegriffe löschen."
+                        data-app-tooltip-position="top"
+                      >
+                        <CropScreenIcon name="x" className="crop-random-search-icon" />
+                      </button>
+                    </span>
+                    <button
+                      type="submit"
+                      className="crop-random-search-submit"
+                      aria-label="Anderes Bild mit diesen Suchbegriffen laden"
+                      disabled={Boolean(isFetchingRandom)}
+                      data-app-tooltip="Neues Bild zu diesen Suchbegriffen suchen."
+                      data-app-tooltip-position="top"
+                    >
+                      <CropScreenIcon name="search" className="crop-random-search-icon" />
+                    </button>
+                  </span>
+                </form>
+              </div>
+            )}
+          </AnimatedReveal>
+        )}
+
+        <AnimatedReveal className="crop-footer" level="subtle">
+          <div
+            className="crop-difficulty-grid"
+            role="radiogroup"
+            aria-label="Schwierigkeitsgrad"
+            onKeyDown={handleDirectionalFocusNavigation}
           >
-            Zurück
-          </AnimatedButton>
-          <AnimatedButton
-            onClick={handleConfirm}
-            disabled={!sourceImage || imageLoadError || isFetchingRandom}
-            data-app-tooltip="Aktuellen Zuschnitt übernehmen und Puzzle starten."
-            data-app-tooltip-position="top"
-            reveal
-            revealLevel="subtle"
-          >
-            <span className="crop-inline-button-content">
-              <CropScreenIcon name="play" className="crop-inline-button-icon" />
-              <span>Spiel starten</span>
-            </span>
-          </AnimatedButton>
-        </AnimatedStaggerGroup>
+            {DIFFICULTY_OPTIONS.map((option) => {
+              const selected = option.rows === config.rows && option.cols === config.cols
+              const detail = `${option.tileCount - 1} bewegliche Teile und ein Leerfeld`
+              return (
+                <button
+                  key={option.key}
+                  ref={selected ? activeDifficultyButtonRef : undefined}
+                  type="button"
+                  className="crop-difficulty-card"
+                  role="radio"
+                  aria-checked={selected}
+                  aria-description={detail}
+                  data-page-primary-focus={selected || undefined}
+                  onClick={() => onConfigChange(option.rows, option.cols)}
+                  data-app-tooltip={detail}
+                  data-app-tooltip-position="top"
+                >
+                  {selected && <Check aria-hidden="true" />}
+                  <span
+                    className="crop-mini-grid"
+                    style={{ '--columns': option.cols } as CSSProperties}
+                    aria-hidden="true"
+                  >
+                    {Array.from({ length: option.tileCount }, (_, index) => <span key={index} />)}
+                  </span>
+                  <strong>{option.rows} × {option.cols}</strong>
+                  <span>{option.label}</span>
+                </button>
+              )
+            })}
+          </div>
+          <div className="crop-actions" onKeyDown={handleDirectionalFocusNavigation}>
+            <AnimatedButton
+              onClick={onBack}
+              className="crop-back"
+              data-app-tooltip="Zur Bildauswahl zurückkehren."
+              data-app-tooltip-position="top"
+              reveal
+              revealLevel="subtle"
+            >
+              Zurück
+            </AnimatedButton>
+            <AnimatedButton
+              className="crop-play"
+              onClick={handleConfirm}
+              disabled={!sourceImage || imageLoadError || isFetchingRandom}
+              data-app-tooltip="Aktuellen Zuschnitt übernehmen und Puzzle starten."
+              data-app-tooltip-position="top"
+              reveal
+              revealLevel="subtle"
+            >
+              <span className="crop-inline-button-content">
+                <CropScreenIcon name="play" className="crop-inline-button-icon" />
+                <span>Spiel starten</span>
+              </span>
+            </AnimatedButton>
+          </div>
+        </AnimatedReveal>
       </AnimatedStaggerGroup>
 
       <AnimatePresence initial={false}>

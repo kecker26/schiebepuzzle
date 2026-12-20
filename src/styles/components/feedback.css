@@ -1,0 +1,51 @@
+.error-toast, .status-toast, .app-screen-fallback .app-screen-fallback-card,
+.app .app-background-activity, body .app-tooltip-layer, .cursor-tooltip-portal .stats-recharts-tooltip {
+  --marker: var(--start-accent);
+  color: var(--start-ink); background: var(--start-paper); border: 1px solid var(--start-line);
+  border-left: 5px solid var(--marker); border-radius: 14px;
+  font: 550 clamp(15px,1.1vw,20px)/1.4 var(--font-display);
+  box-shadow: 0 10px 34px #001c2b30; overflow-wrap: anywhere;
+}
+.error-toast, .status-toast {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: .85em;
+  padding: .95em; color: var(--start-muted); max-height: 75dvh; overflow-y: auto;
+}
+.error-toast { --marker: #af2938; }
+[data-theme=dark] .error-toast { --marker: #ffabb2; }
+:is(.error-toast,.status-toast) strong { display: block; color: var(--start-ink); font-weight: 780; }
+.error-toast-icon-shell, .status-toast-icon-shell {
+  color: var(--marker); display: grid; place-items: center; width: 2.55em; height: 2.55em;
+  border-radius: .8em; background: color-mix(in srgb,var(--marker) 10%,var(--start-paper));
+}
+.error-toast-icon, .status-toast-icon { width: 1.38em; height: 1.38em; }
+:is(.error-toast,.status-toast) button {
+  width: 34px; height: 34px; padding: 0; min-width: 0; min-height: 0; background: transparent;
+  box-shadow: none; color: var(--start-ink); border: 0; font: 550 24px/1 var(--font-display);
+}
+.status-toast-container.is-visible button { pointer-events: auto; }
+:is(.error-toast,.status-toast) button:hover { background: var(--start-tint); color: var(--marker); }
+body .app-tooltip-layer { display: flex; align-items: center; gap: .6em; max-width: min(330px,94vw); font-size: 14px; }
+.app-tooltip-layer svg { color: var(--marker); flex: none; }
+.app-screen-fallback-card .app-screen-fallback-title { color: inherit; font-size: 1.25em; line-height: 1.15; }
+.app-screen-fallback-card .app-screen-fallback-copy { color: var(--start-muted); font: inherit; }
+.app-screen-fallback-card .app-screen-fallback-kicker { color: var(--start-accent); }
+.app-screen-fallback-card::after {
+  content: ''; height: 5px; margin-top: .5em; border-radius: 5px;
+  background: linear-gradient(var(--marker),var(--marker)) left center / 35% 100% no-repeat var(--start-tint);
+  animation: loading-line 1.6s ease-in-out infinite alternate;
+}
+@keyframes loading-line { to { background-position: right center; } }
+@media (prefers-reduced-motion: reduce) { .app-screen-fallback-card::after { animation: none; } }
+.upload-drop-overlay {
+  position: fixed; inset: 0; z-index: 1420; display: grid; place-items: center;
+  background: color-mix(in srgb,var(--overlay-bg) 80%,transparent); pointer-events: none; backdrop-filter: blur(10px);
+}
+.upload-drop-overlay-panel {
+  width: min(94vw,29em); display: grid; justify-items: center; gap: .7em; padding: 2em 1.3em;
+  font: 540 clamp(16px,1.25vw,22px)/1.4 var(--font-display); color: var(--start-ink); text-align: center;
+  background: var(--start-paper); border: 2px dashed var(--start-accent); border-radius: 1em;
+}
+.upload-drop-overlay-icon, .upload-drop-overlay-kicker { color: var(--start-accent); }
+.upload-drop-overlay-icon { width: 2em; height: 2em; }
+.upload-drop-overlay-title { font-size: 1.35em; font-weight: 780; }
+.upload-drop-overlay-copy { margin: 0; color: var(--start-muted); }

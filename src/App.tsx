@@ -1,3 +1,4 @@
+import { useSaveTitles } from './app/useSaveTitles.ts'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence } from 'motion/react'
 import CommandPalette, { type CommandPaletteCommand } from './components/CommandPalette.tsx'
@@ -70,7 +71,6 @@ import {
   createSavedGame,
   deleteAllSavedGames,
   deleteSavedGame,
-  generateSavedGameTitle,
   loadSavedGame,
   updateSavedGame,
 } from './services/SaveService.ts'
@@ -152,14 +152,7 @@ import {
 const DEFAULT_CONFIG: PuzzleConfig = DEFAULT_PUZZLE_CONFIG
 const MAX_DISPLAYED_SAVED_GAMES = 30
 const SAVE_DEBOUNCE_MS = 3000
-const SAVE_TITLE_RETRY_DELAYS_MS = [0, 30000, 120000]
 const START_SCREEN_MEDAL_ORDER: ChallengeMedal[] = ['bronze', 'silver', 'gold', 'diamond']
-
-function waitFor(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms)
-  })
-}
 
 function isCleanPersistedChallengeTarget(
   target: GalleryChallengeTarget | null | undefined
@@ -235,32 +228,6 @@ function createReplaySetupFromProgress(progress: PersistedPuzzleProgress): Galle
   }
 }
 
-async function generateSavedGameTitleWithRetry(saveId: string): Promise<SavedGameSummary> {
-  let latestSave: SavedGameSummary | null = null
-  let lastError: unknown = null
-
-  for (const delayMs of SAVE_TITLE_RETRY_DELAYS_MS) {
-    if (delayMs > 0) {
-      await waitFor(delayMs)
-    }
-
-    try {
-      latestSave = await generateSavedGameTitle(saveId)
-      if (
-        latestSave.titleSource !== 'fallback'
-        || latestSave.aiTitle?.status === 'generated'
-        || latestSave.aiTitle?.status === 'reused'
-      ) {
-        return latestSave
-      }
-    } catch (error) {
-      lastError = error
-    }
-  }
-
-  if (latestSave) return latestSave
-  throw lastError instanceof Error ? lastError : new Error('KI-Titel konnte nicht erzeugt werden.')
-}
 const SAVE_MAX_INTERVAL_MS = 10000
 const CROP_TRANSFORM_MATCH_EPSILON = 0.0001
 type GlobalOverlayKind = 'help' | 'commandPalette'
@@ -469,7 +436,7 @@ export default function App() {
   const [activeGlobalOverlay, setActiveGlobalOverlay] = useState<GlobalOverlayKind | null>(null)
   const [helpContext, setHelpContext] = useState<HelpContext>(() => getDefaultHelpContext('welcome'))
   const [statusToast, setStatusToast] = useState<StatusToastPayload | null>(null)
-  const [backgroundActivity, setBackgroundActivity] = useState({ galleryAi: 0, saveTitleAi: 0 })
+  const [backgroundActivity, setBackgroundActivity] = useState({ galleryAi: 0 })
   const [hasPendingSaveChanges, setHasPendingSaveChanges] = useState(false)
   const [isSavePersisting, setIsSavePersisting] = useState(false)
   const [lastSuccessfulSaveAt, setLastSuccessfulSaveAt] = useState<number | null>(null)
@@ -488,6 +455,10 @@ export default function App() {
   const [activeGalleryChallengeTarget, setActiveGalleryChallengeTarget] = useState<GalleryChallengeTarget | null>(null)
   const [activeGalleryChallengeMode, setActiveGalleryChallengeMode] = useState<ChallengeMode | null>(null)
   const [lastSessionSnapshot, setLastSessionSnapshot] = useState<LastSessionSnapshot | null>(() => readLastSessionSnapshot())
+  const [workspaceToolbar, setWorkspaceToolbar] = useState<HTMLDivElement | null>(null)
+  const hasStartHeader = workspaceToolbar !== null || appState === 'welcome'
+    || (appState === 'imageLoaded' && Boolean(image))
+    || (appState === 'idle' && (lastSessionSnapshot?.uploadWindow ?? 'start') === 'start')
   const [uploadCommandRequest, setUploadCommandRequest] = useState<UploadCommandRequest | null>(null)
   const wasHelpOpenRef = useRef(false)
   const uploadCommandRequestIdRef = useRef(0)
@@ -508,6 +479,9 @@ export default function App() {
     setSavedGamesError,
     refreshSavedGames,
   } = useSavedGamesCatalog()
+  const saveTitles = useSaveTitles(savedGames, setSavedGames)
+  const { startAutomatic } = saveTitles
+  const generatingTitle = saveTitles.pending.size > 0 && !saveTitles.progress
   const {
     statsOverview,
     isLoadingStats,
@@ -753,10 +727,11 @@ export default function App() {
     clearLastSessionSnapshot()
   }, [])
 
-  const showStatusToast = useCallback((message: string) => {
+  const showStatusToast = useCallback((message: string, title?: string) => {
     statusToastIdRef.current += 1
     setStatusToast({
       id: statusToastIdRef.current,
+      title,
       message,
     })
   }, [])
@@ -1217,25 +1192,11 @@ export default function App() {
         })
 
         setSavedGames((prev) => upsertSummary(prev, created).slice(0, MAX_DISPLAYED_SAVED_GAMES))
-        if (created.titleSource !== 'reused') {
-          changeBackgroundActivity('saveTitleAi', 1)
-          void generateSavedGameTitleWithRetry(created.id)
-            .then((titledSave) => {
-              setSavedGames((prev) => (
-                prev.some((entry) => entry.id === titledSave.id)
-                  ? prev.map((entry) => entry.id === titledSave.id ? titledSave : entry)
-                  : upsertSummary(prev, titledSave).slice(0, MAX_DISPLAYED_SAVED_GAMES)
-              ))
-            })
-            .catch(() => {
-              // KI-Titel sind Komfort-Metadaten; Speichern und Spielen bleiben davon unabhängig.
-            })
-            .finally(() => {
-              changeBackgroundActivity('saveTitleAi', -1)
-            })
-        }
+        if (created.titleSource !== 'reused') void startAutomatic(created.id)
 
         if (activeSessionRef.current === sessionId) {
+          // Beim Schließen kann der nächste React-Effekt bereits ausfallen.
+          writeRecoverySessionSnapshot(created.id)
           currentSaveIdRef.current = created.id
           setCurrentSaveId(created.id)
         }
@@ -1252,7 +1213,7 @@ export default function App() {
         }
       }
     },
-    [activeImageThemePalette, changeBackgroundActivity, config, croppedImage, image, setSavedGames]
+    [activeImageThemePalette, config, croppedImage, image, setSavedGames, startAutomatic]
   )
 
   const persistSaveProgress = useCallback(
@@ -1472,7 +1433,9 @@ export default function App() {
       const earliestAllowedSaveAt = lastPersistedSaveAtRef.current + SAVE_MAX_INTERVAL_MS
       const forcedSaveAt = pendingSaveStartedAtRef.current + SAVE_MAX_INTERVAL_MS
       const targetSaveAt = Math.min(Math.max(idleSaveAt, earliestAllowedSaveAt), forcedSaveAt)
-      const delay = Math.max(0, targetSaveAt - now)
+      // Den ersten Stand nach der Initialisierung sofort anlegen. Nur Updates bündeln.
+      const needsInitialSave = !currentSaveIdRef.current && !createSavePromiseRef.current && !lastPersistedSaveAtRef.current
+      const delay = needsInitialSave ? 0 : Math.max(0, targetSaveAt - now)
 
       saveDebounceTimerRef.current = window.setTimeout(() => {
         saveDebounceTimerRef.current = null
@@ -1628,7 +1591,7 @@ export default function App() {
     }
 
     setRecoveryResumePrompt(null)
-    showStatusToast('Nicht fortgesetzt. Der Spielstand bleibt unter Spielstände erhalten.')
+    showStatusToast('Nicht fortgesetzt. Der Spielstand bleibt unter Spielstände erhalten.', 'Spielstand behalten')
   }, [commitLastSessionSnapshot, recoveryResumePrompt, rememberIgnoredRecoverySave, showStatusToast])
 
   const handleResumeRecoveredSave = useCallback(async () => {
@@ -3204,6 +3167,12 @@ export default function App() {
               startPalette={startScreenPaletteCandidate.palette}
               startPaletteSource={startScreenPaletteCandidate.source}
               registerAppContextMenuHandler={registerAppContextMenuHandler}
+              resumeGame={startResumeCandidate?.kind === 'save' ? {
+                name: startResumeCandidate.save.name,
+                previewImage: startResumeCandidate.save.previewImage,
+                config: startResumeCandidate.save.config,
+                time: formatCommandTime(startResumeCandidate.save.elapsedTime),
+              } : undefined}
               resumeActionLabel={startResumeCandidate?.label ?? null}
               resumeActionDetail={startResumeCandidate?.detail ?? null}
               resumeActionMedalDetail={startResumeCandidate?.kind === 'save' ? startResumeCandidate.medalDetail ?? null : null}
@@ -3233,9 +3202,11 @@ export default function App() {
                   onOpenHelp={openHelp}
                   onHelpContextChange={setHelpContext}
                   onSessionContextChange={handleUploadSessionContextChange}
+                  workspaceToolbarRef={setWorkspaceToolbar}
                   commandRequest={uploadCommandRequest}
                   registerAppContextMenuHandler={registerAppContextMenuHandler}
                   savedGames={savedGames}
+                  saveTitles={saveTitles}
                 isLoadingSavedGames={isLoadingSavedGames}
                 savedGamesError={savedGamesError}
                 stats={statsOverview}
@@ -3366,8 +3337,9 @@ export default function App() {
   return (
     <div className="app" ref={appRef} onContextMenu={handleAppContextMenu}>
       <ThemeSwitcher
-        layout={appState === 'welcome' ? 'welcome' : 'floating'}
-        onGoToStartScreen={appState === 'welcome' ? undefined : handleGoToStartScreen}
+        toolbarHost={workspaceToolbar}
+        layout={hasStartHeader ? 'welcome' : appState === 'playing' || appState === 'solved' ? 'puzzle' : 'floating'}
+        onGoToStartScreen={hasStartHeader ? undefined : handleGoToStartScreen}
         onOpenCommandPalette={openCommandPalette}
         onOpenHelp={openHelp}
         saveStatus={visibleSaveStatus}
@@ -3381,6 +3353,7 @@ export default function App() {
         {appState === 'solved' && winStats && (
           <WinDialog
             stats={winStats}
+            image={croppedImage}
             config={config}
             nextDifficultyLabel={
               nextDifficultyOption
@@ -3441,11 +3414,11 @@ export default function App() {
 
       <StatusToast toast={statusToast} onDismiss={handleDismissStatusToast} paletteStyle={globalOverlayPaletteStyle} />
 
-      {(backgroundActivity.galleryAi > 0 || backgroundActivity.saveTitleAi > 0) ? (
+      {(backgroundActivity.galleryAi > 0 || generatingTitle) ? (
         <div className="app-background-activity" role="status" aria-live="polite" aria-busy="true">
           <BusyIndicator />
           <span>
-            {backgroundActivity.galleryAi > 0 && backgroundActivity.saveTitleAi > 0
+            {backgroundActivity.galleryAi > 0 && generatingTitle
               ? 'KI-Tags und Spielstandstitel werden im Hintergrund erstellt.'
               : backgroundActivity.galleryAi > 0
                 ? 'KI-Tags werden im Hintergrund erstellt.'

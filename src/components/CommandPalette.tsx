@@ -1,7 +1,7 @@
+import { Search, X, Command } from 'lucide-react'
+import '../styles/components/quick-dialog.css'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { COMMAND_PALETTE_SHORTCUT_LABEL } from '../app/commandPaletteShortcut.ts'
 import type { GlobalUiIconName } from './GlobalUiIcon.tsx'
-import GlobalUiIcon from './GlobalUiIcon.tsx'
 import AnimatedButton from '../motion/AnimatedButton.tsx'
 import AnimatedWorkspaceWindow from '../motion/AnimatedWorkspaceWindow.tsx'
 import '../styles/components/command-palette.css'
@@ -39,13 +39,14 @@ export default function CommandPalette({ commands, contextLabel, onClose, palett
   const resultsContainerRef = useRef<HTMLDivElement>(null)
   const searchInputId = useId()
   const resultsListId = useId()
+  const [music, setMusic] = useState(false)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
 
   const filteredCommands = useMemo(() => {
     const normalizedQuery = normalizeSearchValue(query)
     if (!normalizedQuery) {
-      return commands
+      return commands.filter(command => (command.section === 'Musikstile') === music)
     }
 
     return commands.filter((command) => {
@@ -59,22 +60,7 @@ export default function CommandPalette({ commands, contextLabel, onClose, palett
 
       return normalizeSearchValue(searchParts.join(' ')).includes(normalizedQuery)
     })
-  }, [commands, query])
-
-  const groupedCommands = useMemo(() => {
-    const groups = new Map<string, CommandPaletteCommand[]>()
-    filteredCommands.forEach((command) => {
-      const currentGroup = groups.get(command.section)
-      if (currentGroup) {
-        currentGroup.push(command)
-        return
-      }
-
-      groups.set(command.section, [command])
-    })
-
-    return Array.from(groups.entries())
-  }, [filteredCommands])
+  }, [commands, music, query])
 
   const activeCommandId =
     filteredCommands.length > 0 && activeIndex >= 0 && activeIndex < filteredCommands.length
@@ -83,7 +69,7 @@ export default function CommandPalette({ commands, contextLabel, onClose, palett
 
   useEffect(() => {
     setActiveIndex(0)
-  }, [query, commands])
+  }, [query, commands, music])
 
   useEffect(() => {
     if (activeIndex < filteredCommands.length) {
@@ -112,15 +98,6 @@ export default function CommandPalette({ commands, contextLabel, onClose, palett
     const target = resultRefs.current.get(command.id)
     target?.focus({ preventScroll: true })
   }, [filteredCommands])
-
-  const moveActiveIndex = useCallback((direction: 1 | -1) => {
-    if (filteredCommands.length === 0) {
-      return
-    }
-
-    const nextIndex = (activeIndex + direction + filteredCommands.length) % filteredCommands.length
-    focusCommandAtIndex(nextIndex)
-  }, [activeIndex, filteredCommands.length, focusCommandAtIndex])
 
   const selectCommandAtIndex = useCallback((index: number) => {
     const command = filteredCommands[index]
@@ -199,14 +176,22 @@ export default function CommandPalette({ commands, contextLabel, onClose, palett
       return
     }
 
+    const grid = resultsContainerRef.current
+    const columns = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 1
+    const last = filteredCommands.length - 1
     switch (event.key) {
+      case 'ArrowRight':
+      case 'ArrowLeft':
+        event.preventDefault()
+        focusCommandAtIndex((index + (event.key === 'ArrowRight' ? 1 : -1) + last + 1) % (last + 1))
+        return
       case 'ArrowDown':
         event.preventDefault()
-        moveActiveIndex(1)
+        focusCommandAtIndex(index + columns <= last ? index + columns : index % columns)
         return
       case 'ArrowUp':
         event.preventDefault()
-        moveActiveIndex(-1)
+        focusCommandAtIndex(index >= columns ? index - columns : index + Math.floor((last - index) / columns) * columns)
         return
       case 'Home':
         event.preventDefault()
@@ -222,7 +207,7 @@ export default function CommandPalette({ commands, contextLabel, onClose, palett
         selectCommandAtIndex(index)
         return
     }
-  }, [filteredCommands.length, focusCommandAtIndex, moveActiveIndex, selectCommandAtIndex])
+  }, [filteredCommands.length, focusCommandAtIndex, selectCommandAtIndex])
 
   return (
     <AnimatedWorkspaceWindow
@@ -241,61 +226,69 @@ export default function CommandPalette({ commands, contextLabel, onClose, palett
     >
       <div className="command-palette-view">
         <div className="command-palette-header">
-          <div className="command-palette-heading">
-            <span className="command-palette-kicker">Schnellaktionen</span>
-            <h2 id="command-palette-title">Command Palette</h2>
-            <p id="command-palette-description">
-              Suche nach Ansichten, Hilfe, Musik und den wichtigsten Aktionen der App. Kontext: {contextLabel}.
-            </p>
+          <h2 id="command-palette-title"><Command aria-hidden="true" /> Command Palette</h2>
+          <p id="command-palette-description" className="visually-hidden">
+            Suche nach Ansichten, Hilfe, Musik und den wichtigsten Aktionen der App. Kontext: {contextLabel}.
+          </p>
+          <div
+            className="command-palette-search"
+            data-app-tooltip="Aktionen filtern. Enter führt den aktiven Treffer aus."
+            data-app-tooltip-align="start"
+          >
+            <Search size={20} aria-hidden="true" />
+            <label className="visually-hidden" htmlFor={searchInputId}>
+              Schnellaktionen durchsuchen
+            </label>
+            <input
+              ref={inputRef}
+              id={searchInputId}
+              className="command-palette-search-input"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Suche nach Start, Statistik, Musikstil, Hilfe ..."
+              value={query}
+              data-page-primary-focus="true"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={filteredCommands.length > 0}
+              aria-controls={resultsListId}
+              aria-activedescendant={activeCommandId}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={handleInputKeyDown}
+            />
           </div>
-          <div className="command-palette-header-actions">
-            <span className="command-palette-context-badge">{contextLabel}</span>
-            <AnimatedButton
-              ref={closeButtonRef}
+          <AnimatedButton
+            ref={closeButtonRef}
+            type="button"
+            className="command-palette-close"
+            onClick={onClose}
+            data-app-tooltip="Command Palette schließen."
+            data-app-tooltip-align="end"
+            reveal
+            revealLevel="subtle"
+          >
+            <X aria-hidden="true" size={20} />
+            <span>Schließen</span>
+          </AnimatedButton>
+        </div>
+        <div className="command-palette-filters" role="group" aria-label="Aktionsbereich">
+          {[false, true].map(isMusic => (
+            <button
               type="button"
-              className="secondary command-palette-close"
-              onClick={onClose}
-              data-app-tooltip="Command Palette schließen."
-              data-app-tooltip-align="end"
-              reveal
-              revealLevel="subtle"
+              key={String(isMusic)}
+              aria-pressed={!query.trim() && music === isMusic}
+              onClick={() => {
+                setMusic(isMusic)
+                setQuery('')
+                setActiveIndex(0)
+              }}
             >
-              Schließen
-            </AnimatedButton>
-          </div>
+              {isMusic ? 'Musikstile' : 'Aktionen'}
+            </button>
+          ))}
+          <span role="status">{query.trim() ? 'Suchergebnisse' : contextLabel} · {filteredCommands.length}</span>
         </div>
-
-        <div
-          className="command-palette-search"
-          data-app-tooltip="Aktionen filtern. Enter führt den aktiven Treffer aus."
-          data-app-tooltip-align="start"
-        >
-          <label className="visually-hidden" htmlFor={searchInputId}>
-            Schnellaktionen durchsuchen
-          </label>
-          <input
-            ref={inputRef}
-            id={searchInputId}
-            className="command-palette-search-input"
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Suche nach Start, Statistik, Musikstil, Hilfe ..."
-            value={query}
-            data-page-primary-focus="true"
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={filteredCommands.length > 0}
-            aria-controls={resultsListId}
-            aria-activedescendant={activeCommandId}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={handleInputKeyDown}
-          />
-          <span className="command-palette-search-hint" aria-hidden="true">
-            {COMMAND_PALETTE_SHORTCUT_LABEL}
-          </span>
-        </div>
-
         <div
           ref={resultsContainerRef}
           id={resultsListId}
@@ -303,7 +296,7 @@ export default function CommandPalette({ commands, contextLabel, onClose, palett
           role="listbox"
           aria-label="Schnellaktionen"
         >
-          {groupedCommands.length === 0 ? (
+          {filteredCommands.length === 0 ? (
             <div className="command-palette-empty" role="status" aria-live="polite">
               <span className="command-palette-empty-title">Keine passende Aktion gefunden</span>
               <span className="command-palette-empty-copy">
@@ -311,59 +304,29 @@ export default function CommandPalette({ commands, contextLabel, onClose, palett
               </span>
             </div>
           ) : (
-            groupedCommands.map(([section, sectionCommands]) => (
-              <div
-                key={section}
-                className="command-palette-group"
-                role="group"
-                aria-labelledby={`command-palette-group-${section}`}
+            filteredCommands.map((command, index) => (
+              <button
+                key={command.id}
+                ref={node => setResultRef(command.id, node)}
+                id={`command-palette-option-${command.id}`}
+                type="button"
+                className="command-palette-item"
+                role="option"
+                aria-selected={index === activeIndex}
+                tabIndex={index === activeIndex ? 0 : -1}
+                onFocus={() => setActiveIndex(index)}
+                onClick={() => selectCommandAtIndex(index)}
+                onKeyDown={event => handleCommandKeyDown(event, index)}
+                data-app-tooltip={command.detail}
+                data-app-tooltip-align="start"
+                aria-description={command.detail}
               >
-                <div className="command-palette-group-head" id={`command-palette-group-${section}`}>
-                  <span>{section}</span>
-                  <span>{sectionCommands.length}</span>
-                </div>
-                <div className="command-palette-group-list">
-                  {sectionCommands.map((command) => {
-                    const commandIndex = filteredCommands.findIndex((entry) => entry.id === command.id)
-                    const isActive = commandIndex === activeIndex
-
-                    return (
-                      <button
-                        key={command.id}
-                        ref={(node) => setResultRef(command.id, node)}
-                        id={`command-palette-option-${command.id}`}
-                        type="button"
-                        className={`command-palette-item${isActive ? ' is-active' : ''}`}
-                        role="option"
-                        aria-selected={isActive}
-                        tabIndex={isActive ? 0 : -1}
-                        onFocus={() => setActiveIndex(commandIndex)}
-                        onMouseEnter={() => setActiveIndex(commandIndex)}
-                        onClick={() => {
-                          onClose()
-                          void command.onSelect()
-                        }}
-                        onKeyDown={(event) => handleCommandKeyDown(event, commandIndex)}
-                        data-app-tooltip={command.detail}
-                        data-app-tooltip-align="start"
-                      >
-                        <span className="command-palette-item-icon-shell" aria-hidden="true">
-                          <GlobalUiIcon name={command.icon} className="command-palette-item-icon" />
-                        </span>
-                        <span className="command-palette-item-copy">
-                          <span className="command-palette-item-title">{command.title}</span>
-                          <span className="command-palette-item-detail">{command.detail}</span>
-                        </span>
-                        {command.shortcut ? (
-                          <span className="command-palette-item-shortcut" aria-hidden="true">
-                            {command.shortcut}
-                          </span>
-                        ) : null}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
+                <span>
+                  <small>{command.section}</small>
+                  {command.title}
+                </span>
+                {command.shortcut && <kbd className="command-palette-item-shortcut">{command.shortcut}</kbd>}
+              </button>
             ))
           )}
         </div>

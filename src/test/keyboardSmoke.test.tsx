@@ -44,6 +44,7 @@ import UploadScreen from '../screens/UploadScreen.tsx'
 import UploadBackupBrowserDialog from '../screens/upload/UploadBackupBrowserDialog.tsx'
 import UploadCollectionPickerDialog from '../screens/upload/UploadCollectionPickerDialog.tsx'
 import UploadGalleryCard from '../screens/upload/UploadGalleryCard.tsx'
+import GalleryChallengeStartDialog from '../screens/upload/GalleryChallengeStartDialog.tsx'
 import UploadGalleryDetailDialog from '../screens/upload/UploadGalleryDetailDialog.tsx'
 import UploadGalleryTagManagerDialog from '../screens/upload/UploadGalleryTagManagerDialog.tsx'
 import UploadGalleryPanel from '../screens/upload/UploadGalleryPanel.tsx'
@@ -623,10 +624,10 @@ describe('keyboard smoke tests', () => {
     )
 
     const laterButton = await screen.findByRole('button', { name: 'Später' })
-    const declineButton = screen.getByRole('button', { name: 'Nicht fortsetzen' })
-    const resumeButton = screen.getByRole('button', { name: 'Spielstand fortsetzen' })
+    const declineButton = screen.getByRole('button', { name: 'Nicht mehr fragen' })
+    const resumeButton = screen.getByRole('button', { name: 'Jetzt weiterspielen' })
     const actionGroup = screen.getByRole('group', { name: 'Wiederherstellungsaktionen' })
-    const dialog = screen.getByRole('dialog', { name: 'Unterbrochene Runde gefunden' })
+    const dialog = screen.getByRole('dialog', { name: 'Runde fortsetzen?' })
 
     await waitFor(() => {
       expect(document.activeElement).toBe(laterButton)
@@ -639,23 +640,28 @@ describe('keyboard smoke tests', () => {
     fireEvent.click(document.body.querySelector<HTMLElement>('.recovery-resume-overlay')!)
     expect(onDismiss).not.toHaveBeenCalled()
 
-    fireEvent.keyDown(laterButton, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(declineButton)
-
-    fireEvent.keyDown(declineButton, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(resumeButton)
-
-    fireEvent.keyDown(resumeButton, { key: 'ArrowLeft' })
+    fireEvent.keyDown(laterButton, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(declineButton)
 
     fireEvent.keyDown(declineButton, { key: 'ArrowLeft' })
     expect(document.activeElement).toBe(laterButton)
 
-    fireEvent.keyDown(laterButton, { key: 'End' })
+    fireEvent.keyDown(laterButton, { key: 'ArrowUp' })
     expect(document.activeElement).toBe(resumeButton)
 
-    fireEvent.keyDown(resumeButton, { key: 'Home' })
+    fireEvent.keyDown(resumeButton, { key: 'ArrowRight' })
     expect(document.activeElement).toBe(laterButton)
+
+    fireEvent.keyDown(laterButton, { key: 'End' })
+    expect(document.activeElement).toBe(declineButton)
+
+    fireEvent.keyDown(declineButton, { key: 'Home' })
+    expect(document.activeElement).toBe(resumeButton)
+
+    const preview = dialog.querySelector('img')!
+    expect(preview.getAttribute('src')).toBe('/api/saves/42/preview')
+    fireEvent.error(preview)
+    expect(preview.getAttribute('src')).toBe(createSavedGame('42', '2026-04-11T10:30:00.000Z').previewImage)
 
     fireEvent.click(declineButton)
     expect(onDecline).toHaveBeenCalledTimes(1)
@@ -725,7 +731,7 @@ describe('keyboard smoke tests', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Später' }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Unterbrochene Runde gefunden' })).toBeNull()
+      expect(screen.queryByRole('dialog', { name: 'Runde fortsetzen?' })).toBeNull()
       expect(screen.getByText('Kein Recovery-Dialog')).toBeTruthy()
     })
 
@@ -734,7 +740,7 @@ describe('keyboard smoke tests', () => {
     render(<RecoveryLaterHarness />)
 
     await waitFor(() => {
-      expect(screen.getByRole('dialog', { name: 'Unterbrochene Runde gefunden' })).toBeTruthy()
+      expect(screen.getByRole('dialog', { name: 'Runde fortsetzen?' })).toBeTruthy()
     })
   })
 
@@ -788,10 +794,10 @@ describe('keyboard smoke tests', () => {
 
     render(<RecoveryDeclineToastHarness />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Nicht fortsetzen' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Nicht mehr fragen' }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Unterbrochene Runde gefunden' })).toBeNull()
+      expect(screen.queryByRole('dialog', { name: 'Runde fortsetzen?' })).toBeNull()
     })
 
     const status = await screen.findByRole('status')
@@ -828,6 +834,46 @@ describe('keyboard smoke tests', () => {
 
     fireEvent.click(resumeButton)
     expect(onResumeSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the saved game and uses the matching medal count when the start screen loads', async () => {
+    const onStart = vi.fn()
+    const onOpenGalleryMedalFilter = vi.fn()
+    const onOpenMedalHuntRecommendation = vi.fn()
+    const props = {
+      onStart, onOpenGalleryMedalFilter, onOpenMedalHuntRecommendation,
+      onQuit: vi.fn(), onOpenHelp: vi.fn(), quitHint: null, heroImage: null,
+      registerAppContextMenuHandler: vi.fn(), savedGamesCount: 0, solvedCount: 0, galleryCount: 0,
+    }
+    const { rerender } = render(<StartScreen {...props} />)
+    const start = screen.getByRole('button', { name: 'Spiel starten' })
+    await waitFor(() => expect(document.activeElement).toBe(start))
+    expect(screen.queryByRole('button', { name: 'Letzte Sitzung fortsetzen' })).toBeNull()
+    fireEvent.click(start)
+    expect(onStart).toHaveBeenCalledOnce()
+
+    rerender(
+      <StartScreen
+        {...props}
+        savedGamesCount={1}
+        onResumeSession={vi.fn()}
+        resumeActionLabel="Letzte Sitzung fortsetzen"
+        resumeGame={{ name: 'Am Bergsee', config: { rows: 4, cols: 4 }, time: '1:23', previewImage: '' }}
+        medalCounts={[{ medal: 'bronze', count: 2 }]}
+        medalHuntAction={{
+          medal: 'silver', label: '5 upgradefähige Motive', detail: 'Beste Chance: Silber',
+          medalCounts: [{ medal: 'bronze', count: 2 }, { medal: 'silver', count: 3 }],
+        }}
+      />
+    )
+    const resume = screen.getByRole('button', { name: 'Letzte Sitzung fortsetzen' })
+    await waitFor(() => expect(document.activeElement).toBe(resume))
+    expect(screen.getByRole('heading', { name: 'Am Bergsee' })).toBeTruthy()
+    expect(screen.getByText(/4 × 4.*1:23/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Nächstes Medaillenziel.*3 Motive für Silber/ }))
+    expect(onOpenMedalHuntRecommendation).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: /Galerie nach Bronze/ }))
+    expect(onOpenGalleryMedalFilter).toHaveBeenCalledWith('bronze')
   })
 
   it('announces statistics section toggles in the live region', () => {
@@ -913,7 +959,9 @@ describe('keyboard smoke tests', () => {
       createSavedGame('2', '2026-04-11T11:00:00.000Z'),
     ]
 
-    const { container } = render(
+    const onLoadSave = vi.fn()
+    const onDeleteRequest = vi.fn()
+    render(
       <UploadSavedGamesPanel
         isLoadingSavedGames={false}
         savedGames={saves}
@@ -921,29 +969,69 @@ describe('keyboard smoke tests', () => {
         loadingSaveId={null}
         deletingSaveId={null}
         isDeletingAllSavedGames={false}
-        onLoadSave={vi.fn()}
-        onDeleteRequest={vi.fn()}
+        onLoadSave={onLoadSave}
+        onDeleteRequest={onDeleteRequest}
         onDeleteAllRequest={vi.fn()}
       />
     )
 
-    const saveItems = Array.from(container.querySelectorAll<HTMLElement>('.saved-game-item'))
-    const firstLoadButton = within(saveItems[0]!).getByRole('button', { name: 'Weiterspielen' })
-    const firstDeleteButton = within(saveItems[0]!).getByRole('button', { name: 'Löschen' })
-    const secondDeleteButton = within(saveItems[1]!).getByRole('button', { name: 'Löschen' })
+    const first = screen.getByRole('button', { name: /Spielstand 1/ })
+    const second = screen.getByRole('button', { name: /Spielstand 2/ })
+    const play = screen.getByRole('button', { name: 'Weiterspielen' })
+    const remove = screen.getByRole('button', { name: 'Löschen' })
+    const preview = screen.getByRole('img', { name: 'Vorschau Spielstand 1' })
+    expect(preview.getAttribute('src')).toBe('/api/saves/1/preview')
+    fireEvent.error(preview)
+    expect(preview.getAttribute('src')).toBe(saves[0]!.previewImage)
+    expect(first.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(second)
+    expect(screen.getByRole('img', { name: 'Vorschau Spielstand 2' }).getAttribute('src')).toBe('/api/saves/2/preview')
+    expect(onLoadSave).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { name: saves[1]!.name })).toBeTruthy()
+    fireEvent.click(play)
+    expect(onLoadSave).toHaveBeenCalledWith('2')
+    fireEvent.keyDown(second, { key: 'Home' })
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(first, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(play)
+    fireEvent.keyDown(play, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(remove)
+    fireEvent.keyDown(remove, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(remove)
+    expect(remove.dataset.saveId).toBe('2')
+    fireEvent.click(remove)
+    expect(onDeleteRequest).toHaveBeenCalledWith(saves[1])
+    fireEvent.keyDown(remove, { key: 'Home' })
+    expect(remove.dataset.saveId).toBe('1')
+    fireEvent.keyDown(remove, { key: 'End' })
+    expect(remove.dataset.saveId).toBe('2')
+    fireEvent.keyDown(remove, { key: 'ArrowLeft' })
+    fireEvent.keyDown(play, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(second)
+    fireEvent.keyDown(second, { key: 'ArrowUp' })
+    fireEvent.keyDown(first, { key: 'Enter' })
+    expect(onLoadSave).toHaveBeenLastCalledWith('1')
+  })
 
-    firstLoadButton.focus()
-    fireEvent.keyDown(firstLoadButton, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(firstDeleteButton)
-
-    fireEvent.keyDown(firstDeleteButton, { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(secondDeleteButton)
-
-    fireEvent.keyDown(secondDeleteButton, { key: 'Home' })
-    expect(document.activeElement).toBe(firstDeleteButton)
-
-    fireEvent.keyDown(firstDeleteButton, { key: 'End' })
-    expect(document.activeElement).toBe(secondDeleteButton)
+  it('keeps the selected save across updates and returns to the previous page after removing its last successor', () => {
+    const saves = Array.from({ length: 6 }, (_, index) => createSavedGame(String(index + 1), '2026-04-11T10:00:00.000Z'))
+    const panel = (items: SavedGameSummary[], deletingSaveId: string | null = null) => (
+      <UploadSavedGamesPanel isLoadingSavedGames={false} savedGames={items} savedGamesCount={items.length}
+        loadingSaveId={null} deletingSaveId={deletingSaveId} isDeletingAllSavedGames={false}
+        onLoadSave={vi.fn()} onDeleteRequest={vi.fn()} onDeleteAllRequest={vi.fn()} />
+    )
+    const { rerender } = render(panel(saves))
+    const play = screen.getByRole('button', { name: 'Weiterspielen' })
+    const nav = screen.getByRole('navigation', { name: 'Spielstandseiten' })
+    fireEvent.click(within(nav).getByRole('button', { name: '2' }))
+    expect(play.dataset.saveId).toBe('6')
+    rerender(panel([...saves].reverse()))
+    expect(play.dataset.saveId).toBe('6')
+    rerender(panel(saves, '6'))
+    expect(play.hasAttribute('disabled')).toBe(true)
+    rerender(panel(saves.slice(0, 5)))
+    expect(play.dataset.saveId).toBe('5')
+    expect(screen.queryByRole('navigation', { name: 'Spielstandseiten' })).toBeNull()
   })
 
   it('moves through upload cards and workspace launchers with arrows, Pos1 and Ende', () => {
@@ -1160,7 +1248,7 @@ describe('keyboard smoke tests', () => {
     expect(document.activeElement).toBe(within(workspaceNavigation).getByRole('button', { name: /Auswahl/i }))
   })
 
-  it('ignores workspace overlay clicks while allowing Escape and Schließen to close', () => {
+  it('ignores workspace overlay clicks while allowing Escape and Zur Auswahl to close', () => {
     const onWindowChange = vi.fn()
 
     render(
@@ -1207,7 +1295,7 @@ describe('keyboard smoke tests', () => {
     expect(onWindowChange).toHaveBeenCalledWith('start')
 
     onWindowChange.mockClear()
-    fireEvent.click(screen.getByRole('button', { name: 'Schließen' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Zur Auswahl' }))
     expect(onWindowChange).toHaveBeenCalledOnce()
     expect(onWindowChange).toHaveBeenCalledWith('start')
   })
@@ -1249,21 +1337,17 @@ describe('keyboard smoke tests', () => {
       />
     )
 
-    const resetButton = await screen.findByRole('button', { name: 'Galerie löschen' })
-    const startButton = screen.getByRole('button', { name: 'Schließen' })
-
-    mockElementRect(resetButton, { left: 0, top: 0, width: 180, height: 44 })
-    mockElementRect(startButton, { left: 220, top: 0, width: 180, height: 44 })
-
-    resetButton.focus()
-    fireEvent.keyDown(resetButton, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(startButton)
-
-    fireEvent.keyDown(startButton, { key: 'Home' })
-    expect(document.activeElement).toBe(resetButton)
-
-    fireEvent.keyDown(resetButton, { key: 'End' })
-    expect(document.activeElement).toBe(startButton)
+    expect(await screen.findByRole('button', { name: 'Galerie löschen' })).toBeTruthy()
+    const nav = within(screen.getByRole('navigation', { name: 'Bereiche wechseln' }))
+    const gallery = nav.getByRole('button', { name: 'Galerie' })
+    const start = nav.getByRole('button', { name: 'Zur Auswahl' })
+    gallery.focus()
+    fireEvent.keyDown(gallery, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(nav.getByRole('button', { name: 'Spielstände' }))
+    fireEvent.keyDown(document.activeElement!, { key: 'End' })
+    expect(document.activeElement).toBe(start)
+    fireEvent.keyDown(start, { key: 'Home' })
+    expect(document.activeElement).toBe(gallery)
   })
 
   it('returns focus to the gallery difficulty filter after resetting active toolbar criteria', async () => {
@@ -1338,7 +1422,7 @@ describe('keyboard smoke tests', () => {
       />
     )
 
-    expect(screen.getByText('Deine Medaillen')).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Galerie nach bester Medaille filtern' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Gold-Medaillen filtern, 1 Motiv' })).toBeTruthy()
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Diamant-Medaillen filtern, 0 Motive' }).disabled).toBe(true)
 
@@ -1417,7 +1501,10 @@ describe('keyboard smoke tests', () => {
     sortSelect = screen.getByRole('combobox', { name: 'Sortierung' })
     fireEvent.change(sortSelect, { target: { value: 'upgrade-potential' } })
     expect((sortSelect as HTMLSelectElement).value).toBe('upgrade-potential')
-    expect(screen.getAllByText('Jagd-Ziel')).toHaveLength(2)
+    expect(screen.getByText('Jagd-Ziel')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Nächstes Motiv' }))
+    expect(screen.getByText('Motiv 2 von 2')).toBeTruthy()
+    expect(screen.getByText('Jagd-Ziel')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Alle Filter zurücksetzen' }))
     await waitFor(() => {
@@ -1596,6 +1683,7 @@ describe('keyboard smoke tests', () => {
     expect(screen.getByText('2 von 2 Motiven sichtbar')).not.toBeNull()
 
     fireEvent.click(screen.getAllByRole('button', { name: /Details zu Normal 4x4 vom/i })[0]!)
+    fireEvent.click(screen.getByRole('button', { name: 'Tags & Sortierung' }))
     const tagSearchButton = await screen.findByRole('button', { name: 'Neues Online-Motiv zu Stadt suchen' })
     expect(within(tagSearchButton).getByText('Online')).not.toBeNull()
     fireEvent.click(tagSearchButton)
@@ -1680,7 +1768,7 @@ describe('keyboard smoke tests', () => {
     )
 
     const resetButton = await screen.findByRole('button', { name: 'Statistik löschen' })
-    const headerStartButton = screen.getByRole('button', { name: 'Schließen' })
+    const headerStartButton = screen.getByRole('button', { name: 'Zur Auswahl' })
 
     resetButton.focus()
     fireEvent.keyDown(resetButton, { key: 'End' })
@@ -1705,57 +1793,76 @@ describe('keyboard smoke tests', () => {
     expect(document.activeElement).not.toBe(historySectionSummary)
   })
 
-  it('moves through gallery actions within and across cards', () => {
-    const firstEntry = createGalleryDisplayEntry('1', '2026-04-11T10:00:00.000Z')
-    const secondEntry = createGalleryDisplayEntry('2', '2026-04-11T11:00:00.000Z')
+  it('navigates the whole gallery from a single grid tab stop and resets when filtering', () => {
+    const gallery = createDistinctSolvedGallery(Array.from({ length: 12 }, (_, i) => ({
+      id: String(i), completedAt: new Date(2026, 3, 15 - i).toISOString(),
+      rows: i === 0 ? 3 : 4, cols: i === 0 ? 3 : 4,
+    })))
+    render(<UploadGalleryPanel gallery={gallery} isLoadingGallery={false} onReplayEntry={vi.fn()} onDeleteEntries={vi.fn()} />)
+    const thumbs = within(screen.getByRole('group', { name: 'Motivraster' })).getAllByRole('button')
+    expect(thumbs).toHaveLength(12)
+    thumbs[0].focus()
+    fireEvent.keyDown(thumbs[0], { key: 'End' })
+    expect(document.activeElement).toBe(thumbs[11])
+    expect(thumbs[11].getAttribute('aria-pressed')).toBe('true')
+    expect(thumbs.filter(button => button.tabIndex === 0)).toEqual([thumbs[11]])
+    fireEvent.keyDown(thumbs[11], { key: 'ArrowLeft' })
+    expect(screen.getByText('Motiv 11 von 12')).toBeTruthy()
+    fireEvent.keyDown(thumbs[10], { key: 'Home' })
+    expect(document.activeElement).toBe(thumbs[0])
+    fireEvent.keyDown(thumbs[0], { key: 'ArrowRight' })
+    expect(screen.getByText('Motiv 2 von 12')).toBeTruthy()
+    const difficulty = screen.getByRole('combobox', { name: 'Schwierigkeit' }) as HTMLSelectElement
+    fireEvent.change(difficulty, { target: { value: difficulty.options[1].value } })
+    expect(screen.getByText('Motiv 1 von 1')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Nächstes Motiv' }).getAttribute('aria-disabled')).toBe('true')
+  })
 
-    const { container } = render(
-      <div className="gallery-grid">
-        <UploadGalleryCard
-          entry={firstEntry}
-          onOpenDetails={vi.fn()}
-          onDeleteEntry={vi.fn()}
-          isDeleting={false}
-        />
-        <UploadGalleryCard
-          entry={secondEntry}
-          onOpenDetails={vi.fn()}
-          onDeleteEntry={vi.fn()}
-          isDeleting={false}
-        />
-      </div>
-    )
+  it('jumps to a gallery page, searches tags and keeps the selected image in the large preview', async () => {
+    const gallery = createDistinctSolvedGallery(Array.from({ length: 49 }, (_, i) => ({
+      id: String(i), completedAt: new Date(2026, 3, 15 - i).toISOString(), rows: 4, cols: 4,
+    })))
+    gallery.entries[48].tags = [{ label: 'Berg', confidence: 1, source: 'gemini' }]
+    render(<UploadGalleryPanel gallery={gallery} isLoadingGallery={false} onReplayEntry={vi.fn()} onDeleteEntries={vi.fn()} />)
+    const tiles = () => within(screen.getByRole('group', { name: 'Motivraster' })).getAllByRole('button')
+    expect(tiles()).toHaveLength(12)
+    fireEvent.change(screen.getByLabelText('Direkt zur Seite'), { target: { value: '3' } })
+    expect(screen.getByText('Motiv 37 von 49')).toBeTruthy()
+    fireEvent.click(tiles()[11])
+    tiles()[11].focus()
+    fireEvent.keyDown(tiles()[11], { key: 'ArrowRight' })
+    await waitFor(() => expect(document.activeElement).toBe(tiles()[0]))
+    expect(tiles()).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Große Vorschau anzeigen' }))
+    expect(screen.getByText('Motiv 49 von 49')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Motivraster anzeigen' }))
+    const search = screen.getByRole('searchbox', { name: 'Tags suchen' })
+    fireEvent.change(search, { target: { value: '#BER' } })
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(screen.getByText('Motiv 1 von 1')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Tags zurücksetzen' }))
+    expect(screen.getByText('Motiv 1 von 49')).toBeTruthy()
+  })
 
-    const galleryCards = Array.from(container.querySelectorAll<HTMLElement>('.gallery-card'))
-    const firstPreviewButton = within(galleryCards[0]!).getByRole('button', {
-      name: /^details zu normal 4x4 vom/i,
-    })
-    const firstDetailsActionButton = within(galleryCards[0]!).getByRole('button', {
-      name: /laufdetails zu normal 4x4 vom/i,
-    })
-    const secondDetailsActionButton = within(galleryCards[1]!).getByRole('button', {
-      name: /laufdetails zu normal 4x4 vom/i,
-    })
-    const secondPreviewButton = within(galleryCards[1]!).getByRole('button', {
-      name: /^details zu normal 4x4 vom/i,
-    })
-
-    firstPreviewButton.focus()
-    fireEvent.keyDown(firstPreviewButton, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(firstDetailsActionButton)
-
-    fireEvent.keyDown(firstDetailsActionButton, { key: 'ArrowLeft' })
-    expect(document.activeElement).toBe(firstPreviewButton)
-
-    secondDetailsActionButton.focus()
-    fireEvent.keyDown(secondDetailsActionButton, { key: 'ArrowLeft' })
-    expect(document.activeElement).toBe(secondPreviewButton)
-
-    fireEvent.keyDown(secondPreviewButton, { key: 'Home' })
-    expect(document.activeElement).toBe(firstPreviewButton)
-
-    fireEvent.keyDown(firstPreviewButton, { key: 'End' })
-    expect(document.activeElement).toBe(secondPreviewButton)
+  it('edits tags only for the selected motif and its other runs after saving', async () => {
+    const gallery = createDistinctSolvedGallery(['first', 'other'].map((id, i) => ({
+      id, completedAt: new Date(2026, 3, 10 - i).toISOString(), rows: 4, cols: 4,
+    })))
+    gallery.entries[0].tags = [{ label: 'Berg', confidence: 1, source: 'gemini' }]
+    gallery.entries.push({ ...gallery.entries[0], id: 'again', completedAt: '2026-03-01T00:00:00Z' })
+    const edit = vi.fn(() => Promise.resolve())
+    render(<UploadGalleryPanel gallery={gallery} isLoadingGallery={false} onReplayEntry={vi.fn()}
+      onDeleteEntries={vi.fn()} onEditEntryTags={edit} />)
+    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Tags für dieses Motiv bearbeiten' }))
+    open()
+    fireEvent.click(screen.getByRole('button', { name: '#Berg entfernen' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }))
+    expect(edit).not.toHaveBeenCalled()
+    open()
+    fireEvent.click(screen.getByRole('button', { name: '#Berg entfernen' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Neuer Tag' }), { target: { value: '#Hütte' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Speichern' }))
+    await waitFor(() => expect(edit).toHaveBeenCalledWith(['first', 'again'], ['Hütte'], ['Berg']))
   })
 
   it('moves through gallery card tag buttons with the same action navigation', () => {
@@ -2019,86 +2126,18 @@ describe('keyboard smoke tests', () => {
     )
   })
 
-  it('moves through gallery actions by the visible card grid', () => {
-    const firstEntry = createGalleryDisplayEntry('1', '2026-04-11T10:00:00.000Z')
-    const secondEntry = createGalleryDisplayEntry('2', '2026-04-11T11:00:00.000Z')
-    const thirdEntry = createGalleryDisplayEntry('3', '2026-04-11T12:00:00.000Z')
-    const fourthEntry = createGalleryDisplayEntry('4', '2026-04-11T13:00:00.000Z')
-
-    const { container } = render(
-      <div className="gallery-grid">
-        <UploadGalleryCard
-          entry={firstEntry}
-          onOpenDetails={vi.fn()}
-          onDeleteEntry={vi.fn()}
-          isDeleting={false}
-        />
-        <UploadGalleryCard
-          entry={secondEntry}
-          onOpenDetails={vi.fn()}
-          onDeleteEntry={vi.fn()}
-          isDeleting={false}
-        />
-        <UploadGalleryCard
-          entry={thirdEntry}
-          onOpenDetails={vi.fn()}
-          onDeleteEntry={vi.fn()}
-          isDeleting={false}
-        />
-        <UploadGalleryCard
-          entry={fourthEntry}
-          onOpenDetails={vi.fn()}
-          onDeleteEntry={vi.fn()}
-          isDeleting={false}
-        />
-      </div>
-    )
-
-    const galleryCards = Array.from(container.querySelectorAll<HTMLElement>('.gallery-card'))
-    const firstPreviewButton = within(galleryCards[0]!).getByRole('button', {
-      name: /^details zu normal 4x4 vom/i,
-    })
-    const secondPreviewButton = within(galleryCards[1]!).getByRole('button', {
-      name: /^details zu normal 4x4 vom/i,
-    })
-    const thirdPreviewButton = within(galleryCards[2]!).getByRole('button', {
-      name: /^details zu normal 4x4 vom/i,
-    })
-    const fourthPreviewButton = within(galleryCards[3]!).getByRole('button', {
-      name: /^details zu normal 4x4 vom/i,
-    })
-    const firstDetailsButton = within(galleryCards[0]!).getByRole('button', { name: /laufdetails zu normal 4x4 vom/i })
-    const secondDetailsButton = within(galleryCards[1]!).getByRole('button', { name: /laufdetails zu normal 4x4 vom/i })
-    const thirdDetailsButton = within(galleryCards[2]!).getByRole('button', { name: /laufdetails zu normal 4x4 vom/i })
-    const fourthDetailsButton = within(galleryCards[3]!).getByRole('button', { name: /laufdetails zu normal 4x4 vom/i })
-
-    mockElementRect(firstPreviewButton, { left: 0, top: 0, width: 180, height: 120 })
-    mockElementRect(secondPreviewButton, { left: 220, top: 0, width: 180, height: 120 })
-    mockElementRect(thirdPreviewButton, { left: 440, top: 0, width: 180, height: 120 })
-    mockElementRect(fourthPreviewButton, { left: 0, top: 180, width: 180, height: 120 })
-    mockElementRect(firstDetailsButton, { left: 0, top: 132, width: 100, height: 40 })
-    mockElementRect(secondDetailsButton, { left: 220, top: 132, width: 100, height: 40 })
-    mockElementRect(thirdDetailsButton, { left: 440, top: 132, width: 100, height: 40 })
-    mockElementRect(fourthDetailsButton, { left: 0, top: 312, width: 100, height: 40 })
-
-    firstPreviewButton.focus()
-    fireEvent.keyDown(firstPreviewButton, { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(fourthPreviewButton)
-
-    fireEvent.keyDown(fourthPreviewButton, { key: 'ArrowUp' })
-    expect(document.activeElement).toBe(firstPreviewButton)
-
-    firstDetailsButton.focus()
-    fireEvent.keyDown(firstDetailsButton, { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(fourthDetailsButton)
-
-    secondDetailsButton.focus()
-    fireEvent.keyDown(secondDetailsButton, { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(secondDetailsButton)
-
-    thirdDetailsButton.focus()
-    fireEvent.keyDown(thirdDetailsButton, { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(thirdDetailsButton)
+  it('shows the original image with preview fallback and keeps the selected motif when opening details', () => {
+    const entry = createGalleryDisplayEntry('7', '2026-04-11T10:00:00.000Z')
+    entry.representativeEntry.sourceImage = 'original.jpg'
+    entry.representativeEntry.previewImage = 'small.jpg'
+    const open = vi.fn()
+    render(<UploadGalleryCard entry={entry} onOpenDetails={open} onDeleteEntry={vi.fn()} isDeleting={false} />)
+    const image = screen.getByRole('img', { name: /Gelöstes Puzzle/ })
+    expect(image.getAttribute('src')).toBe('original.jpg')
+    fireEvent.error(image)
+    expect(image.getAttribute('src')).toBe('small.jpg')
+    fireEvent.click(image)
+    expect(open).toHaveBeenCalledWith(entry)
   })
 
   it('keeps gallery cards to one replay action even when the motif has another strong replay target', () => {
@@ -2168,7 +2207,7 @@ describe('keyboard smoke tests', () => {
       scrollHeight: 1200,
     })
 
-    const galleryCard = container.querySelector<HTMLElement>('.gallery-card')!
+    const galleryCard = container.querySelector<HTMLElement>('.gallery-viewer')!
     const previewButton = within(galleryCard).getByRole('button', {
       name: /^details zu normal 4x4 vom/i,
     })
@@ -2190,6 +2229,11 @@ describe('keyboard smoke tests', () => {
     previewButton.focus()
     fireEvent.keyDown(previewButton, { key: 'Tab' })
 
+    const info = within(galleryCard).getByRole('region', { name: 'Motivinformationen' })
+    const progress = within(galleryCard).getByRole('img', { name: /Noch keine Challenge-Medaille/ })
+    expect(info.contains(progress)).toBe(false)
+    expect(document.activeElement).toBe(info)
+    fireEvent.keyDown(info, { key: 'Tab' })
     expect(document.activeElement).toBe(replayButton)
     expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 80, left: 0 }))
     expect(replayScrollIntoView).not.toHaveBeenCalled()
@@ -2237,6 +2281,8 @@ describe('keyboard smoke tests', () => {
       container.querySelectorAll<HTMLButtonElement>('button[data-gallery-action="delete"]')
     )
 
+    const more = screen.getByRole('button', { name: 'Weitere Motivaktionen' })
+    fireEvent.click(more)
     const firstDeleteButton = deleteButtons()[0]!
     firstDeleteButton.focus()
     fireEvent.click(firstDeleteButton)
@@ -2250,7 +2296,7 @@ describe('keyboard smoke tests', () => {
 
     await waitFor(() => {
       expect(screen.queryByRole('alertdialog')).toBeNull()
-      expect(document.activeElement).toBe(deleteButtons()[0])
+      expect(document.activeElement).toBe(more)
     })
   })
 
@@ -2296,6 +2342,8 @@ describe('keyboard smoke tests', () => {
       container.querySelectorAll<HTMLButtonElement>('button[data-gallery-action="delete"]')
     )
 
+    const more = screen.getByRole('button', { name: 'Weitere Motivaktionen' })
+    fireEvent.click(more)
     const firstDeleteButton = deleteButtons()[0]!
     firstDeleteButton.focus()
     fireEvent.click(firstDeleteButton)
@@ -2305,9 +2353,9 @@ describe('keyboard smoke tests', () => {
     fireEvent.click(confirmButton)
 
     await waitFor(() => {
-      const remainingDeleteButtons = deleteButtons()
-      expect(remainingDeleteButtons).toHaveLength(2)
-      expect(document.activeElement).toBe(remainingDeleteButtons[0])
+      expect(screen.getByText('Motiv 1 von 2')).toBeTruthy()
+      expect(screen.getByRole('button', { name: /^Details zu Schwer 5x5/ })).toBeTruthy()
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Weitere Motivaktionen' }))
     })
   })
 
@@ -2384,23 +2432,31 @@ describe('keyboard smoke tests', () => {
       expect(screen.getByRole('button', { name: 'Schließen' })).toBeTruthy()
     })
 
-    const backupItems = Array.from(document.body.querySelectorAll<HTMLElement>('.backup-browser-item'))
-    const firstDeleteButton = within(backupItems[0]!).getByRole('button', { name: 'Löschen' })
-    const firstSelectButton = within(backupItems[0]!).getByRole('button', { name: 'Auswählen' })
-    const secondSelectButton = within(backupItems[1]!).getByRole('button', { name: 'Auswählen' })
+    const cards = () => within(screen.getByRole('group', { name: 'Lokale Backups' })).getAllByRole('button')
+    cards()[0].focus()
+    for (const [key, index] of [['ArrowRight', 1], ['ArrowLeft', 0], ['ArrowDown', 1], ['Home', 0], ['End', 1]] as const) {
+      fireEvent.keyDown(document.activeElement!, { key })
+      expect(document.activeElement).toBe(cards()[index])
+      expect(cards()[index].getAttribute('aria-pressed')).toBe('true')
+    }
+  })
 
-    firstDeleteButton.focus()
-    fireEvent.keyDown(firstDeleteButton, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(firstSelectButton)
-
-    fireEvent.keyDown(firstSelectButton, { key: 'ArrowDown' })
-    expect(document.activeElement).toBe(secondSelectButton)
-
-    fireEvent.keyDown(secondSelectButton, { key: 'Home' })
-    expect(document.activeElement).toBe(firstSelectButton)
-
-    fireEvent.keyDown(firstSelectButton, { key: 'End' })
-    expect(document.activeElement).toBe(secondSelectButton)
+  it('confirms deletion separately and keeps the selected backup on cancel', () => {
+    const backups = [createBackup('first.spbkp'), createBackup('second.spbkp')]
+    const remove = vi.fn()
+    const select = vi.fn()
+    render(<UploadBackupBrowserDialog backups={backups} isLoading={false} deletingFileName={null}
+      onClose={vi.fn()} onDeleteBackup={remove} onSelectBackup={select} />)
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Lokale Backups' })).getAllByRole('button')[1])
+    click('Backup löschen')
+    expect(screen.getByRole('alert').textContent).toContain('second.spbkp')
+    click('Abbrechen')
+    expect(remove).not.toHaveBeenCalled()
+    click('Backup löschen')
+    click('Endgültig löschen')
+    expect(remove).toHaveBeenCalledWith(backups[1])
+    expect(select).not.toHaveBeenCalled()
   })
 
   it('focuses the safest action first in confirm dialogs and restores focus on close', async () => {
@@ -2452,6 +2508,66 @@ describe('keyboard smoke tests', () => {
     })
   })
 
+  it('erkennt bereits gesammelte Motive auch über andere Läufe und wechselt die Zielseite', async () => {
+    const date = '2026-04-10T09:00:00.000Z'
+    const entry = createSolvedGalleryEntry('1', date)
+    const previous = createSolvedGalleryEntry('2', date)
+    const other = { ...createSolvedGalleryEntry('3', date), sourceImage: 'anderes Motiv' }
+    const collections = ['Seen', 'Berge', 'Wälder', 'Städte', 'Tiere', 'Meer'].map((name, index) => ({
+      id: String(index),
+      name,
+      imageIds: index === 0 ? [previous.id] : [other.id, 'fehlend'],
+      createdAt: date,
+      updatedAt: date,
+    }))
+    const onAdd = vi.fn(async () => {})
+    render(
+      <UploadCollectionPickerDialog
+        entry={entry}
+        galleryEntries={[entry, previous, other]}
+        collections={collections}
+        onCreateCollection={vi.fn()}
+        onAddToCollection={onAdd}
+        onClose={vi.fn()}
+        isBusy={false}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Seen Schon enthalten' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'Berge 1 Motiv' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Weitere Sammlungen' }))
+    const target = screen.getByRole('button', { name: 'Meer 1 Motiv' })
+    await waitFor(() => expect(document.activeElement).toBe(target))
+    expect(onAdd).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Zu Meer hinzufügen' }))
+    expect(onAdd).toHaveBeenCalledWith('5', ['1'])
+  })
+
+  it('öffnet bei leerer Sammlungsliste die Namenseingabe und behält den Entwurf nach Fehlern', async () => {
+    const entry = createSolvedGalleryEntry('1', '2026-04-10T09:00:00.000Z')
+    const onCreate = vi.fn().mockRejectedValueOnce(new Error('Speichern fehlgeschlagen'))
+    render(
+      <UploadCollectionPickerDialog
+        entry={entry}
+        galleryEntries={[entry]}
+        collections={[]}
+        onCreateCollection={onCreate}
+        onAddToCollection={vi.fn()}
+        onClose={vi.fn()}
+        isBusy={false}
+      />
+    )
+    const name = () => screen.getByRole('textbox', { name: 'Neue Sammlung' })
+    await waitFor(() => expect(document.activeElement).toBe(name()))
+    const submit = () => screen.getByRole('button', { name: 'Neu anlegen' })
+    fireEvent.change(name(), { target: { value: '  ' } })
+    expect(submit()).toHaveProperty('disabled', true)
+    fireEvent.change(name(), { target: { value: '  Frühling  ' } })
+    fireEvent.click(submit())
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Speichern fehlgeschlagen')
+    expect(onCreate).toHaveBeenCalledWith('Frühling', [entry.id])
+    expect(name()).toHaveProperty('value', '  Frühling  ')
+  })
+
   it('ignores overlay clicks but keeps Escape active in editing and restart dialogs', () => {
     const closeCases: Array<{
       overlaySelector: string
@@ -2462,8 +2578,8 @@ describe('keyboard smoke tests', () => {
         renderDialog: (onClose) => (
           <UploadCollectionPickerDialog
             collections={[]}
-            imageIds={['gallery-1']}
-            imageLabel="Dieses Motiv"
+            entry={createSolvedGalleryEntry('1', '2026-04-10T09:00:00.000Z')}
+            galleryEntries={[]}
             isBusy={false}
             onCreateCollection={vi.fn(() => Promise.resolve())}
             onAddToCollection={vi.fn(() => Promise.resolve())}
@@ -3125,9 +3241,9 @@ describe('keyboard smoke tests', () => {
     render(<StatsHistoryTabHarness />)
 
     const overlay = document.body.querySelector<HTMLElement>('.workspace-window-overlay')!
-    const collapsibleSection = document.body.querySelector<HTMLElement>('.stats-report-section-collapsible')!
-    const collapseBody = document.body.querySelector<HTMLElement>('.stats-report-section-body')!
-    const tableShell = document.body.querySelector<HTMLElement>('.stats-table-shell')!
+    const collapsibleSection = document.body.querySelector<HTMLElement>('.raw-sheet')!
+    const collapseBody = document.body.querySelector<HTMLElement>('.raw-body')!
+    const tableShell = document.body.querySelector<HTMLElement>('.raw-scroll')!
     const veryHardFilterButton = screen.getByRole('button', { name: 'Sehr Schwer' })
     const firstSortButton = screen.getByRole('button', { name: /datum/i })
 
@@ -3418,12 +3534,12 @@ describe('keyboard smoke tests', () => {
     opener.focus()
     fireEvent.click(opener)
 
-    const selectButtons = await screen.findAllByRole('button', { name: 'Auswählen' })
+    const selectButtons = await screen.findAllByRole('button', { name: /Spielstände.*Siege.*Motive/ })
     const firstSelectButton = selectButtons[0]!
     expect(document.activeElement).toBe(firstSelectButton)
 
     fireEvent.click(document.body.querySelector<HTMLElement>('.backup-browser-overlay')!)
-    expect(screen.getByRole('dialog', { name: 'Backup importieren' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Backups' })).toBeTruthy()
 
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => {
@@ -3489,11 +3605,12 @@ describe('keyboard smoke tests', () => {
     expect(screen.getByRole('dialog', { name: /Normal 4x4/i })).toBeTruthy()
 
     const collectButton = screen.getByRole('button', { name: /zu einer Sammlung hinzufügen/i })
-    const closeButton = screen.getByRole('button', { name: 'Schließen' })
+    const newGame = screen.getByRole('button', { name: /komplett neu spielen/i })
     collectButton.focus()
     fireEvent.keyDown(collectButton, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(closeButton)
+    expect(document.activeElement).toBe(newGame)
 
+    fireEvent.click(screen.getByRole('button', { name: 'Alle Läufe' }))
     expect(screen.getByText('Eigenständige Läufe')).toBeTruthy()
     expect(screen.getByText('Aktuell')).toBeTruthy()
     expect(screen.getByText('Bestzeit')).toBeTruthy()
@@ -3547,6 +3664,7 @@ describe('keyboard smoke tests', () => {
 
     render(<SimilarMotifHarness />)
 
+    fireEvent.click(screen.getByRole('button', { name: 'Ähnliche Motive' }))
     const similarButtons = screen.getAllByRole('button', { name: /Ähnliches Motiv/i })
     mockElementRect(similarButtons[0]!, { left: 0, top: 0, width: 180, height: 120 })
     mockElementRect(similarButtons[1]!, { left: 220, top: 0, width: 180, height: 120 })
@@ -3613,6 +3731,16 @@ describe('keyboard smoke tests', () => {
       />
     )
 
+    const comparison = screen.getByRole('table', { name: 'Zeit und Netto-Züge im Vergleich' })
+    const bestRow = within(comparison).getByRole('row', { name: /Bestwert.*1:45.*36/ })
+    expect(within(bestRow).getByRole('img', { name: 'Gold' })).toBeTruthy()
+    expect(within(comparison).getByRole('row', { name: 'Vorsprung 0:15 4' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Medaillen-Entwicklung' }))
+    const history = screen.getByRole('list', { name: 'Medaillen nach Datum' })
+    expect(history.textContent).toMatch(/Gold.*Bronze/)
+    expect(screen.getByRole('button', { name: 'Vorlage herausfordern' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Alle Läufe' }))
     expect(screen.getByText('Challenge-Startzustand-Serien')).toBeTruthy()
     expect(screen.queryByText('2 Versuche')).toBeNull()
     expect(screen.queryByText('1 mit verbessertem Zielwert')).toBeNull()
@@ -3627,7 +3755,7 @@ describe('keyboard smoke tests', () => {
       expect(screen.getByText('Vorlage dieser Serie')).toBeTruthy()
     })
     expect(screen.getByText('Vorlage dieser Serie')).toBeTruthy()
-    expect(screen.getByText('Medaillen-Entwicklung')).toBeTruthy()
+    expect(screen.getAllByText('Medaillen-Entwicklung')).toHaveLength(2)
     expect(screen.getByLabelText('Medaillen-Entwicklung: Gold zu Bronze')).toBeTruthy()
     expect(screen.getByText('Medaillenläufe')).toBeTruthy()
     expect(screen.getByText('Versuch 1 von 2')).toBeTruthy()
@@ -3665,9 +3793,14 @@ describe('keyboard smoke tests', () => {
     })
     expect(screen.getByText('Vorlage dieser Serie')).toBeTruthy()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Vergleich' }))
     fireEvent.click(screen.getByRole('button', { name: 'Vorlage herausfordern' }))
     expect(screen.getByText('Medaillen-Regeln')).toBeTruthy()
-    expect(screen.getByText('Beide Ziele um mindestens 40 % unterbieten')).toBeTruthy()
+    const limits = within(screen.getByRole('table', { name: 'Grenzwerte für Medaillen' }))
+    expect(limits.getByRole('row', { name: /Bronze.*Genau ein Ziel.*1:59 39/ })).toBeTruthy()
+    expect(limits.getByRole('row', { name: /Silber.*Beide Ziele.*1:59 39/ })).toBeTruthy()
+    expect(limits.getByRole('row', { name: /Gold.*−20 %.*1:36 32/ })).toBeTruthy()
+    expect(limits.getByRole('row', { name: /Diamant.*−40 %.*1:12 24/ })).toBeTruthy()
     const challengeOverlay = document.querySelector<HTMLElement>('.gallery-challenge-start-overlay')
     const detailOverlay = document.querySelector<HTMLElement>('.gallery-detail-overlay')
     expect(challengeOverlay).toBeTruthy()
@@ -3680,6 +3813,47 @@ describe('keyboard smoke tests', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Challenge starten' }))
     expect(onReplayEntry).toHaveBeenCalledWith(target, 'run')
     expect(screen.queryByRole('button', { name: /versuch.*herausfordern/i })).toBeNull()
+  })
+
+  it('zeigt für kurze Vorlagen nur erreichbare Medaillengrenzen und rundet Prozentziele ab', () => {
+    const target = createSolvedGalleryEntry('12', '2026-04-10T09:00:00.000Z')
+    const onCancel = vi.fn()
+    const dialog = (time: number, moves: number) => (
+      <GalleryChallengeStartDialog target={{ ...target, time, moves }} onCancel={onCancel} onConfirm={vi.fn()} />
+    )
+    const { rerender } = render(dialog(121, 81))
+    expect(screen.getByRole('row', { name: /Gold.*1:36 64/ })).toBeTruthy()
+    expect(screen.getByRole('row', { name: /Diamant.*1:12 48/ })).toBeTruthy()
+    rerender(dialog(1, 1))
+    expect(screen.getByRole('row', { name: /Bronze.*0:00 –/ })).toBeTruthy()
+    expect(screen.getAllByText('Nicht erreichbar')).toHaveLength(3)
+    rerender(dialog(0, 3))
+    expect(screen.getByRole('row', { name: /Bronze.*– 2/ })).toBeTruthy()
+    rerender(dialog(0, 1))
+    expect(screen.getAllByText('Nicht erreichbar')).toHaveLength(4)
+    fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }))
+    expect(onCancel).toHaveBeenCalledOnce()
+  })
+
+  it('zeigt gemischte Abweichungen und erhält den Medaillenlauf bei fehlender Vorlage', () => {
+    const entry = createGalleryDisplayEntry('31', '2026-04-11T12:00:00.000Z')
+    const attempt = { ...entry.representativeEntry, challengeTargetId: '30', challengeMedal: 'bronze' as const }
+    const target = { ...createSolvedGalleryEntry('30', '2026-04-10T12:00:00.000Z'), time: 130, moves: 45 }
+    const detail = (runs: SolvedGalleryEntry[]) => (
+      <UploadGalleryDetailDialog
+        entry={{ ...entry, motifReplaySummary: { ...entry.motifReplaySummary, allEntries: runs } }}
+        onReplayEntry={vi.fn()}
+        onClose={vi.fn()}
+      />
+    )
+    const { rerender } = render(detail([attempt, target]))
+    expect(screen.getByRole('row', { name: 'Differenz −0:09 +6' })).toBeTruthy()
+    expect(screen.queryByText('Vorsprung')).toBeNull()
+    rerender(detail([attempt]))
+    expect(screen.getByRole('row', { name: /Bestwert.*2:01.*51/ })).toBeTruthy()
+    expect(screen.queryByText('Differenz')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Vorlage herausfordern' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Startzustand üben' })).toBeNull()
   })
 
   it('shows the saved start board preview for estimated origin series without a real template', () => {
@@ -3730,6 +3904,11 @@ describe('keyboard smoke tests', () => {
       />
     )
 
+    expect(screen.queryByRole('button', { name: 'Vorlage herausfordern' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Qualifikationslauf starten' }))
+    expect(onReplayEntry).toHaveBeenCalledWith(softRun, 'qualification')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Alle Läufe' }))
     expect(screen.getByText('Startzustand-Serie 1')).toBeTruthy()
     expect(screen.getByText(/Gestartet mit geschätztem Ziel/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Challenge-Serie 1 ausklappen' }).getAttribute('aria-expanded')).toBe('false')
@@ -3795,6 +3974,7 @@ describe('keyboard smoke tests', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Alle Läufe' }))
     expect(screen.getByText('Challenge-Startzustand-Serien')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Challenge-Serie 1 ausklappen' }))
     expect(screen.getByText('Weitere Läufe dieses Startbretts')).toBeTruthy()
@@ -3808,7 +3988,7 @@ describe('keyboard smoke tests', () => {
     expect(screen.queryByText('Startzustand-Serien')).toBeNull()
     expect(screen.queryByText('Eigenständige Läufe')).toBeNull()
 
-    expect(screen.getAllByRole('button', { name: /Startzustand.*üben/i })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /Gemeinsamen Startzustand.*üben/i })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', {
       name: 'Gemeinsamen Startzustand der verwandten Läufe üben',
     }))
@@ -3847,6 +4027,7 @@ describe('keyboard smoke tests', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Alle Läufe' }))
     expect(screen.getByText('Startzustand-Serien')).toBeTruthy()
     expect(screen.getByText('Cleane Vorlage')).toBeTruthy()
     expect(screen.getByText((_, element) =>
@@ -3907,6 +4088,7 @@ describe('keyboard smoke tests', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Alle Läufe' }))
     expect(screen.getByText('Startzustand-Serien')).toBeTruthy()
     expect(screen.getAllByText('Startzustand-Serie 1')).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Startzustand-Serie 1 ausklappen' }))
@@ -3920,7 +4102,7 @@ describe('keyboard smoke tests', () => {
     const practiceButton = screen.getByRole('button', {
       name: 'Gemeinsamen Startzustand der Startzustand-Serie 1 üben',
     })
-    expect(screen.getAllByRole('button', { name: /Startzustand.*üben/i })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: /Gemeinsamen Startzustand.*üben/i })).toHaveLength(1)
     fireEvent.click(practiceButton)
     expect(onReplayEntry).toHaveBeenCalledWith(practice, 'practice')
   })
@@ -3970,6 +4152,7 @@ describe('keyboard smoke tests', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Alle Läufe' }))
     expect(screen.getByText('Startzustand-Serien')).toBeTruthy()
     expect(screen.getByText('Cleane Vorlage')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Startzustand-Serie 1 ausklappen' }).getAttribute('aria-expanded')).toBe('false')
@@ -3977,7 +4160,7 @@ describe('keyboard smoke tests', () => {
     expect(screen.getByText('Übungslauf 1')).toBeTruthy()
     expect(screen.getByText('Übungsläufe für diesen Startzustand')).toBeTruthy()
     expect(screen.getByText('Vorlage dieser Serie')).toBeTruthy()
-    expect(screen.getByText('Vorlage herausfordern')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Vorlage herausfordern' })).toBeTruthy()
     const templateMetrics = within(screen.getByLabelText('Werte der Startzustand-Serie'))
     expect(templateMetrics.getByText('Zeit')).toBeTruthy()
     expect(templateMetrics.getByText('1:27')).toBeTruthy()
@@ -4042,18 +4225,27 @@ describe('keyboard smoke tests', () => {
       allEntries: [detailEntry.representativeEntry, firstTarget, firstAttempt, secondTarget, secondAttempt],
     }
 
+    const onReplayEntry = vi.fn()
     render(
       <UploadGalleryDetailDialog
         entry={detailEntry}
-        onReplayEntry={vi.fn()}
+        onReplayEntry={onReplayEntry}
         onClose={vi.fn()}
       />
     )
 
+    const selector = screen.getByRole('combobox', { name: 'Serie oder Lauf auswählen' })
+    fireEvent.click(screen.getByRole('button', { name: 'Startzustand üben' }))
+    expect(onReplayEntry).toHaveBeenLastCalledWith(secondTarget, 'practice')
+    fireEvent.change(selector, { target: { value: firstTarget.id } })
+    fireEvent.click(screen.getByRole('button', { name: 'Startzustand üben' }))
+    expect(onReplayEntry).toHaveBeenLastCalledWith(firstTarget, 'practice')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Alle Läufe' }))
     fireEvent.click(screen.getByRole('button', { name: 'Challenge-Serie 1 ausklappen' }))
     fireEvent.click(screen.getByRole('button', { name: 'Challenge-Serie 2 ausklappen' }))
 
-    const challengeButtons = screen.getAllByRole('button', { name: 'Vorlage herausfordern' })
+    const challengeButtons = within(screen.getByRole('region', { name: 'Challenge-Startzustand-Serien' })).getAllByRole('button', { name: 'Vorlage herausfordern' })
     const collapseButtons = [
       screen.getByRole('button', { name: 'Challenge-Serie 1 einklappen' }),
       screen.getByRole('button', { name: 'Challenge-Serie 2 einklappen' }),
@@ -4225,7 +4417,10 @@ describe('keyboard smoke tests', () => {
       />
     )
 
-    expect(screen.getByText('Für Gold')).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Für Gold' })).toBeTruthy()
+    const rows = screen.getAllByRole('row')
+    expect(rows[1].lastElementChild?.textContent).toBe('0:48')
+    expect(rows[2].lastElementChild?.textContent).toBe('14')
     expect(screen.getByText(/12 Sek. schneller bis zum 20-Prozent-Zeitziel/)).toBeTruthy()
   })
 
@@ -4255,6 +4450,7 @@ describe('keyboard smoke tests', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Tags & Sortierung' }))
     const stadtFilterButton = screen.getByRole('button', { name: '#Stadt' })
     const stadtSearchButton = screen.getByRole('button', { name: 'Neues Online-Motiv zu Stadt suchen' })
     const nachtFilterButton = screen.getByRole('button', { name: '#Nacht' })
@@ -4297,6 +4493,7 @@ describe('keyboard smoke tests', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Tags & Sortierung' }))
     fireEvent.change(screen.getByRole('combobox', { name: 'Eigenen Tag hinzufügen' }), { target: { value: 'Urlaub' } })
     fireEvent.click(screen.getByRole('button', { name: 'Eigenen Tag hinzufügen' }))
     await waitFor(() => {
@@ -4313,6 +4510,39 @@ describe('keyboard smoke tests', () => {
       [],
       ['Stadt']
     )
+  })
+
+  it('keeps the collection footer tied to the selected motif across pages and removal', async () => {
+    const date = '2026-04-11T12:00:00.000Z'
+    const gallery = createDistinctSolvedGallery(Array.from({ length: 7 }, (_, index) => ({
+      id: String(index + 1), completedAt: date, rows: 4, cols: 4,
+    })))
+    const remove = vi.fn()
+    function CollectionHarness() {
+      const [imageIds, setImageIds] = React.useState(gallery.entries.map(entry => entry.id))
+      return <UploadCollectionsPanel
+        collections={[{ id: 'a', name: 'Favoriten', createdAt: date, updatedAt: date, imageIds }]}
+        gallery={gallery} isLoadingCollections={false} onReplayEntry={vi.fn()}
+        onUpdateCollection={vi.fn()} onDeleteCollection={vi.fn()}
+        onRemoveCollectionImages={async (id, ids) => {
+          remove(id, ids)
+          setImageIds(current => current.filter(item => !ids.includes(item)))
+        }}
+      />
+    }
+    render(<CollectionHarness />)
+    const tiles = () => within(screen.getByRole('group', { name: 'Motive in dieser Sammlung' })).getAllByRole('button')
+    expect(tiles()).toHaveLength(6)
+    fireEvent.click(tiles()[3])
+    expect(screen.getByText('24 Netto-Züge')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Nächste Motivseite' }))
+    expect(tiles()).toHaveLength(1)
+    expect(screen.getByText('27 Netto-Züge')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Entfernen' }))
+    await waitFor(() => expect(tiles()).toHaveLength(6))
+    expect(remove).toHaveBeenCalledWith('a', ['7'])
+    expect(screen.getByText('21 Netto-Züge')).toBeTruthy()
+    expect(gallery.entries).toHaveLength(7)
   })
 
   it('enables gallery detail tag actions when opened from collections', () => {
@@ -4358,6 +4588,7 @@ describe('keyboard smoke tests', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Details' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tags & Sortierung' }))
     const tagFilterButton = screen.getByRole('button', { name: '#Natur' })
     const onlineSearchButton = screen.getByRole('button', { name: 'Neues Online-Motiv zu Natur suchen' })
 
@@ -4368,6 +4599,7 @@ describe('keyboard smoke tests', () => {
     expect(onTagFilter).toHaveBeenCalledWith('Natur')
 
     fireEvent.click(screen.getByRole('button', { name: 'Details' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tags & Sortierung' }))
     fireEvent.click(screen.getByRole('button', { name: 'Neues Online-Motiv zu Natur suchen' }))
     expect(onFetchRandomImage).toHaveBeenCalledWith('Natur')
   })
@@ -4405,16 +4637,16 @@ describe('keyboard smoke tests', () => {
 
     expect(document.activeElement).toBe(replayButton)
 
-    fireEvent.keyDown(replayButton, { key: 'ArrowRight' })
+    fireEvent.keyDown(replayButton, { key: 'ArrowLeft' })
     expect(document.activeElement).toBe(nextDifficultyButton)
 
-    fireEvent.keyDown(nextDifficultyButton, { key: 'ArrowRight' })
+    fireEvent.keyDown(nextDifficultyButton, { key: 'ArrowLeft' })
     expect(document.activeElement).toBe(selectionButton)
 
-    fireEvent.keyDown(selectionButton, { key: 'End' })
+    fireEvent.keyDown(selectionButton, { key: 'Home' })
     expect(document.activeElement).toBe(startButton)
 
-    fireEvent.keyDown(startButton, { key: 'Home' })
+    fireEvent.keyDown(startButton, { key: 'End' })
     expect(document.activeElement).toBe(replayButton)
   })
 
@@ -4457,25 +4689,27 @@ describe('keyboard smoke tests', () => {
     expect(document.activeElement).toBe(replayButton)
 
     await user.tab()
-    expect(document.activeElement).toBe(nextDifficultyButton)
+    const details = screen.getByRole('button', { name: 'Stufenvergleich' })
+    expect(document.activeElement).toBe(details)
 
-    await user.tab()
-    expect(document.activeElement).toBe(selectionButton)
-
-    await user.tab()
-    expect(document.activeElement).toBe(startButton)
-
-    await user.tab()
-    expect(document.activeElement).toBe(replayButton)
+    for (const action of [startButton, selectionButton, nextDifficultyButton, replayButton]) {
+      await user.tab()
+      expect(document.activeElement).toBe(action)
+    }
 
     await user.tab({ shift: true })
+    expect(document.activeElement).toBe(nextDifficultyButton)
+
+    fireEvent.keyDown(nextDifficultyButton, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(selectionButton)
+
+    fireEvent.keyDown(selectionButton, { key: 'Home' })
     expect(document.activeElement).toBe(startButton)
 
-    fireEvent.keyDown(replayButton, { key: 'ArrowUp' })
-    expect(document.activeElement).toBe(startButton)
-
-    fireEvent.keyDown(startButton, { key: 'Home' })
-    expect(document.activeElement).toBe(replayButton)
+    await user.tab({ shift: true })
+    expect(document.activeElement).toBe(details)
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: 'Stufenvergleich', expanded: true })).toBeTruthy()
   })
 
   it('navigates statistics section headings with arrows and Pos1', async () => {
@@ -4603,6 +4837,47 @@ describe('keyboard smoke tests', () => {
     expect(document.activeElement).toBe(firstSortButton)
   })
 
+  it('sorts all four raw profiles without moving colors or assigning results to unplayed levels', () => {
+    const { stats, completion, difficultyStats } = createCompletionResult()
+    render(
+      <UploadStatsVisualReport
+        stats={stats}
+        latestCompletion={completion}
+        favoriteDifficulty={null}
+        fastestDifficulty={null}
+        completionHistory={[completion]}
+        filteredHistory={[completion]}
+        historyFilter="all"
+        historyFilterOptions={[{ id: 'all', label: 'Alle Siege' }]}
+        standardDifficultyStats={DIFFICULTY_OPTIONS.map(option => ({
+          option, stats: option.key === 'normal' ? difficultyStats : null,
+        }))}
+        onHistoryFilterChange={vi.fn()}
+        onReloadView={vi.fn()}
+        onBackToStart={vi.fn()}
+        activeView="raw"
+        onActiveViewChange={vi.fn()}
+      />
+    )
+    const profiles = () => within(screen.getByLabelText('Stufenprofile')).getAllByRole('article')
+    const sort = () => screen.getByRole('combobox', { name: 'Stufen sortieren' })
+    expect(profiles()).toHaveLength(4)
+    expect(within(sort()).getAllByRole('option')).toHaveLength(16)
+    expect(within(profiles()[0]).getByText('noch keine Siege')).toBeTruthy()
+    expect(profiles()[3].style.getPropertyValue('--level-color')).toBe('#f472b6')
+    fireEvent.change(sort(), { target: { value: 'solveCount-desc' } })
+    const normal = profiles()[0]
+    expect(normal.style.getPropertyValue('--level-color')).toBe('#34d399')
+    expect(within(normal).getByText('7 Siege')).toBeTruthy()
+    expect(within(normal).getByText('0:42')).toBeTruthy()
+    expect(within(normal).getByText('1:03')).toBeTruthy()
+    expect(within(normal).getByText('0:44')).toBeTruthy()
+    fireEvent.change(sort(), { target: { value: 'bestTime-desc' } })
+    expect(within(profiles()[0]).getByText('Normal')).toBeTruthy()
+    fireEvent.change(sort(), { target: { value: 'difficulty-desc' } })
+    expect(within(profiles()[0]).getByText('Sehr Schwer')).toBeTruthy()
+  })
+
   it('keeps the selected raw statistics table when jumping to the page top', async () => {
     const completionHistory = [
       createCompletionRecord('1', '2026-04-10T10:00:00.000Z'),
@@ -4629,10 +4904,6 @@ describe('keyboard smoke tests', () => {
         />
       </div>
     )
-    const scrollRoot = container.querySelector<HTMLElement>('.dashboard-panel-scroll')
-    expect(scrollRoot).toBeTruthy()
-    const scrollTo = mockScrollableContainer(scrollRoot!, { scrollTop: 600 })
-
     const rawViews = [
       { button: 'Stufen-Tabelle', heading: 'Sortierbarer Vergleich je Schwierigkeit' },
       { button: 'Einzellauf-Tabelle', heading: 'Komplette Sieg-Historie' },
@@ -4645,7 +4916,9 @@ describe('keyboard smoke tests', () => {
       const section = heading.closest<HTMLElement>('.stats-report-section, .stats-report-section-collapsible')
       expect(section).toBeTruthy()
 
-      scrollTo.mockClear()
+      const scrollRoot = container.querySelector<HTMLElement>('.stats-visual-panel-swap')
+      expect(scrollRoot).toBeTruthy()
+      const scrollTo = mockScrollableContainer(scrollRoot!, { scrollTop: 600 })
       fireEvent.click(within(section!).getByRole('button', { name: 'Zum Seitenanfang' }))
 
       expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'smooth' })
@@ -4654,6 +4927,53 @@ describe('keyboard smoke tests', () => {
     }
 
     expect(onReloadView).not.toHaveBeenCalled()
+  })
+
+  it('compares stages, distinguishes missing profiles and opens the selected trend or matrix', async () => {
+    const completionHistory = [
+      { ...createCompletionRecord('3', '2026-04-12T10:00:00.000Z'), hasDetailedProfile: false },
+      { ...createCompletionRecord('2', '2026-04-11T10:00:00.000Z'), config: { rows: 3, cols: 3 } },
+      { ...createCompletionRecord('1', '2026-04-10T10:00:00.000Z'), hintCount: 0, assistanceMode: 'clean' as const },
+    ]
+    const props = {
+      stats: null,
+      latestCompletion: completionHistory[0],
+      favoriteDifficulty: null,
+      fastestDifficulty: null,
+      completionHistory,
+      filteredHistory: completionHistory,
+      historyFilter: 'all' as const,
+      historyFilterOptions: [{ id: 'all' as const, label: 'Alle Siege' }],
+      standardDifficultyStats: DIFFICULTY_OPTIONS.map(option => ({ option, stats: null })),
+      onHistoryFilterChange: vi.fn(),
+      onReloadView: vi.fn(),
+      onBackToStart: vi.fn(),
+      onActiveViewChange: vi.fn(),
+    }
+    const { rerender } = render(<UploadStatsVisualReport {...props} activeView="overview" />)
+    const details = () => within(screen.getByLabelText('Stufendetails'))
+    expect(details().getByText('2 Siege')).toBeTruthy()
+    expect(details().getByText('1 ohne Profil')).toBeTruthy()
+    expect(details().getByText('Ohne Profil')).toBeTruthy()
+    expect(details().getByText('1 ohne Hilfe')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Schwer,/ }))
+    expect(details().getByRole('button', { name: 'Verlauf für Schwer' }).hasAttribute('disabled')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Alle Stufen' }))
+    expect(details().getByText('3 Siege')).toBeTruthy()
+    expect(details().getByText('1 mit Hilfe')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Leicht,/ }))
+    expect(details().getByText('42 Züge')).toBeTruthy()
+    fireEvent.click(details().getByRole('button', { name: 'Verlauf für Leicht' }))
+    expect(props.onActiveViewChange).toHaveBeenCalledWith('history')
+    rerender(<UploadStatsVisualReport {...props} activeView="history" />)
+    expect(await screen.findByRole('button', { name: 'Leicht', pressed: true })).toBeTruthy()
+
+    rerender(<UploadStatsVisualReport {...props} activeView="overview" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Vergleichsmatrix öffnen' }))
+    expect(props.onActiveViewChange).toHaveBeenCalledWith('raw')
+    rerender(<UploadStatsVisualReport {...props} activeView="raw" />)
+    expect(await screen.findByRole('heading', { name: 'Erweiterte Vergleichsmatrix' })).toBeTruthy()
   })
 
   it('shows five equally ranked dashboard cards including medal statistics', () => {
@@ -4705,25 +5025,24 @@ describe('keyboard smoke tests', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Weitere Auswertungen' }))
     expect(container.querySelectorAll('.stats-visual-dashboard-grid > .stats-report-card')).toHaveLength(5)
     expect(screen.getByText('Challenge-Erfolge')).toBeTruthy()
     expect(screen.getByText('1 Motive')).toBeTruthy()
 
     rerender(<UploadStatsVisualReport {...reportProps} activeView="medals" />)
 
-    const motifCards = screen.getByLabelText('Medaillen-Motive')
-    expect(motifCards).toBeTruthy()
-    expect(within(motifCards).getByText(/Silber/)).toBeTruthy()
-    expect(within(motifCards).getByText('Normal 4x4')).toBeTruthy()
-    expect(within(motifCards).getByText('1 Versuch gegen diese Vorlage')).toBeTruthy()
-    expect(within(motifCards).getByText(/Bester Versuch zur Vorlage:/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Vollständige Detailkarte für das Silber-Motiv öffnen' })).toBeTruthy()
+    const motifs = within(screen.getByLabelText('Medaillen-Motive'))
+    expect(motifs.getByRole('button', { name: /Silber/, pressed: true })).toBeTruthy()
+    const detail = within(screen.getByLabelText('Vergleich der ausgewählten Challenge-Serie'))
+    expect(detail.getByText('Normal 4x4 · 1 Versuch')).toBeTruthy()
+    expect(detail.getByRole('table', { name: 'Vergleich mit der Vorlage' })).toBeTruthy()
+    expect(detail.getByText('Bester Versuch')).toBeTruthy()
+    const preview = detail.getByRole('button', { name: 'Vollständige Detailkarte für das Silber-Motiv öffnen' })
+    expect(preview.querySelector('img')?.getAttribute('src')).toBe(silverTarget.sourceImage)
+    expect(detail.getByRole('button', { name: 'Details öffnen' })).toBeTruthy()
     const medalSummary = screen.getByLabelText('Aktuelle beste Medaillen pro Motiv')
     expect(within(medalSummary).getByRole('button', { name: /Alle/ }).getAttribute('aria-pressed')).toBe('true')
-    const medalCard = container.querySelector<HTMLElement>('.stats-visual-medal-trend-card')
-    expect(medalCard).toBeTruthy()
-    expect(within(medalCard!).getByRole('button', { name: 'Zum Seitenanfang' })).toBeTruthy()
-    expect(within(medalCard!).getByRole('button', { name: 'Zur Auswahl' })).toBeTruthy()
     expect(screen.getAllByRole('tab')).toHaveLength(4)
   })
 
@@ -4802,24 +5121,70 @@ describe('keyboard smoke tests', () => {
     fireEvent.keyDown(summaryButtons[1]!, { key: 'End' })
     expect(document.activeElement).toBe(summaryButtons[summaryButtons.length - 1])
 
-    const previewButtons = screen.getAllByRole('button', { name: /Vollständige Detailkarte/i })
+    const motifs = within(screen.getByLabelText('Medaillen-Motive'))
+    const previewButtons = motifs.getAllByRole('button')
     expect(previewButtons).toHaveLength(2)
-    mockElementRect(previewButtons[0]!, { left: 0, top: 0, width: 220, height: 160 })
-    mockElementRect(previewButtons[1]!, { left: 0, top: 240, width: 220, height: 160 })
+    mockElementRect(previewButtons[0]!, { left: 0, top: 0, width: 220, height: 60 })
+    mockElementRect(previewButtons[1]!, { left: 0, top: 64, width: 220, height: 60 })
     previewButtons[0]!.focus()
     fireEvent.keyDown(previewButtons[0]!, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(previewButtons[1])
 
-    const seriesSwitcher = screen.getByLabelText('Challenge-Serie dieses Motivs auswählen')
-    const seriesButtons = within(seriesSwitcher).getAllByRole('button')
-    expect(seriesButtons).toHaveLength(2)
-    mockElementRect(seriesButtons[0]!, { left: 0, top: 0, width: 90, height: 36 })
-    mockElementRect(seriesButtons[1]!, { left: 110, top: 0, width: 90, height: 36 })
-    seriesButtons[0]!.focus()
-    fireEvent.keyDown(seriesButtons[0]!, { key: 'ArrowRight' })
-    expect(document.activeElement).toBe(seriesButtons[1])
-    fireEvent.keyDown(seriesButtons[1]!, { key: 'Home' })
-    expect(document.activeElement).toBe(seriesButtons[0])
+    const seriesSwitcher = screen.getByRole('combobox', { name: 'Challenge-Serie dieses Motivs auswählen' })
+    expect(within(seriesSwitcher).getAllByRole('option')).toHaveLength(2)
+    fireEvent.change(seriesSwitcher, { target: { value: firstTarget.id } })
+    expect(screen.getByRole('heading', { name: 'Silber' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Motiv 2 · Bronze/ }))
+    expect(screen.getByRole('heading', { name: 'Bronze' })).toBeTruthy()
+    expect(screen.queryByLabelText('Challenge-Serie dieses Motivs auswählen')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Motiv 1 · Gold/ }))
+    expect(screen.getByRole('heading', { name: 'Silber' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Diamant · 0 Motive/ }))
+    expect(screen.getByText('Keine Motive mit Diamant gefunden.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Filter zurücksetzen' }))
+    expect(within(screen.getByLabelText('Medaillen-Motive')).getAllByRole('button')).toHaveLength(2)
+  })
+
+  it('pages medal motifs without inventing comparisons for older wins', () => {
+    const entries = Array.from({ length: 6 }, (_, index) => ({
+      ...createSolvedGalleryEntry(String(index + 1), `2026-04-1${index}T10:00:00.000Z`),
+      sourceImage: `data:image/png;base64,older-${index}`,
+      challengeMedal: index === 0 ? 'diamond' as const : 'bronze' as const,
+      time: 90 + index,
+      moves: 70 + index,
+    }))
+    render(
+      <UploadStatsVisualReport
+        stats={null}
+        gallery={{ entries, totalEntries: 6, lastCompletedAt: entries[5].completedAt, lastUpdatedAt: entries[5].completedAt }}
+        latestCompletion={null}
+        favoriteDifficulty={null}
+        fastestDifficulty={null}
+        completionHistory={[]}
+        filteredHistory={[]}
+        historyFilter="all"
+        historyFilterOptions={[{ id: 'all', label: 'Alle Siege' }]}
+        standardDifficultyStats={DIFFICULTY_OPTIONS.map(option => ({ option, stats: null }))}
+        activeView="medals"
+        onHistoryFilterChange={vi.fn()}
+        onReloadView={vi.fn()}
+        onBackToStart={vi.fn()}
+        onActiveViewChange={vi.fn()}
+      />
+    )
+    const motifs = () => within(screen.getByLabelText('Medaillen-Motive')).getAllByRole('button')
+    expect(motifs()).toHaveLength(5)
+    expect(screen.getByRole('heading', { name: 'Bronze' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Nächste Motivseite' }))
+    expect(motifs()).toHaveLength(1)
+    expect(screen.getByRole('heading', { name: 'Diamant' })).toBeTruthy()
+    expect(screen.getByText('Vorlage nicht vorhanden')).toBeTruthy()
+    expect(screen.getByText('Nicht vergleichbar')).toBeTruthy()
+    expect(screen.getByText('1:30')).toBeTruthy()
+    expect(screen.getByText('70 Züge')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Medaillen-Motive sortieren'), { target: { value: 'best' } })
+    expect(motifs()).toHaveLength(5)
+    expect(screen.getByRole('heading', { name: 'Diamant' })).toBeTruthy()
   })
 
   it('filters only overview run types and average quality by one difficulty at a time', async () => {
@@ -4848,6 +5213,7 @@ describe('keyboard smoke tests', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Weitere Auswertungen' }))
     const runTypeCard = container.querySelector<HTMLElement>('.stats-visual-donut-card')
     expect(runTypeCard).toBeTruthy()
     const allButton = within(runTypeCard!).getByRole('button', { name: 'Alle' })
@@ -4865,7 +5231,42 @@ describe('keyboard smoke tests', () => {
     expect(screen.getByText('Challenge-Erfolge')).toBeTruthy()
   })
 
-  it('shows the solve-time histogram with separate difficulty color legends', () => {
+  it.each([
+    ['Leicht', 3, '#60a5fa'],
+    ['Normal', 4, '#34d399'],
+    ['Schwer', 5, '#f59e0b'],
+    ['Sehr Schwer', 6, '#f472b6'],
+  ] as const)('keeps the %s trend color even when other levels have no runs', (label, size, color) => {
+    const history = Array.from({ length: 6 }, (_, index) => ({
+      ...createCompletionRecord(String(index + 1), `2026-04-1${index}T10:00:00.000Z`),
+      config: { rows: size, cols: size },
+    }))
+    const { container } = render(
+      <UploadStatsVisualReport
+        stats={null}
+        latestCompletion={history[5]}
+        favoriteDifficulty={null}
+        fastestDifficulty={null}
+        completionHistory={history}
+        filteredHistory={history}
+        historyFilter="all"
+        historyFilterOptions={[{ id: 'all', label: 'Alle Siege' }]}
+        standardDifficultyStats={DIFFICULTY_OPTIONS.map(option => ({ option, stats: null }))}
+        onHistoryFilterChange={vi.fn()}
+        onReloadView={vi.fn()}
+        onBackToStart={vi.fn()}
+        activeView="history"
+        onActiveViewChange={vi.fn()}
+      />
+    )
+    const strokes = () => Array.from(container.querySelectorAll('.recharts-line-curve'), line => line.getAttribute('stroke'))
+    expect(strokes()).toEqual([color, color])
+    fireEvent.click(screen.getByRole('button', { name: label }))
+    expect(strokes()).toEqual([color, color])
+    expect(screen.getByLabelText('Farblegende Trenddiagramm').style.getPropertyValue('--series-color')).toBe(color)
+  })
+
+  it('switches charts while keeping the selected level and independent metrics and ranges', () => {
     const completionHistory = [
       { ...createCompletionRecord('1', '2026-04-10T10:00:00.000Z'), config: { rows: 3, cols: 3 }, time: 90 },
       { ...createCompletionRecord('2', '2026-04-11T10:00:00.000Z'), config: { rows: 3, cols: 3 }, time: 100 },
@@ -4894,56 +5295,53 @@ describe('keyboard smoke tests', () => {
     )
 
     expect(screen.queryByText('Gemeinsame Legende')).toBeNull()
+    const mode = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    const range = (name: string) => screen.getByRole('combobox', { name }) as HTMLSelectElement
+    const trend = () => container.querySelector<HTMLElement>('.stats-recharts-line-frame:not(.stats-recharts-histogram-frame)')
+    const histogram = () => container.querySelector<HTMLElement>('.stats-recharts-histogram-frame')
+    expect(screen.getByRole('button', { name: 'Verlauf', pressed: true })).toBeTruthy()
     expect(screen.getByLabelText('Farblegende Trenddiagramm')).toBeTruthy()
-    expect(screen.getByLabelText('Farblegende Histogramm')).toBeTruthy()
-    expect(screen.getByText('Verteilung der Lösungszeiten')).toBeTruthy()
     expect(screen.queryByText('Lauf-Score')).toBeNull()
-    const pageTopButtons = screen.getAllByRole('button', { name: 'Zum Seitenanfang' })
-    const backToSelectionButtons = screen.getAllByRole('button', { name: 'Zur Auswahl' })
-    expect(pageTopButtons).toHaveLength(2)
-    expect(backToSelectionButtons).toHaveLength(2)
-    expect(pageTopButtons.every((button) => button.querySelector('svg'))).toBe(true)
-    expect(backToSelectionButtons.every((button) => button.querySelector('svg'))).toBe(true)
-    expect(container.textContent).toContain('5 sichtbare Läufe')
-    expect(container.querySelectorAll('.stats-recharts-histogram-frame')).toHaveLength(1)
+    expect(histogram()).toBeNull()
+    expect(range('Verlaufszeitraum wählen').value).toBe('all')
+    expect(screen.getByRole('button', { name: 'Alle vergleichen', pressed: true })).toBeTruthy()
+    expect(trend()?.dataset.visibleSeriesCount).toBe('2')
+    expect(trend()?.dataset.trendPointCount).toBe('5')
+    expect(screen.getByRole('switch', { name: '5er-Trend' }).hasAttribute('disabled')).toBe(true)
+
+    mode('Verteilung')
+    expect(trend()).toBeNull()
+    expect(screen.getByText('Verteilung der Lösungszeiten')).toBeTruthy()
+    expect(screen.queryByRole('switch', { name: '5er-Trend' })).toBeNull()
     expect(container.textContent).toContain('Hauptbereich: 15-Sekunden-Intervalle, danach zunehmend größer')
-    expect(container.textContent).toContain('Leerlücken als ... verdichtet')
+    expect(container.textContent).toContain('Leerlücken durch schmale Balken markiert')
     expect(container.textContent).not.toContain('1:00+')
-    const histogramFrame = container.querySelector('.stats-recharts-histogram-frame')
-    expect(Number(histogramFrame?.getAttribute('data-gap-count'))).toBeGreaterThan(0)
-    expect(histogramFrame?.getAttribute('data-gap-position-step')).toBe('0.5')
-    expect(histogramFrame?.getAttribute('data-core-bucket-step')).toBe('15')
-    expect(within(screen.getByLabelText('Verlaufszeitraum wählen')).getByRole('button', { name: 'Alle' }).classList.contains('is-active')).toBe(true)
-    expect(within(screen.getByLabelText('Verteilungszeitraum wählen')).getByRole('button', { name: 'Alle' }).classList.contains('is-active')).toBe(true)
-    expect(within(screen.getByLabelText('Schwierigkeitsstufe fokussieren')).getByRole('button', { name: 'Alle vergleichen' }).classList.contains('is-active')).toBe(true)
-    expect(container.textContent).toContain('Alle sichtbaren Stufen gleichwertig')
-    const getTrendFrame = () => container.querySelector<HTMLElement>('.stats-recharts-line-frame:not(.stats-recharts-histogram-frame)')
-    expect(getTrendFrame()?.getAttribute('data-visible-series-count')).toBe('2')
-    expect(getTrendFrame()?.getAttribute('data-trend-point-count')).toBe('5')
+    expect(Number(histogram()?.dataset.gapCount)).toBeGreaterThan(0)
+    expect(histogram()?.dataset.gapPositionStep).toBe('0.5')
+    expect(histogram()?.dataset.coreBucketStep).toBe('15')
+    expect(range('Verteilungszeitraum wählen').value).toBe('all')
 
-    fireEvent.click(within(screen.getByLabelText('Schwierigkeitsstufe fokussieren')).getByRole('button', { name: 'Normal' }))
-    expect(getTrendFrame()?.getAttribute('data-visible-series-count')).toBe('1')
-    expect(getTrendFrame()?.getAttribute('data-trend-point-count')).toBe('3')
-    expect(getTrendFrame()?.getAttribute('data-reference-worst')).toBe('51')
+    mode('Aktionen')
+    expect(screen.getByText('Verteilung der Aktionen')).toBeTruthy()
+    expect(histogram()?.dataset.coreBucketStep).toBe('1')
+    fireEvent.change(range('Verteilungszeitraum wählen'), { target: { value: 'recent12' } })
+    mode('Normal')
+    expect(container.textContent).toContain('3 Läufe')
+    mode('Verlauf')
+    expect(trend()?.dataset.visibleSeriesCount).toBe('1')
+    expect(trend()?.dataset.trendPointCount).toBe('3')
+    expect(trend()?.dataset.referenceWorst).toBe('51')
     expect(container.textContent).toContain('1 von 2 Stufen sichtbar')
-
-    const trendMetricControls = screen.getByLabelText('Verlaufsmetrik wählen')
-    const histogramMetricControls = screen.getByLabelText('Verteilungsmetrik wählen')
-
-    fireEvent.click(within(histogramMetricControls).getByRole('button', { name: 'Aktionen' }))
-    expect(screen.getByText('Verteilung der Aktionen')).toBeTruthy()
-    expect(container.querySelector('.stats-recharts-histogram-frame')?.getAttribute('data-core-bucket-step')).toBe('1')
-    expect(within(trendMetricControls).getByRole('button', { name: 'Aktionen' }).classList.contains('is-active')).toBe(true)
-
-    fireEvent.click(within(trendMetricControls).getByRole('button', { name: 'Zeit' }))
-    expect(screen.getByText('Verteilung der Aktionen')).toBeTruthy()
-    expect(within(screen.getByLabelText('Verteilungsmetrik wählen')).getByRole('button', { name: 'Aktionen' }).classList.contains('is-active')).toBe(true)
-    expect(getTrendFrame()?.getAttribute('data-visible-series-count')).toBe('1')
-    expect(getTrendFrame()?.getAttribute('data-trend-point-count')).toBe('3')
-
-    fireEvent.click(within(screen.getByLabelText('Verteilungszeitraum wählen')).getByRole('button', { name: 'Letzte 12' }))
-    expect(within(screen.getByLabelText('Verteilungszeitraum wählen')).getByRole('button', { name: 'Letzte 12' }).classList.contains('is-active')).toBe(true)
-    expect(within(screen.getByLabelText('Verlaufszeitraum wählen')).getByRole('button', { name: 'Alle' }).classList.contains('is-active')).toBe(true)
+    expect(range('Verlaufszeitraum wählen').value).toBe('all')
+    mode('Höchstwert 51')
+    expect(screen.getByRole('button', { name: 'Höchstwert 51', pressed: true })).toBeTruthy()
+    mode('Zeit')
+    mode('Verteilung')
+    expect(range('Verteilungszeitraum wählen').value).toBe('recent12')
+    expect(screen.getByRole('button', { name: 'Aktionen', pressed: true })).toBeTruthy()
+    mode('Verlauf')
+    expect(screen.getByRole('button', { name: 'Zeit', pressed: true })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Normal', pressed: true })).toBeTruthy()
   })
 
   it('labels sparse same-day statistic trends as individual runs', () => {
@@ -4972,9 +5370,9 @@ describe('keyboard smoke tests', () => {
       />
     )
 
-    expect(screen.getByLabelText('Kompakter Einzellaufvergleich')).toBeTruthy()
-    expect(screen.getByText('Lauf 1')).toBeTruthy()
-    expect(screen.getByText('Lauf 2')).toBeTruthy()
+    const comparison = within(screen.getByLabelText('Kompakter Einzellaufvergleich'))
+    expect(comparison.getByText('Lauf 1')).toBeTruthy()
+    expect(comparison.getByText('Lauf 2')).toBeTruthy()
     expect(container.textContent).toContain('365 Aktionen weniger')
     expect(container.textContent).toContain('X-Achse: 2 Einzelläufe am 10.04., als Lauf 1-2 gezeigt.')
   })
@@ -5156,14 +5554,14 @@ describe('keyboard smoke tests', () => {
       </div>
     )
 
-    expect(container.querySelectorAll('.stats-history-table tbody tr')).toHaveLength(25)
+    expect(container.querySelectorAll('.raw-runs tbody tr')).toHaveLength(25)
     expect(screen.getByRole('navigation', { name: 'Einzellaufseiten' })).toBeTruthy()
     expect(screen.getByText('Seite 1 von 2')).toBeTruthy()
 
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Einzellaufseiten' })).getByRole('button', { name: '2' }))
 
     await waitFor(() => {
-      expect(container.querySelectorAll('.stats-history-table tbody tr')).toHaveLength(1)
+      expect(container.querySelectorAll('.raw-runs tbody tr')).toHaveLength(1)
     })
     expect(screen.getByText('Seite 2 von 2')).toBeTruthy()
   })
@@ -5342,7 +5740,7 @@ describe('keyboard smoke tests', () => {
       </ThemeProvider>
     )
 
-    const card = container.querySelector<HTMLElement>('.gallery-card')!
+    const card = container.querySelector<HTMLElement>('.gallery-viewer')!
 
     await waitFor(() => {
       expect(card.querySelector('.gallery-card-palette')).toBeTruthy()
@@ -5414,6 +5812,39 @@ describe('keyboard smoke tests', () => {
     expect(within(saveError).getByText('Bitte erneut versuchen.')).toBeTruthy()
   })
 
+  it('switches help topics and searches across local and general sections', async () => {
+    const user = userEvent.setup()
+    render(<GlobalHelpOverlay helpContext="playing" onClose={vi.fn()} />)
+    const body = () => within(screen.getByRole('region', { name: 'Shortcuts und Bedienung' }))
+    expect(body().getByRole('heading', { name: 'Brett und Bewegung' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Challenge-Ziel' }))
+    expect(body().queryByText('Brett und Bewegung')).toBeNull()
+    expect(body().getByRole('heading', { name: 'Challenge-Ziel' })).toBeTruthy()
+    const input = screen.getByRole('searchbox')
+    fireEvent.change(input, { target: { value: 'F1' } })
+    expect(body().getByText('Hilfe öffnen oder schließen')).toBeTruthy()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
+    expect(body().getByRole('heading', { name: 'Challenge-Ziel' })).toBeTruthy()
+  })
+
+  it('separates music styles and finds them from the actions filter', async () => {
+    const user = userEvent.setup()
+    const play = vi.fn()
+    render(<CommandPalette contextLabel="Puzzle" onClose={vi.fn()} commands={[
+      { id: 'help', title: 'Hilfe', section: 'Werkzeuge', icon: 'grid', detail: '', onSelect: vi.fn() },
+      { id: 'piano', title: 'Piano', section: 'Musikstile', icon: 'command', detail: '', onSelect: play },
+    ]} />)
+    expect(screen.queryByRole('option', { name: /Piano/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Musikstile' }))
+    expect(screen.getByRole('option', { name: /Piano/ })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: /Hilfe/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Aktionen' }))
+    const input = screen.getByRole('combobox')
+    fireEvent.change(input, { target: { value: 'Piano' } })
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' })
+    expect(play).toHaveBeenCalledOnce()
+  })
+
   it('announces help context changes and exposes the help content as a labeled region', () => {
     render(
       <>
@@ -5475,6 +5906,8 @@ describe('keyboard smoke tests', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
 
     expect(onGoToStartScreen).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Zur Startseite wechseln' }))
+    expect(onGoToStartScreen).toHaveBeenCalledTimes(2)
   })
 
   it('uses the app context menu for the prompt field and pastes text without triggering image paste errors', async () => {
@@ -5728,7 +6161,14 @@ describe('keyboard smoke tests', () => {
     })
   })
 
-  it('restores crop draft props and reports crop draft changes', async () => {
+  it('restores crop draft props and reports crop draft changes', async ({ onTestFinished }) => {
+    vi.stubGlobal('Image', class {
+      width = 640
+      height = 480
+      onload?: () => void
+      set src(_value: string) { this.onload?.() }
+    })
+    onTestFinished(() => { vi.unstubAllGlobals() })
     const onSessionDraftChange = vi.fn()
     const initialTransform = {
       zoom: 1.5,
@@ -5749,6 +6189,7 @@ describe('keyboard smoke tests', () => {
           url: 'https://picsum.photos/',
         }}
         initialTransform={initialTransform}
+        replayCropTransform={initialTransform}
         initialUseFullImage
         onSessionDraftChange={onSessionDraftChange}
         onFetchNewRandomImage={vi.fn()}
@@ -5759,28 +6200,24 @@ describe('keyboard smoke tests', () => {
       />
     )
 
-    const modeSelect = screen.getByLabelText(/Bildmodus/i) as HTMLSelectElement
-    expect(modeSelect.value).toBe('full')
+    const modes = screen.getByRole('group', { name: 'Bildmodus' })
+    expect(within(modes).getByRole('button', { pressed: true }).textContent).toContain('Komplettes Bild')
+    expect(onSessionDraftChange).toHaveBeenLastCalledWith({ transform: initialTransform, useFullImage: true })
 
-    await waitFor(() => {
-      expect(onSessionDraftChange).toHaveBeenCalledWith({
-        transform: initialTransform,
-        useFullImage: true,
-      })
+    fireEvent.click(within(modes).getByRole('button', { name: 'Ausschnitt' }))
+    expect(onSessionDraftChange).toHaveBeenLastCalledWith({ transform: initialTransform, useFullImage: false })
+    expect(screen.getByRole<HTMLInputElement>('slider', { name: 'Zoom' }).value).toBe('50')
+    const preview = screen.getByRole('group', { name: /Bildzuschnitt/i })
+    fireEvent.keyDown(preview, { key: 'ArrowRight' })
+    expect(onSessionDraftChange).toHaveBeenLastCalledWith({
+      transform: { ...initialTransform, offsetX: 48 }, useFullImage: false,
     })
-
-    fireEvent.change(modeSelect, {
-      target: {
-        value: 'crop',
-      },
+    fireEvent.click(screen.getByRole('button', { name: 'Neu' }))
+    expect(onSessionDraftChange).toHaveBeenLastCalledWith({
+      transform: { zoom: 1, rotationDeg: 0, offsetX: 0, offsetY: 0 }, useFullImage: false,
     })
-
-    await waitFor(() => {
-      expect(onSessionDraftChange).toHaveBeenLastCalledWith({
-        transform: initialTransform,
-        useFullImage: false,
-      })
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'Original' }))
+    expect(onSessionDraftChange).toHaveBeenLastCalledWith({ transform: initialTransform, useFullImage: true })
   })
 
   it('reloads a random crop image without forwarding the click event as a query', async () => {
@@ -5926,12 +6363,17 @@ describe('keyboard smoke tests', () => {
 
       expect(document.activeElement).toBe(searchInput)
 
-      fireEvent.keyDown(window, { key: 'Tab' })
-      fireEvent.keyDown(window, { key: 'Tab' })
-      fireEvent.keyDown(window, { key: 'Tab' })
-      fireEvent.keyDown(window, { key: 'Tab' })
-
-      expect(document.activeElement).toBe(playButton)
+      const nextActions = [
+        screen.getByRole('button', { name: 'Suchbegriffe löschen' }),
+        screen.getByRole('button', { name: 'Anderes Bild mit diesen Suchbegriffen laden' }),
+        ...screen.getAllByRole('radio'),
+        screen.getByRole('button', { name: 'Zurück' }),
+        playButton,
+      ]
+      for (const action of nextActions) {
+        fireEvent.keyDown(window, { key: 'Tab' })
+        expect(document.activeElement).toBe(action)
+      }
     } finally {
       Object.defineProperty(window, 'Image', {
         configurable: true,
@@ -6037,16 +6479,21 @@ describe('keyboard smoke tests', () => {
     ).not.toBe('page')
   })
 
-  it('forwards refs to the three workspace launcher cards', () => {
+  it('forwards refs to all four workspace actions', () => {
     const savedGamesActionRef = React.createRef<HTMLButtonElement>()
     const statsActionRef = React.createRef<HTMLButtonElement>()
     const galleryActionRef = React.createRef<HTMLButtonElement>()
+
+    const collectionsActionRef = React.createRef<HTMLButtonElement>()
+    const onOpenCollections = vi.fn()
 
     render(
       <UploadWorkspaceLauncher
         savedGamesActionRef={savedGamesActionRef}
         statsActionRef={statsActionRef}
         galleryActionRef={galleryActionRef}
+        collectionsActionRef={collectionsActionRef}
+        onOpenCollections={onOpenCollections}
         savedGamesCount={1}
         totalSolved={20}
         activeDays={5}
@@ -6066,6 +6513,10 @@ describe('keyboard smoke tests', () => {
     expect(savedGamesActionRef.current).toBe(screen.getByRole('button', { name: /Spielstände/i }))
     expect(statsActionRef.current).toBe(screen.getByRole('button', { name: /Statistik/i }))
     expect(galleryActionRef.current).toBe(screen.getByRole('button', { name: /Galerie/i }))
+    const collections = screen.getByRole('button', { name: /Sammlungen/i })
+    expect(collectionsActionRef.current).toBe(collections)
+    fireEvent.click(collections)
+    expect(onOpenCollections).toHaveBeenCalledTimes(1)
   })
 
   it('returns to the backup import action when the import confirm dialog is cancelled', async () => {
@@ -6109,10 +6560,10 @@ describe('keyboard smoke tests', () => {
     importButton.focus()
     fireEvent.click(importButton)
 
-    const selectBackupButton = await screen.findByRole('button', { name: 'Auswählen' })
+    const selectBackupButton = await screen.findByRole('button', { name: /prüfen$/ })
     fireEvent.click(selectBackupButton)
 
-    const cancelButton = await screen.findByRole('button', { name: 'Abbrechen' })
+    const cancelButton = within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Abbrechen' })
     fireEvent.keyDown(document, { key: 'Escape' })
 
     await waitFor(() => {
@@ -6168,7 +6619,7 @@ describe('keyboard smoke tests', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
 
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Backup importieren' })).toBeNull()
+      expect(screen.queryByRole('dialog', { name: 'Backups' })).toBeNull()
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Backup importieren' }))
     })
   })

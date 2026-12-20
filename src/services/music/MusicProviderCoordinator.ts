@@ -56,16 +56,18 @@ export default class MusicProviderCoordinator {
 
     const attemptedProviders: MusicProviderId[] = []
     const candidates = this.getReadyRemoteProviders(request.styleId)
-    const backupDeadline = Date.now() + BACKUP_PROVIDER_TOTAL_BUDGET_MS
+    let backupDeadline: number | undefined
 
     for (const provider of candidates) {
-      if (provider.id !== PRIMARY_PROVIDER_ID && Date.now() >= backupDeadline) {
-        break
+      // Auch nach einem Timeout bei Jamendo bleibt Zeit für Ersatzquellen.
+      if (provider.id !== PRIMARY_PROVIDER_ID) {
+        backupDeadline ??= Date.now() + BACKUP_PROVIDER_TOTAL_BUDGET_MS
+        if (Date.now() >= backupDeadline) break
       }
 
       attemptedProviders.push(provider.id)
       const timeoutMs =
-        provider.id === PRIMARY_PROVIDER_ID
+        backupDeadline === undefined
           ? PRIMARY_PROVIDER_TIMEOUT_MS
           : Math.min(PROVIDER_TIMEOUT_MS[provider.id], Math.max(0, backupDeadline - Date.now()))
 

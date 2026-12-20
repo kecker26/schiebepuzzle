@@ -62,6 +62,7 @@ export interface MotifChallengeSeries {
 export interface GroupedMotifCard {
   motifKey: string
   previewImage: string | null
+  sourceImage: string | null
   bestEntryId: string
   bestMedal: ChallengeMedal
   bestMedalLabel: string
@@ -244,6 +245,7 @@ export function buildGroupedMotifCards(entries: SolvedGalleryEntry[]): GroupedMo
     return {
       motifKey,
       previewImage: bestEntry.previewImage ?? bestEntry.sourceImage,
+      sourceImage: bestEntry.sourceImage,
       bestEntryId: motifSeries[0]?.bestAttemptId ?? bestEntry.id,
       bestMedal: bestEntry.challengeMedal,
       bestMedalLabel: formatChallengeMedalLabel(bestEntry.challengeMedal),

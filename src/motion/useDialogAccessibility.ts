@@ -222,7 +222,8 @@ export function useDialogAccessibility({
         return
       }
 
-      if (event.key !== 'Escape') {
+      // An expanded disclosure handles Escape before its parent dialog closes.
+      if (event.key !== 'Escape' || (event.target instanceof Element && event.target.closest('[data-escape-disclosure="true"]'))) {
         return
       }
 

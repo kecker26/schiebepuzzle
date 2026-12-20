@@ -4,6 +4,7 @@ import '../styles/components/status-toast.css'
 
 export interface StatusToastPayload {
   id: number
+  title?: string
   message: string
 }
 
@@ -75,7 +76,11 @@ export default function StatusToast({ toast, onDismiss, autoDismissMs = 2800, pa
             />
           </svg>
         </span>
-        <span className="status-toast-text">{displayedToast.message}</span>
+        <span className="status-toast-text">
+          {displayedToast.title && <strong>{displayedToast.title}</strong>}
+          {displayedToast.message}
+        </span>
+        <button type="button" className="status-toast-close" aria-label="Schließen" onClick={() => setVisible(false)}>×</button>
       </div>
     </div>,
     document.body

@@ -1,3 +1,4 @@
+import { CircleHelp } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -253,7 +254,7 @@ export default function AppTooltipLayer() {
       role="tooltip"
       style={tooltipStyle}
     >
-      {activeTooltip.content}
+      <CircleHelp aria-hidden="true" size={18} /><span>{activeTooltip.content}</span>
     </div>,
     document.body
   )

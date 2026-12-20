@@ -118,7 +118,7 @@ const COMMON_SECTIONS: HelpSection[] = [
     isGlobal: true,
     items: [
       {
-        label: 'Links oben liegen Start, Command Palette und Hilfe; rechts oben bleiben Musik, Musikstil, Bildpalette und Hell-/Dunkel-Modus.',
+        label: 'Oben findest du Schnellaktionen, Hilfe, Musik, Musikstil, Bildpalette und Hell-/Dunkel-Modus.',
       },
       {
         keys: ['Pfeile', 'Pos1', 'Ende'],
@@ -154,7 +154,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
             label: 'Du schiebst Kacheln in ein Leerfeld, um ein zerstückeltes Bild wiederherzustellen.',
           },
           {
-            label: 'Je höher die Schwierigkeit, desto mehr Kacheln – von 3x3 bis 7x7.',
+            label: 'Je höher die Schwierigkeit, desto mehr Kacheln – von 3x3 bis 6x6.',
           },
           {
             label: 'Dein Weg: Bild hochladen oder Zufallsbild starten, Ausschnitt wählen, Puzzle lösen.',
@@ -167,18 +167,18 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         items: [
           {
             keys: ['Tab'],
-            label: 'Zwischen Palette, Hilfe, Spiel starten und Beenden wechseln',
+            label: 'Zwischen Kopfzeile, Spielaktionen, Medaillen und Funktionsübersicht wechseln',
           },
           {
             keys: ['Pfeile'],
-            label: 'Zwischen Spiel starten und Beenden direkt seitlich wechseln',
+            label: 'Zwischen Fortsetzen, Spiel starten und Beenden wechseln',
           },
           {
             keys: ['Enter'],
-            label: 'Spiel starten oder Beenden bestätigen',
+            label: 'Die gewählte Aktion bestätigen',
           },
           {
-            label: 'Die Infokarten sind Lesebereiche; die primären Aktionen liegen im Aktionspanel.',
+            label: 'Die Medaillen öffnen die gefilterte Galerie. Das nächste Medaillenziel zeigt Motive mit Verbesserungschancen.',
           },
         ],
       },
@@ -213,11 +213,12 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         items: [
           {
             keys: ['Tab'],
-            label: 'Zwischen Upload-Karte, Zufallsbild und den Datenbereichen wechseln',
+            label: 'Zwischen Bildkarten, Datenbereichen und Backup-Aktionen wechseln',
           },
           {
             keys: ['Enter'],
             label: 'Fokussierte Karte oder Schaltfläche öffnen',
+            detail: 'Im Feld „Bild per Prompt“ erstellt Enter das Bild. Umschalt + Enter fügt eine neue Zeile ein.',
           },
           {
             keys: ['Pfeile', 'Pos1', 'Ende'],
@@ -242,7 +243,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
             label: 'Klicke auf die Upload-Karte oder ziehe ein Bild per Drag-and-Drop hinein.',
           },
           {
-            label: 'Die Datenbereiche Spielstände, Statistik und Galerie öffnen sich per Klick.',
+            label: 'Die Datenbereiche Spielstände, Statistik, Galerie und Sammlungen öffnen sich per Klick.',
           },
         ],
       },
@@ -254,7 +255,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
             label: 'Spielstände, Statistik, Galerie und Sammlungen lassen sich vollständig per Fokus und Enter öffnen.',
           },
           {
-            label: 'Backups können ohne Maus exportiert und importiert werden.',
+            label: 'Backups können ohne Maus exportiert und importiert werden. Unter „Wiederherstellen“ wechselst du mit den Pfeiltasten zwischen Sicherungen. Mit „prüfen“ öffnest du die Importbestätigung.',
           },
           {
             label: 'Ein Backup sichert Spielstände, Statistik, Galerie, Sammlungen sowie eigene und gelernte Tag-Kategorien gemeinsam.',
@@ -280,20 +281,20 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         items: [
           {
             keys: ['V'],
-            label: 'Fokus direkt auf die rechte Bereichsnavigation setzen',
+            label: 'Fokus auf „Zur Auswahl“ setzen',
           },
           {
             keys: ['Pfeile'],
-            label: 'Auf den Bereichskarten und in der Spielstandliste wechseln',
-            detail: 'Links und rechts wechseln innerhalb einer Karte, hoch und runter zur gleichen Aktion anderer Spielstände.',
+            label: 'Zwischen Partien und Aktionen wechseln',
+            detail: 'Hoch und runter wechseln die Partie. Nach rechts gelangst du zu „Weiterspielen“ und „Löschen“, nach links zurück.',
           },
           {
             keys: ['Pos1'],
-            label: 'Zum Anfang des Fensters springen und bei Start weiterarbeiten',
+            label: 'Zur ersten Partie der aktuellen Seite springen',
           },
           {
             keys: ['Ende'],
-            label: 'Zum letzten Bereichsziel oder zur letzten Fokusaktion im Fenster springen',
+            label: 'Zur letzten Partie der aktuellen Seite springen',
           },
         ],
       },
@@ -306,11 +307,11 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
             label: 'Weiterspielen, Löschen oder Alle löschen bestätigen',
           },
           {
-            keys: ['Home', 'Ende'],
-            label: 'In einer Aktionsspalte direkt zum ersten oder letzten Spielstand springen',
+            keys: ['Strg', 'Pos1'],
+            label: 'Direkt zu „Weiterspielen“ springen',
           },
           {
-            label: 'Jede Spielstandkarte bietet direkte Aktionen zum Fortsetzen oder Entfernen.',
+            label: 'Die Vorschau zeigt die gewählte Partie. Mit Enter kannst du sie fortsetzen.',
           },
           {
             label: 'Statistik, Galerie und Startseite sind im selben Fenster direkt erreichbar.',
@@ -322,7 +323,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         icon: 'move',
         items: [
           {
-            label: 'Klicke auf Weiterspielen, um direkt ins Puzzle zu springen.',
+            label: 'Wähle eine Partie in der Liste und klicke auf „Weiterspielen“.',
           },
           {
             label: 'Klicke Löschen, um einen einzelnen Spielstand zu entfernen.',
@@ -334,7 +335,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
   'upload-stats': {
     kicker: 'Statistik',
     title: 'Verlauf, Vergleiche und Rekorde',
-    description: 'Statistikabschnitte, Filter und Tabellen lassen sich gezielt per Tastatur lesen und steuern.',
+    description: 'Wähle eine Stufe für den letzten Lauf und den passenden Verlauf. Unter „Weitere Auswertungen“ findest du Diagramme und die Laufanalyse.',
     sections: [
       {
         title: 'Statistikabschnitte',
@@ -342,15 +343,15 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         items: [
           {
             keys: ['V'],
-            label: 'Fokus direkt auf die rechte Bereichsnavigation setzen',
+            label: 'Fokus auf „Zur Auswahl“ in der Statistik setzen',
           },
           {
             keys: ['Pfeile'],
-            label: 'Zwischen den Abschnittsköpfen wechseln und den Zielabschnitt oben ausrichten',
+            label: 'Zwischen Stufen, Ansichten oder Abschnittsköpfen wechseln',
           },
           {
             keys: ['Enter'],
-            label: 'Den fokussierten Statistikabschnitt auf- oder zuklappen',
+            label: 'Stufe auswählen oder Statistikabschnitt auf- und zuklappen',
           },
           {
             keys: ['Pos1'],
@@ -358,7 +359,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
           },
           {
             keys: ['Ende'],
-            label: 'Immer direkt zur letzten Abschnittsüberschrift Verlaufstabelle springen',
+            label: 'Von einem Abschnittskopf zur letzten Überschrift springen',
           },
         ],
       },
@@ -383,7 +384,10 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
             label: 'Filter-Chips, Sortierköpfe und Schaltflächen auslösen',
           },
           {
-            label: 'Vergleichsmatrix, Detailtabelle und Verlauf reagieren komplett auf Fokus statt auf Mauszwang.',
+            label: 'Verlauf und Verteilung teilen sich die Stufenauswahl. Messwert und Zeitraum bleiben getrennt.',
+          },
+          {
+            label: 'Im Verlauf blenden Bestwert, Median und Höchstwert die jeweilige Hilfslinie ein oder aus.',
           },
         ],
       },
@@ -395,7 +399,13 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
             label: 'Überblick: Gesamtsiege, Bestzeiten, Durchschnitte und Streaks.',
           },
           {
-            label: 'Vergleichsmatrix: Jede Schwierigkeit im direkten Vergleich nach Zeit, Zügen und Anteil ohne Hilfe.',
+            label: 'In der Stufen-Tabelle zeigt jeder Balken den Anteil an allen Siegen. Über „Sortieren nach“ ordnest du die Stufen auf- oder absteigend.',
+          },
+          {
+            label: 'Die Vergleichsmatrix zeigt Zeiten, Züge und den Anteil der Siege ohne Hilfe für jede Stufe.',
+          },
+          {
+            label: 'CSV speichert die aktuelle Ansicht einschließlich des Einzellauf-Filters. JSON enthält die gesamten Rohdaten. Beide Dateien findest du in „statistik-exporte“.',
           },
           {
             label: 'Verlaufstabelle: Jedes gelöste Puzzle einzeln, filterbar nach Schwierigkeit und sortierbar.',
@@ -413,7 +423,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
             label: 'Pro Motiv zählt in der Verteilung ausschließlich die beste erreichte Medaille.',
           },
           {
-            label: 'Medaillenfilter, Sortierung und Motivkarten helfen dir, Aufstiegswege gezielt nachzuvollziehen.',
+            label: 'Wähle ein Motiv und bei mehreren Serien die gewünschte Vorlage. Die Tabelle vergleicht Zeit und Nettozüge. Über „Details öffnen“ gelangst du zu den Laufdetails.',
           },
           {
             keys: ['F8'],
@@ -435,15 +445,15 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         items: [
           {
             keys: ['Tab'],
-            label: 'Zwischen Filtern, Sortierung, Galerie-Karten und Seitenaktionen wechseln',
+            label: 'Zwischen Filtern, Tag-Suche, Motivraster, Vorschau und Aktionen wechseln',
           },
           {
             keys: ['Pfeile'],
-            label: 'Innerhalb einer Galerie-Karte seitlich und im sichtbaren Raster zwischen gleichen Kartenaktionen vertikal wechseln',
+            label: 'Im Raster mit den Pfeiltasten zum nächsten Motiv oder zur nächsten Zeile wechseln. Bild auf und Bild ab wechseln die Seite.',
           },
           {
             keys: ['Home', 'Ende'],
-            label: 'In der aktuellen Aktionsspalte direkt zur ersten oder letzten sichtbaren Karte springen',
+            label: 'In Vorschau und Motivraster zum ersten oder letzten gefilterten Motiv springen',
           },
           {
             keys: ['Enter'],
@@ -460,11 +470,11 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         items: [
           {
             keys: ['V'],
-            label: 'Fokus direkt auf die rechte Bereichsnavigation setzen',
+            label: 'Fokus direkt auf die obere Bereichsnavigation setzen',
           },
           {
             keys: ['Pfeile'],
-            label: 'Auf den großen Bereichskarten zwischen Start, Spielständen, Statistik und Galerie wechseln',
+            label: 'Zwischen Galerie, Spielständen, Statistik, Sammlungen und Auswahl wechseln',
           },
           {
             label: 'Von jeder Galerieansicht kommst du direkt zur Statistik, zu Spielständen oder zur Auswahl zurück.',
@@ -476,10 +486,13 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         icon: 'move',
         items: [
           {
-            label: 'Klicke auf das Vorschaubild oder Details, um die Motiv-Detailansicht zu öffnen.',
+            label: 'Wähle ein Motiv im Raster aus. Ein weiterer Klick oder „Laufdetails“ öffnet die Details. Das Symbol neben den Seitenzahlen wechselt zur großen Vorschau. Die Tag-Suche grenzt die Liste ein. Mehrere gewählte Tags müssen alle zutreffen.',
           },
           {
-            label: 'Über die Filter-Selects oben kannst du Schwierigkeit und Laufart einschränken.',
+            label: 'Wähle in den Laufdetails eine Serie für den Vergleich. „Alle Läufe“ zeigt auch Übungen und ältere Läufe. Der Stift am Motiv öffnet die Tags.',
+          },
+          {
+            label: 'Unter „Weitere Filter“ findest du Medaillen-Ziel und Laufart. Über die drei Punkte kannst du das aktuelle Motiv nach Bestätigung löschen.',
           },
         ],
       },
@@ -488,13 +501,13 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         icon: 'archive',
         items: [
           {
-            label: 'Füge ein gelöstes Motiv in der Galerie einer bestehenden oder direkt einer neuen Sammlung hinzu.',
+            label: 'Wähle „Sammeln“, dann eine Bildkachel und bestätige das Hinzufügen. „Schon enthalten“ kennzeichnet Sammlungen mit diesem Motiv. Mit „Neue Sammlung“ legst du eine Sammlung an und fügst das Motiv direkt hinzu.',
           },
           {
             label: 'Aus einem aktiven Tag kannst du passende Galerie-Motive gemeinsam als neue Sammlung übernehmen oder eine bestehende Sammlung ergänzen.',
           },
           {
-            label: 'In der Sammlungsansicht kannst du Name und Beschreibung bearbeiten, Motive öffnen und einzelne Motive wieder entfernen.',
+            label: 'Wähle eine Sammlung und eines der sechs Motive auf der Seite. „Details“ öffnet die Laufdetails. „Entfernen“ nimmt nur das ausgewählte Motiv aus der Sammlung. Mit „Bearbeiten“ änderst du Name und Beschreibung.',
           },
           {
             label: 'Das Entfernen eines Motivs oder das Löschen einer Sammlung löscht keine Galerie-Einträge.',
@@ -562,7 +575,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         items: [
           {
             keys: ['Tab'],
-            label: 'Zwischen Schwierigkeit, Bildmodus, Vorschau, Zoom, Rotation und den Aktionen wechseln',
+            label: 'Zwischen Bildmodus, Vorschau, Zoom, Rotation, Schwierigkeit und Spielstart wechseln',
           },
           {
             keys: ['B'],
@@ -615,7 +628,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         items: [
           {
             keys: ['Enter'],
-            label: 'Im Vorschaubereich oder auf Buttons direkt das Spiel starten',
+            label: 'In der Vorschau das Spiel starten oder die fokussierte Schaltfläche auslösen',
           },
           {
             keys: ['Esc'],
@@ -738,19 +751,22 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         ],
       },
       {
-        title: 'Werkzeuge im linken Panel',
+        title: 'Werkzeuge und Rundendetails',
         icon: 'layout',
         items: [
           {
             keys: ['Tab'],
-            label: 'Zwischen Hinweis, Zug spielen, Overlays, Undo, Redo und Abbrechen wechseln',
+            label: 'Zwischen Kopfzeile, Rundendetails, Spielzügen und Ansicht wechseln',
           },
           {
             keys: ['Enter'],
             label: 'Die fokussierte Werkzeugaktion auslösen',
           },
           {
-            label: 'Im rechten Panel findest du Referenzbild, Strategiefokus und Musiksteuerung.',
+            label: 'Öffne über die Schwierigkeitsanzeige den Zielvergleich, den Fortschritt und die Hinweisdetails.',
+          },
+          {
+            label: 'Neben dem Zielbild findest du Strategiefokus, Musik und Ansichtswerkzeuge. Bei aktivem Geisterbild oder aktiver Heatmap öffnet „Darstellung anpassen“ weitere Einstellungen.',
           },
         ],
       },
@@ -785,7 +801,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         items: [
           {
             keys: ['Tab'],
-            label: 'Zwischen Nochmal spielen, nächster Schwierigkeit und Rückwegen wechseln',
+            label: 'Zwischen Stufenvergleich und den Aktionen wechseln',
           },
           {
             keys: ['Pfeile'],
@@ -800,7 +816,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
             label: 'Die fokussierte Folgeaktion sofort auslösen',
           },
           {
-            label: 'Die Statistikmeldung bleibt lesbar, während du schon die nächste Aktion wählen kannst.',
+            label: 'Beim Aufklappen des Stufenvergleichs bleiben die Aktionen unten sichtbar.',
           },
         ],
       },
@@ -809,7 +825,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         icon: 'grid',
         items: [
           {
-            label: 'Der Dialog zeigt deine Zeit, Züge, Netto-Züge und ob du Hilfen benutzt hast.',
+            label: 'Der Dialog zeigt Zeit, Netto-Züge, Aktionen, Korrekturen und verwendete Hilfen.',
           },
           {
             label: 'Neue Bestzeiten und Best-Züge werden sofort angezeigt.',
@@ -824,7 +840,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         icon: 'medal',
         items: [
           {
-            label: 'Der Gewinn-Dialog erklärt deine erreichte Medaille und ob sie einen neuen Aufstieg darstellt.',
+            label: 'Die Tabelle zeigt die Vorlage, deinen Lauf und die Ziele für die nächste Medaille. Im Stufenvergleich siehst du auch, ob du aufgestiegen bist.',
           },
           {
             label: 'Das nächste Medaillenziel nennt konkret, welche Zeit, Zugzahl oder Hilfe-Bedingung noch fehlt.',

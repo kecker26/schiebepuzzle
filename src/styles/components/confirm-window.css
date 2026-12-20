@@ -1,0 +1,65 @@
+.delete-confirm-overlay, .puzzle-confirm-overlay {
+  position: fixed; inset: 0; z-index: 1460;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--overlay-bg) 80%, transparent);
+  backdrop-filter: blur(14px);
+}
+.confirm-window {
+  --action: var(--start-accent);
+  width: min(94vw, 29em); max-height: 94dvh; overflow: auto; overscroll-behavior: contain;
+  padding: 1.3em; border-radius: 1em; border: 1px solid var(--start-line);
+  background: var(--start-paper); color: var(--start-ink); box-shadow: var(--glass-dialog-shadow);
+  font: 520 clamp(16px, min(1.3vw,2.25dvh), 23px)/1.4 var(--font-display);
+  text-align: left; overflow-wrap: anywhere;
+}
+.confirm-delete { --action: #af2938; }
+[data-theme=dark] .confirm-delete { --action: #ffabb2; }
+.confirm-window h3 {
+  display: flex; align-items: center; gap: .55em;
+  font: 780 1.38em/1.16 var(--font-display); letter-spacing: -.025em; color: inherit; margin: 0;
+}
+.confirm-window h3 svg {
+  flex: none; width: 1.95em; height: 1.95em; padding: .43em; border-radius: .55em;
+  color: var(--action); background: color-mix(in srgb,var(--action) 10%,var(--start-paper));
+}
+.confirm-import h3 svg { color: #875011; background: #fff3dc; }
+[data-theme=dark] .confirm-import h3 svg { color: #ffd08c; background: #443526; }
+.confirm-body, .collection-edit-form { display: grid; gap: .9em; grid-template-columns: minmax(0,1fr); }
+.confirm-body { margin: 1em 0; }
+.confirm-body p { margin: 0; color: var(--start-muted); font: inherit; }
+.confirm-detail { padding: .8em .95em; border-radius: .65em; background: var(--start-tint); }
+.confirm-detail strong { display: block; font-weight: 750; }
+.confirm-detail span { display: block; color: var(--start-muted); font-size: .92em; }
+.delete-confirm-actions, .puzzle-confirm-actions {
+  display: flex; justify-content: flex-end; gap: .65em; flex-wrap: wrap;
+  padding-top: 1em; border-top: 1px solid var(--start-line);
+}
+.confirm-window :is(.delete-confirm-actions,.puzzle-confirm-actions) button {
+  min-height: 42px; padding: .6em .95em; font: 700 1em/1.25 var(--font-display);
+  letter-spacing: inherit; text-transform: none; border: 1px solid var(--start-line);
+  border-radius: .65em; background: var(--start-paper); color: var(--start-ink); box-shadow: none;
+}
+.confirm-window button::before { display: none; }
+.confirm-window :is(.delete-confirm-actions,.puzzle-confirm-actions) button.confirm-submit {
+  color: var(--start-paper); background: var(--action); border-color: transparent;
+}
+.confirm-window button:hover:not(:disabled) { filter: brightness(.92); }
+.confirm-window :is(input,textarea,button):focus-visible { outline: 2px solid var(--start-accent); outline-offset: 2px; }
+.album-edit-preview { position: relative; text-align: right; }
+.album-edit-preview img { width: 100%; height: clamp(72px,16dvh,9em); display: block; border-radius: .7em; object-fit: cover; }
+.album-edit-preview span {
+  border-radius: 2em; background: var(--start-paper); color: var(--start-accent);
+  padding: .3em .75em; font-weight: 730; font-size: .92em;
+}
+.album-edit-preview img + span { position: absolute; top: .65em; right: .65em; }
+.collection-dialog-field { display: grid; gap: .4em; font-weight: 700; }
+.collection-dialog-field :is(input,textarea) {
+  width: 100%; min-width: 0; min-height: 42px; border-radius: .6em; padding: .6em .8em;
+  background: var(--start-tint); color: inherit; font: inherit; font-weight: 520;
+  border: 1px solid var(--start-line); resize: vertical;
+}
+@media (max-width: 480px), (max-height: 460px) {
+  .confirm-window { padding: 1em; }
+  .confirm-window h3 { font-size: 1.15em; }
+  .confirm-window :is(.delete-confirm-actions,.puzzle-confirm-actions) button { flex: 1; padding-inline: .5em; }
+}

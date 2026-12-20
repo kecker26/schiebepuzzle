@@ -75,7 +75,7 @@ export default function ErrorToast({ message, onDismiss, autoDismissMs = 8000, p
             <circle cx="10" cy="14.5" r="0.8" fill="currentColor" />
           </svg>
         </span>
-        <span className="error-toast-text">{displayedMessage}</span>
+        <span className="error-toast-text"><strong>Fehler</strong>{displayedMessage}</span>
         <button
           type="button"
           className="error-toast-close"

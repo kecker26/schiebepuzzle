@@ -1,3 +1,4 @@
+import { ClipboardList, Search } from 'lucide-react'
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccessibilityAnnouncer } from '../../app/accessibilityAnnouncer.tsx'
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
@@ -570,65 +571,60 @@ export default function UploadStatsHistorySection({
   return (
     <UploadStatsSection
       id="stats-report-history"
-      className="stats-report-section-table"
       kicker="Verlaufstabelle"
       title="Komplette Sieg-Historie"
       copy="Jeder Abschluss bleibt erhalten und kann nach Datum, Schwierigkeit, Zeit, Zügen oder Hilfen sortiert werden. Der Filter oben schränkt die Tabelle auf einzelne Stufen ein."
+      raw
       summaryMeta={
-        <>
-          <span className="stats-report-summary-pill">{completionHistory.length} Einträge</span>
-          <span className="stats-report-summary-pill">{sortedHistory.length} sichtbar</span>
-        </>
+        <span>
+          {sortedHistory.length} von {completionHistory.length} Einträgen sichtbar
+          {historyPageCount > 1 ? `, ${pagedHistory.length} auf dieser Seite` : ''}
+        </span>
       }
+      actions={completionHistory.length > 0 && (
+        <div className="dashboard-filter-row" role="group" aria-label="Verlauf filtern">
+          {historyFilterOptions.map((filterOption) => (
+            <AnimatedChipButton
+              key={filterOption.id}
+              className={`dashboard-filter-chip${historyFilter === filterOption.id ? ' is-active' : ''}`}
+              aria-pressed={historyFilter === filterOption.id}
+              onClick={() => handleHistoryFilterSelect(filterOption.id, filterOption.label)}
+              onKeyDown={handleFilterChipKeyDown}
+            >
+              {filterOption.label}
+            </AnimatedChipButton>
+          ))}
+        </div>
+      )}
       collapsible
       defaultOpen={defaultOpen}
       onReloadView={onReloadView}
       onBackToStart={onBackToStart}
     >
       {!isLoadingStats && completionHistory.length === 0 ? (
-        <div className="stats-empty-state dashboard-empty-state">
-          <span className="empty-icon" aria-hidden="true">&#128221;</span>
+        <div className="raw-empty" role="status">
+          <ClipboardList aria-hidden="true" />
           <p>Noch kein Verlauf vorhanden.</p>
           <p className="empty-hint">
             Nach deinem ersten Sieg wird hier jeder Abschluss mit Zeit, Netto-Zügen und Laufart gelistet.
           </p>
         </div>
-        ) : (
-          <>
-          <div ref={historyContentRef}>
-            <div className="stats-report-toolbar">
-              <div className="dashboard-filter-row" aria-label="Verlauf filtern">
-                {historyFilterOptions.map((filterOption) => (
-                  <AnimatedChipButton
-                    key={filterOption.id}
-                    className={`dashboard-filter-chip${historyFilter === filterOption.id ? ' is-active' : ''}`}
-                    onClick={() => handleHistoryFilterSelect(filterOption.id, filterOption.label)}
-                    onKeyDown={handleFilterChipKeyDown}
-                  >
-                    {filterOption.label}
-                  </AnimatedChipButton>
-                ))}
-              </div>
-
-              <span className="dashboard-section-note">
-                {sortedHistory.length} von {completionHistory.length} Einträgen sichtbar
-                {historyPageCount > 1 ? `, ${pagedHistory.length} auf dieser Seite` : ''}
-              </span>
-            </div>
-
-            <AnimatedSwapPane swapKey={historySwapKey} className="stats-history-swap">
-              <div className="stats-history-focus-scope" data-history-swap-key={historySwapKey}>
-                {sortedHistory.length === 0 ? (
-                  <div className="stats-empty-state dashboard-empty-state">
-                    <span className="empty-icon" aria-hidden="true">&#128269;</span>
-                    <p>Keine Einträge für diesen Filter.</p>
-                    <p className="empty-hint">
-                      Wechsle auf eine andere Schwierigkeit oder zeige wieder alle Siege an.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="stats-table-shell stats-table-shell-history">
-                    <table className="stats-data-table stats-history-table">
+      ) : (
+        <div className="raw-history" ref={historyContentRef}>
+          <AnimatedSwapPane swapKey={historySwapKey} className="raw-history-swap">
+            <div className="stats-history-focus-scope" data-history-swap-key={historySwapKey}>
+              {sortedHistory.length === 0 ? (
+                <div className="raw-empty" role="status">
+                  <Search aria-hidden="true" />
+                  <p>Keine Einträge für diesen Filter.</p>
+                  <p className="empty-hint">
+                    Wechsle auf eine andere Schwierigkeit oder zeige wieder alle Siege an.
+                  </p>
+                </div>
+              ) : (
+                <div className="raw-history-table">
+                  <div className="raw-scroll" role="region" aria-label="Einzelläufe">
+                    <table className="raw-table raw-runs">
                       <thead>
                         <tr>
                         <th
@@ -796,10 +792,10 @@ export default function UploadStatsHistorySection({
                             </span>
                           </td>
                           <td className={difficultyCellClassName} style={difficultyCellStyle}>
-                            <span className="stats-difficulty-label-chip">
-                              <span className="stats-difficulty-label-text">{difficultyLabel}</span>
+                            <span className="raw-stamp">
+                              <span className="raw-level-name">{difficultyLabel}</span>
                               {difficultySize ? (
-                                <span className="stats-difficulty-label-size">{difficultySize}</span>
+                                <span className="raw-level-size">{difficultySize}</span>
                               ) : null}
                             </span>
                           </td>
@@ -866,18 +862,18 @@ export default function UploadStatsHistorySection({
                         })}
                       </tbody>
                     </table>
-                    <UploadPageNavigation
-                      activePage={activeHistoryPage}
-                      ariaLabel="Einzellaufseiten"
-                      onPageChange={handlePageClick}
-                      pageCount={historyPageCount}
-                    />
                   </div>
-                )}
-              </div>
-            </AnimatedSwapPane>
-          </div>
-        </>
+                  <UploadPageNavigation
+                    activePage={activeHistoryPage}
+                    ariaLabel="Einzellaufseiten"
+                    onPageChange={handlePageClick}
+                    pageCount={historyPageCount}
+                  />
+                </div>
+              )}
+            </div>
+          </AnimatedSwapPane>
+        </div>
       )}
     </UploadStatsSection>
   )

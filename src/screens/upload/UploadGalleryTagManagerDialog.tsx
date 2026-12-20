@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   Activity,
+  ArrowRight,
   Brush,
   Building2,
   Camera,
   Car,
-  ChevronDown,
+  ArrowUpDown,
+  Plus,
+  Search,
+  Sparkles,
+  X,
   Cpu,
   Palette,
   PawPrint,
@@ -24,16 +29,42 @@ import {
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
 import AsyncStatusPanel from '../../motion/AsyncStatusPanel.tsx'
 import AnimatedDialog from '../../motion/AnimatedDialog.tsx'
-import { resolveTagCategory } from '../../services/tagCategories/tagCategoryResolver.ts'
+import { categoryNameKey, resolveTagCategory } from '../../services/tagCategories/tagCategoryResolver.ts'
 import type {
   TagCategoryIconId,
   TagCategoryCatalog,
   TagCategoryResolution,
   TagCategorySuggestion,
 } from '../../services/tagCategories/tagCategoryTypes.ts'
+import type { SolvedGalleryEntry } from '../../types/index.ts'
 import type { GalleryTagFilterOption } from './UploadGalleryToolbar.tsx'
 
+type TagImage = Pick<SolvedGalleryEntry, 'id' | 'sourceImage' | 'previewImage'>
+
+function TagPreview({ images }: { images: TagImage[] }) {
+  const [index, setIndex] = useState(0)
+  const current = images[index] ?? images[0]
+  if (!current) return null
+  return (
+    <div className="tag-preview">
+      <img key={current.id} src={current.sourceImage || current.previewImage || undefined} alt="Motivvorschau"
+        onError={({ currentTarget }) => {
+          if (current.previewImage && currentTarget.src !== current.previewImage) currentTarget.src = current.previewImage
+        }} />
+      {images.length > 1 && <div>
+        {images.map((image, i) => (
+          <button key={image.id} type="button" aria-label={`Motiv ${i + 1} anzeigen`}
+            aria-pressed={current.id === image.id} onClick={() => setIndex(i)}>
+            <img src={image.previewImage || image.sourceImage || undefined} alt="" />
+          </button>
+        ))}
+      </div>}
+    </div>
+  )
+}
+
 interface UploadGalleryTagManagerDialogProps {
+  entries?: TagImage[]
   tagOptions: GalleryTagFilterOption[]
   activeTagFilterKeys: string[]
   isBusy: boolean
@@ -45,7 +76,7 @@ interface UploadGalleryTagManagerDialogProps {
   tagCategorySuggestions: TagCategorySuggestion[]
   onUpdateTagCategory: (labels: string[], categoryId: string | null) => Promise<void>
   onClassifyUnknownTags: (labels: string[]) => Promise<void>
-  onCreateTagCategory: (label: string, iconId: TagCategoryIconId, assignedLabels?: string[]) => Promise<void>
+  onCreateTagCategory: (label: string, iconId: TagCategoryIconId, assignedLabels?: string[]) => Promise<string | void>
   onDeleteTagCategory: (categoryId: string) => Promise<void>
   onApplyTagFilters: (tagKeys: string[]) => void
   onClose: () => void
@@ -84,7 +115,6 @@ interface GalleryTagMergeSuggestion extends GalleryTagDuplicateGroup {
 }
 
 const TAG_MANAGER_FEEDBACK_MS = 2500
-const UNRESOLVED_TAG_PREVIEW_LIMIT = 12
 const TAG_CATEGORY_AI_BATCH_LIMIT = 30
 const TAG_CATEGORY_ICON_OPTIONS: Array<{ id: TagCategoryIconId; label: string }> = [
   { id: 'tags', label: 'Tags' },
@@ -820,7 +850,9 @@ export function groupTagOptionsByCategory(
 
   for (const option of options) {
     const categoryId = getGalleryTagCategoryId(option.label, catalog)
-    groupedOptions.set(categoryId, [...(groupedOptions.get(categoryId) ?? []), option])
+    const group = groupedOptions.get(categoryId)
+    if (group) group.push(option)
+    else groupedOptions.set(categoryId, [option])
   }
 
   const catalogCategories = catalog?.categories ?? []
@@ -863,6 +895,7 @@ function createMergeSuggestion(
 }
 
 export default function UploadGalleryTagManagerDialog({
+  entries = [],
   tagOptions,
   activeTagFilterKeys,
   isBusy,
@@ -897,8 +930,8 @@ export default function UploadGalleryTagManagerDialog({
   }, [isClassifyingUnknownTags])
   const [searchQuery, setSearchQuery] = useState('')
   const [sortMode, setSortMode] = useState<TagManagerSortMode>('alpha-asc')
-  const [selectedTagKey, setSelectedTagKey] = useState<string | null>(tagOptions[0]?.id ?? null)
-  const [targetLabel, setTargetLabel] = useState(tagOptions[0]?.label ?? '')
+  const [selectedTagKey, setSelectedTagKey] = useState<string | null>(null)
+  const [targetLabel, setTargetLabel] = useState('')
   const [manualTagLabel, setManualTagLabel] = useState('')
   const [newCategoryLabel, setNewCategoryLabel] = useState('')
   const [newCategoryIconId, setNewCategoryIconId] = useState<TagCategoryIconId>('tags')
@@ -906,38 +939,36 @@ export default function UploadGalleryTagManagerDialog({
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null)
   const [isMobileDetailOpen, setIsMobileDetailOpen] = useState(false)
   const [checkedTagKeys, setCheckedTagKeys] = useState<Set<string>>(() => new Set(activeTagFilterKeys))
-  const initialCategoryIds = useMemo(
-    () => [...tagCategoryCatalog.categories.map((category) => category.id), 'unresolved'],
-    [tagCategoryCatalog.categories]
-  )
-  const knownCategoryIdsRef = useRef(new Set(initialCategoryIds))
-  const [collapsedCategoryIds, setCollapsedCategoryIds] = useState<Set<GalleryTagCategoryId>>(
-    () => new Set(initialCategoryIds)
-  )
-  const [showAllUnresolvedTags, setShowAllUnresolvedTags] = useState(false)
-
+  const [categoryId, setCategoryId] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [editor, setEditor] = useState<'rename' | 'merge' | 'more' | null>(null)
+  const createButton = useRef<HTMLButtonElement>(null)
   const totalTaggedEntries = useMemo(() => countUniqueTaggedEntries(tagOptions), [tagOptions])
-  const maxTagCount = useMemo(
-    () => Math.max(1, ...tagOptions.map((option) => getTagUsageCount(option))),
-    [tagOptions]
-  )
+  const imageMap = useMemo(() => new Map(entries.map(entry => [entry.id, entry])), [entries])
   const queryKey = normalizeGermanTagBaseKey(searchQuery)
+  const groups = useMemo(() => {
+    const result = groupTagOptionsByCategory(tagOptions, tagCategoryCatalog)
+    for (const category of tagCategoryCatalog.categories) {
+      if (category.source === 'manual' && !result.some(group => group.category.id === category.id)) {
+        result.push({ category: { ...category, icon: TAG_CATEGORY_ICON_MAP[category.iconId] ?? Tags }, options: [], totalCount: 0 })
+      }
+    }
+    return result.map(group => {
+      if (!queryKey || normalizeGermanTagBaseKey(group.category.label).includes(queryKey)) return group
+      const options = group.options.filter(option => normalizeGermanTagBaseKey(option.label).includes(queryKey))
+      return { ...group, options }
+    }).filter(group => !queryKey || group.options.length || normalizeGermanTagBaseKey(group.category.label).includes(queryKey))
+  }, [tagOptions, tagCategoryCatalog, queryKey])
+  const activeGroup = groups.find(group => group.category.id === categoryId)
+    ?? (queryKey && groups.length === 1 && !groups[0].options.length ? groups[0] : undefined)
+  const emptyCategory = activeGroup?.options.length === 0 ? activeGroup.category : undefined
   const visibleTagOptions = useMemo(() => {
-    const filteredOptions = queryKey
-      ? tagOptions.filter((option) => normalizeGermanTagBaseKey(option.label).includes(queryKey))
-      : tagOptions
-
-    return sortTagOptions(filteredOptions, sortMode)
-  }, [queryKey, sortMode, tagOptions])
-  const visibleTagGroups = useMemo(
-    () => groupTagOptionsByCategory(visibleTagOptions, tagCategoryCatalog),
-    [tagCategoryCatalog, visibleTagOptions]
-  )
-  const selectedOption =
-    tagOptions.find((option) => option.id === selectedTagKey)
-    ?? visibleTagOptions[0]
-    ?? tagOptions[0]
-    ?? null
+    const options = emptyCategory ? tagOptions : activeGroup?.options ?? groups.flatMap(group => group.options)
+    return sortTagOptions(options, sortMode)
+  }, [activeGroup, emptyCategory, groups, sortMode, tagOptions])
+  const selectedOption = visibleTagOptions.find(option => option.id === selectedTagKey) ?? visibleTagOptions[0]
+  const previews = (selectedOption?.entryIds ?? []).map(id => imageMap.get(id))
+    .filter((entry): entry is TagImage => Boolean(entry?.sourceImage || entry?.previewImage)).slice(0, 3)
   const selectedTagCount = selectedOption ? getTagUsageCount(selectedOption) : 0
   const selectedTagShare = totalTaggedEntries > 0
     ? Math.round((selectedTagCount / totalTaggedEntries) * 100)
@@ -963,6 +994,8 @@ export default function UploadGalleryTagManagerDialog({
   )), [checkedTagKeys, tagOptions])
   const normalizedManualTagLabel = manualTagLabel.replace(/^#+/, '').replace(/\s+/g, ' ').trim()
   const normalizedNewCategoryLabel = newCategoryLabel.replace(/\s+/g, ' ').trim()
+  const existingCategory = tagCategoryCatalog.categories.find(category =>
+    categoryNameKey(category.label) === categoryNameKey(normalizedNewCategoryLabel))
   const unresolvedTagLabels = useMemo(
     () => tagOptions
       .filter((option) => resolveTagCategory(option.label, tagCategoryCatalog).status === 'unresolved')
@@ -994,31 +1027,24 @@ export default function UploadGalleryTagManagerDialog({
   }, [tagOptions])
 
   useEffect(() => {
-    const newCategoryIds = initialCategoryIds.filter((categoryId) => !knownCategoryIdsRef.current.has(categoryId))
-    if (newCategoryIds.length === 0) return
-
-    newCategoryIds.forEach((categoryId) => knownCategoryIdsRef.current.add(categoryId))
-    setCollapsedCategoryIds((current) => new Set([...current, ...newCategoryIds]))
-  }, [initialCategoryIds])
-
-  useEffect(() => {
-    if (tagOptions.length === 0) {
-      setSelectedTagKey(null)
-      setTargetLabel('')
-      setConfirmingRemove(false)
-      setIsMobileDetailOpen(false)
-      return
-    }
-
-    if (selectedTagKey && tagOptions.some((option) => option.id === selectedTagKey)) {
-      return
-    }
-
-    const nextOption = visibleTagOptions[0] ?? tagOptions[0]
-    setSelectedTagKey(nextOption.id)
-    setTargetLabel(nextOption.label)
+    setSelectedTagKey(selectedOption?.id ?? null)
+    setTargetLabel(selectedOption?.label ?? '')
     setConfirmingRemove(false)
-  }, [selectedTagKey, tagOptions, visibleTagOptions])
+    setEditor(null)
+    if (!selectedOption?.id) setIsMobileDetailOpen(false)
+  }, [selectedOption?.id, selectedOption?.label])
+
+  const currentCategory = tagCategoryCatalog.categories.find(category => category.id === selectedCategoryId)
+  const sameCategory = existingCategory?.id === selectedCategoryId
+  const CurrentIcon = currentCategory ? TAG_CATEGORY_ICON_MAP[currentCategory.iconId] ?? Tags : Tags
+  const TargetIcon = TAG_CATEGORY_ICON_MAP[existingCategory?.iconId ?? newCategoryIconId] ?? Tags
+
+  const closeCreate = () => {
+    setCreating(false)
+    setNewCategoryLabel('')
+    setNewCategoryIconId('tags')
+    requestAnimationFrame(() => createButton.current?.focus())
+  }
 
   const selectTag = (option: GalleryTagFilterOption) => {
     setSelectedTagKey(option.id)
@@ -1040,18 +1066,6 @@ export default function UploadGalleryTagManagerDialog({
     })
   }
 
-  const toggleCategory = (categoryId: GalleryTagCategoryId) => {
-    setCollapsedCategoryIds((current) => {
-      const nextCategoryIds = new Set(current)
-      if (nextCategoryIds.has(categoryId)) {
-        nextCategoryIds.delete(categoryId)
-      } else {
-        nextCategoryIds.add(categoryId)
-      }
-
-      return nextCategoryIds
-    })
-  }
 
   const handleApplyTagFilters = () => {
     onApplyTagFilters(Array.from(checkedTagKeys))
@@ -1112,10 +1126,16 @@ export default function UploadGalleryTagManagerDialog({
 
   const handleCategoryChange = async (categoryId: string) => {
     if (!selectedOption) return
-    await onUpdateTagCategory(
-      [selectedOption.label],
-      categoryId || null
-    )
+    try {
+      await onUpdateTagCategory([selectedOption.label], categoryId || null)
+      if (emptyCategory && categoryId) {
+        setCategoryId(categoryId)
+        setSearchQuery('')
+      }
+    } catch (error) {
+      setFeedbackMessage(`Zuordnung fehlgeschlagen: ${getTagManagerErrorMessage(error)}`)
+      return
+    }
     setFeedbackMessage(
       categoryId
         ? `#${selectedOption.label} wurde manuell eingeordnet.`
@@ -1124,14 +1144,24 @@ export default function UploadGalleryTagManagerDialog({
   }
 
   const handleCreateCategory = async () => {
-    if (!normalizedNewCategoryLabel) return
+    if (!selectedOption || !normalizedNewCategoryLabel || sameCategory || isBusy) return
+    const labels = [selectedOption.label]
     try {
-      await onCreateTagCategory(normalizedNewCategoryLabel, newCategoryIconId)
-      setFeedbackMessage(`Kategorie ${normalizedNewCategoryLabel} wurde angelegt.`)
-      setNewCategoryLabel('')
-      setNewCategoryIconId('tags')
+      let id = existingCategory?.id
+      if (id) {
+        await onUpdateTagCategory(labels, id)
+      } else {
+        const createdId = await onCreateTagCategory(normalizedNewCategoryLabel, newCategoryIconId, labels)
+        if (!createdId) throw new Error('Kategorie nicht gefunden.')
+        id = createdId
+      }
+      setCategoryId(id)
+      setSelectedTagKey(selectedOption.id)
+      setSearchQuery('')
+      setFeedbackMessage(`#${selectedOption.label} wurde „${existingCategory?.label ?? normalizedNewCategoryLabel}“ zugeordnet.`)
+      closeCreate()
     } catch (error) {
-      setFeedbackMessage(`Kategorie konnte nicht angelegt werden: ${getTagManagerErrorMessage(error)}`)
+      setFeedbackMessage(`Zuordnung fehlgeschlagen: ${getTagManagerErrorMessage(error)}`)
     }
   }
 
@@ -1157,73 +1187,51 @@ export default function UploadGalleryTagManagerDialog({
   return (
     <AnimatedDialog
       overlayClassName="gallery-tag-manager-overlay"
-      dialogClassName="gallery-tag-manager-dialog"
+      dialogClassName={creating ? 'gallery-tag-manager-dialog is-creating' : 'gallery-tag-manager-dialog'}
       titleId="gallery-tag-manager-title"
       descriptionId="gallery-tag-manager-description"
-      onClose={isBusy ? undefined : onClose}
+      onClose={isBusy ? undefined : creating ? closeCreate : onClose}
       closeOnEscape={!isBusy}
       trapFocus
       restoreFocus
       lockScroll
       overlayStyle={paletteStyle}
     >
-      <div className="gallery-tag-manager-header">
-        <div>
-          <span className="saved-games-kicker">Bild-Tags</span>
-          <h3 id="gallery-tag-manager-title">Tags verwalten</h3>
-        </div>
-        <p id="gallery-tag-manager-description">
-          {tagOptions.length} {tagOptions.length === 1 ? 'Tag' : 'Tags'} in {formatTagCount(totalTaggedEntries)}.
-          Suche, bereinige und führe ähnliche Begriffe zusammen.
-        </p>
-      </div>
-
+      <header className="tag-heading">
+        <h3 id="gallery-tag-manager-title"><Tags /> Tags verwalten</h3>
+        <span id="gallery-tag-manager-description">{tagOptions.length} {tagOptions.length === 1 ? 'Tag' : 'Tags'} · {formatTagCount(totalTaggedEntries)}</span>
+        <button type="button" onClick={onClose} disabled={isBusy} aria-label="Schließen"><X /></button>
+      </header>
       <div className="gallery-tag-manager-search">
+        <Search aria-hidden="true" />
         <label
           className="gallery-tag-manager-search-field"
-          data-app-tooltip="Tags nach Name oder Kategorie durchsuchen."
+          data-app-tooltip={creating ? 'Suche nach dem Speichern oder Abbrechen wieder verfügbar.' : 'Tags nach Name oder Kategorie durchsuchen.'}
           data-app-tooltip-align="start"
         >
           <input
             aria-label="Tags durchsuchen"
             value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
+            onChange={(event) => { setSearchQuery(event.target.value); setCategoryId(''); setIsMobileDetailOpen(false) }}
             placeholder="Tags durchsuchen..."
+            readOnly={creating}
             disabled={(isBusy && !isClassifyingUnknownTags) || tagOptions.length === 0}
           />
         </label>
-        <button
-          type="button"
-          className="secondary gallery-tag-manager-sort-button"
-          onClick={() => setSortMode((current) => getNextSortMode(current))}
-          disabled={(isBusy && !isClassifyingUnknownTags) || tagOptions.length === 0}
-          aria-label={`Sortierung wechseln, aktuell ${SORT_MODE_LABELS[sortMode]}`}
-          data-app-tooltip={`Sortierung wechseln. Aktuell: ${SORT_MODE_LABELS[sortMode]}.`}
-          data-app-tooltip-position="top"
-        >
-          Sort: {SORT_MODE_LABELS[sortMode]}
-        </button>
-      </div>
-
-      <div className="gallery-tag-manager-ai-actions">
-        <div>
-          <strong>Hybrid-Kategorisierung</strong>
-          <span>
-            {unresolvedTagLabels.length} unbekannte Tags warten auf eine Zuordnung.
-            Die KI verarbeitet pro Durchlauf bis zu {TAG_CATEGORY_AI_BATCH_LIMIT}.
-          </span>
-        </div>
-        <AnimatedButton
-          className="secondary"
-          onClick={() => {
-            void handleClassifyUnknownTags()
-          }}
-          disabled={isBusy || unresolvedTagLabels.length === 0}
-          busy={isClassifyingUnknownTags}
-          busyLabel={`KI analysiert ${Math.min(unresolvedTagLabels.length, TAG_CATEGORY_AI_BATCH_LIMIT)} Tags ...`}
-        >
-          Unbekannte mit KI sortieren
-        </AnimatedButton>
+        {!creating && (
+          <AnimatedButton
+            className="secondary"
+            onClick={() => {
+              void handleClassifyUnknownTags()
+            }}
+            disabled={isBusy || unresolvedTagLabels.length === 0}
+            data-app-tooltip={`Bis zu ${TAG_CATEGORY_AI_BATCH_LIMIT} unbekannte Tags pro Durchlauf zuordnen.`}
+            busy={isClassifyingUnknownTags}
+            busyLabel={`KI analysiert ${Math.min(unresolvedTagLabels.length, TAG_CATEGORY_AI_BATCH_LIMIT)} Tags ...`}
+          >
+            <Sparkles /> Unbekannte mit KI sortieren ({unresolvedTagLabels.length})
+          </AnimatedButton>
+        )}
       </div>
 
       {isClassifyingUnknownTags ? (
@@ -1241,7 +1249,7 @@ export default function UploadGalleryTagManagerDialog({
         />
       ) : null}
 
-      {tagCategorySuggestions.length > 0 ? (
+      {!creating && tagCategorySuggestions.length > 0 ? (
         <div className="gallery-tag-manager-suggestions">
           <span className="saved-games-kicker">Neue Kategorien vorgeschlagen</span>
           {tagCategorySuggestions.map((suggestion) => (
@@ -1265,347 +1273,346 @@ export default function UploadGalleryTagManagerDialog({
           ))}
         </div>
       ) : null}
-
       <div className={`gallery-tag-manager-body${isMobileDetailOpen ? ' is-detail-open' : ''}`}>
-        <section className="gallery-tag-manager-list" aria-label="Tag-Liste">
-          {visibleTagGroups.length > 0 ? (
-            visibleTagGroups.map((group) => {
-              const CategoryIcon = group.category.icon
-              const isCollapsed = collapsedCategoryIds.has(group.category.id)
-              const isLimitedUnresolvedGroup = group.category.id === 'unresolved'
-                && !queryKey
-                && group.options.length > UNRESOLVED_TAG_PREVIEW_LIMIT
-              const displayedOptions = isLimitedUnresolvedGroup && !showAllUnresolvedTags
-                ? group.options.slice(0, UNRESOLVED_TAG_PREVIEW_LIMIT)
-                : group.options
-              const selectedCount = group.options.reduce(
-                (sum, option) => sum + (checkedTagKeys.has(option.id) ? 1 : 0),
-                0
-              )
-
+        <nav className="tag-nav" aria-label="Kategorien">
+          <h4>Kategorien</h4>
+          <div className="tag-categories">
+            <button disabled={creating} aria-pressed={!activeGroup} onClick={() => setCategoryId('')}><Tags /> Alle Tags</button>
+            {groups.map(({ category, options }) => {
+              const Icon = category.icon
+              const count = options.filter(option => checkedTagKeys.has(option.id)).length
               return (
-                <div key={group.category.id} className="gallery-tag-manager-category">
-                  <button
-                    type="button"
-                    className="gallery-tag-manager-category-toggle"
-                    onClick={() => toggleCategory(group.category.id)}
-                    aria-expanded={!isCollapsed}
-                    disabled={isBusy}
-                    data-app-tooltip={`${group.category.label} ${isCollapsed ? 'aufklappen' : 'einklappen'}.`}
-                    data-app-tooltip-align="start"
-                  >
-                    <span className="gallery-tag-manager-category-title">
-                      <CategoryIcon aria-hidden="true" size={17} strokeWidth={2.4} absoluteStrokeWidth />
-                      <strong>{group.category.label}</strong>
-                      {selectedCount > 0 ? (
-                        <span
-                          className="gallery-tag-manager-category-selected-count"
-                          aria-label={`${selectedCount} ausgewählte Tags in ${group.category.label}`}
-                          data-app-tooltip={`${selectedCount} Tags in dieser Kategorie sind als Filter ausgewählt.`}
-                          data-app-tooltip-position="top"
-                        >
-                          {selectedCount}
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="gallery-tag-manager-category-meta">
-                      <span className="gallery-tag-manager-category-stats">
-                        {group.options.length} {group.options.length === 1 ? 'Tag' : 'Tags'} - {formatTagCount(group.totalCount)}
-                      </span>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={isCollapsed ? '' : 'is-open'}
-                        size={16}
-                        strokeWidth={2.5}
-                        absoluteStrokeWidth
-                      />
-                    </span>
+                <button disabled={creating} key={category.id} aria-pressed={category.id === activeGroup?.category.id} onClick={() => setCategoryId(category.id)}>
+                  <Icon /> {category.label} {!creating && count > 0 && <small aria-label={`${count} ausgewählt`}>{count}</small>}
+                </button>
+              )
+            })}
+          </div>
+
+        </nav>
+        <section className="tag-results" aria-label="Tag-Liste">
+          <div>
+            <h4>{activeGroup?.category.label ?? 'Alle Tags'}</h4>
+            <button
+              type="button"
+              className="secondary gallery-tag-manager-sort-button"
+              onClick={() => setSortMode((current) => getNextSortMode(current))}
+              disabled={(isBusy && !isClassifyingUnknownTags) || tagOptions.length === 0}
+              aria-label={`Sortierung wechseln, aktuell ${SORT_MODE_LABELS[sortMode]}`}
+              data-app-tooltip={`Sortierung wechseln. Aktuell: ${SORT_MODE_LABELS[sortMode]}.`}
+              data-app-tooltip-position="top"
+            >
+              <ArrowUpDown /> {SORT_MODE_LABELS[sortMode]}
+            </button>
+          </div>
+          {emptyCategory && tagOptions.length > 0 && (
+            <p className="tag-empty-hint">Noch keine Tags zugeordnet. Wähle einen Tag aus der Galerie, um seine Motive zu übernehmen.</p>
+          )}
+          <div className="tag-rows" key={categoryId + queryKey}>
+            {visibleTagOptions.map(option => {
+              const image = imageMap.get(option.entryIds?.[0] ?? '')
+              return (
+                <div key={option.id} className={selectedOption?.id === option.id ? 'is-active' : ''}>
+                  <label>
+                    <input type="checkbox" checked={checkedTagKeys.has(option.id)}
+                      onChange={(event) => toggleTagFilter(option, event.target.checked)} disabled={isBusy}
+                      aria-label={`#${option.label} für Galerie-Filter auswählen`} />
+                  </label>
+                  <button type="button" onClick={() => selectTag(option)} disabled={isBusy || creating}
+                    aria-current={selectedOption?.id === option.id}>
+                    {image?.previewImage && <img loading="lazy" src={image.previewImage} alt="" />}
+                    <span>#{option.label}</span>
+                    <small>{getTagUsageCount(option)}</small>
                   </button>
-
-                  {!isCollapsed ? (
-                    <div className="gallery-tag-manager-category-items">
-                      {displayedOptions.map((option) => {
-                        const optionCount = getTagUsageCount(option)
-                        const usagePercent = Math.max(4, Math.round((optionCount / maxTagCount) * 100))
-                        const isActive = selectedOption?.id === option.id
-                        const isChecked = checkedTagKeys.has(option.id)
-
-                        return (
-                          <div
-                            key={option.id}
-                            className={`gallery-tag-manager-list-item${isActive ? ' is-active' : ''}${isBusy ? ' is-disabled' : ''}`}
-                          >
-                            <label className="gallery-tag-manager-tag-check">
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={(event) => toggleTagFilter(option, event.target.checked)}
-                                disabled={isBusy}
-                                aria-label={`#${option.label} für Galerie-Filter auswählen`}
-                                data-app-tooltip={`#${option.label} ${isChecked ? 'aus Filter entfernen' : 'als Filter auswählen'}.`}
-                                data-app-tooltip-position="right"
-                              />
-                            </label>
-                            <button
-                              type="button"
-                              className="gallery-tag-manager-list-item-content"
-                              onClick={() => selectTag(option)}
-                              disabled={isBusy}
-                              aria-current={isActive ? 'true' : undefined}
-                              data-app-tooltip={`Details zu #${option.label} anzeigen.`}
-                              data-app-tooltip-align="start"
-                            >
-                              <span className="gallery-tag-manager-list-item-main">
-                                <strong>#{option.label}</strong>
-                                <span>{formatTagCount(optionCount)}</span>
-                              </span>
-                              <span className="gallery-tag-manager-list-item-meter" aria-hidden="true">
-                                <span style={{ width: `${usagePercent}%` }} />
-                              </span>
-                            </button>
-                          </div>
-                        )
-                      })}
-                      {isLimitedUnresolvedGroup ? (
-                        <button
-                          type="button"
-                          className="secondary gallery-tag-manager-show-more"
-                          onClick={() => setShowAllUnresolvedTags((current) => !current)}
-                          disabled={isBusy}
-                        >
-                          {showAllUnresolvedTags
-                            ? 'Weniger anzeigen'
-                            : `${group.options.length - UNRESOLVED_TAG_PREVIEW_LIMIT} weitere Tags anzeigen`}
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
                 </div>
               )
-            })
-          ) : (
-            <div className="gallery-tag-manager-empty" role="status">
-              Keine Tags für diese Suche.
-            </div>
-          )}
+            })}
+            {!visibleTagOptions.length && <p role="status">{tagOptions.length
+              ? 'Keine passenden Tags.' : 'Noch keine Tags in der Galerie.'}</p>}
+          </div>
         </section>
-
         <section className="gallery-tag-manager-detail" aria-label="Tag-Details">
           <button
             type="button"
             className="secondary gallery-tag-manager-back-button"
-            onClick={() => setIsMobileDetailOpen(false)}
+            onClick={creating ? closeCreate : () => setIsMobileDetailOpen(false)}
             disabled={isBusy}
             data-app-tooltip="Auf kleinen Bildschirmen zur Tag-Liste zurückkehren."
             data-app-tooltip-position="top"
           >
-            Zur Tag-Liste
+            {creating ? 'Zurück zum Tag' : 'Zur Tag-Liste'}
           </button>
 
           {selectedOption ? (
             <>
-              <div className="gallery-tag-manager-detail-header">
-                <span className="saved-games-kicker">Ausgewählter Tag</span>
+              <div className="tag-heading">
                 <h4>#{selectedOption.label}</h4>
-                <p>Verwendet in {formatTagCount(selectedTagCount)}.</p>
+                <span>{formatTagCount(selectedTagCount)} · {selectedTagShare}%</span>
               </div>
-
-              <div className="gallery-tag-manager-detail-frequency" aria-label="Tag-Häufigkeit">
-                <div>
-                  <span>Anteil</span>
-                  <strong>{selectedTagShare}%</strong>
-                </div>
-                <span className="gallery-tag-manager-detail-meter" aria-hidden="true">
-                  <span style={{ width: `${selectedTagShare}%` }} />
-                </span>
-              </div>
-
-              <div className="gallery-tag-manager-category-editor">
-                <label>
-                  <span>Kategorie</span>
-                  <select
-                    value={selectedCategoryId}
-                    onChange={(event) => {
-                      void handleCategoryChange(event.target.value)
-                    }}
-                    disabled={isBusy}
-                  >
-                    <option value="">Ungeordnet</option>
-                    {tagCategoryCatalog.categories.map((category) => (
-                      <option key={category.id} value={category.id}>
-                        {category.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <small>
-                  Quelle: {
-                    selectedCategoryResolution.status === 'unresolved'
-                      ? 'noch nicht zugeordnet'
-                      : selectedCategoryResolution.source === 'manual'
-                        ? 'manuell bestätigt'
-                        : selectedCategoryResolution.source === 'ai'
-                          ? 'gelernter Cache'
-                          : 'statische Taxonomie'
-                  }
-                </small>
-                {selectedCategoryResolution.status === 'resolved'
-                  && selectedCategoryResolution.source !== 'static' ? (
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => {
-                        void handleCategoryChange('')
-                      }}
-                      disabled={isBusy}
-                    >
-                      Manuelle Zuordnung entfernen
-                    </button>
-                  ) : null}
-                {selectedCategoryResolution.status === 'resolved'
-                  && tagCategoryCatalog.categories.find((category) => category.id === selectedCategoryId)?.source === 'manual' ? (
-                    <button
-                      type="button"
-                      className="danger"
-                      onClick={() => {
-                        void onDeleteTagCategory(selectedCategoryId)
-                      }}
-                      disabled={isBusy}
-                    >
-                      Eigene Kategorie löschen
-                    </button>
-                  ) : null}
-              </div>
-
-              <label
-                className="gallery-tag-manager-detail-field"
-                data-app-tooltip="Tag umbenennen oder mehrere Varianten auf denselben Namen setzen."
-                data-app-tooltip-align="start"
-              >
-                <span>Neuer Name</span>
-                <input
-                  value={targetLabel}
-                  onChange={(event) => {
-                    setTargetLabel(event.target.value)
-                    setConfirmingRemove(false)
-                  }}
-                  disabled={isBusy}
-                  maxLength={40}
-                />
-              </label>
-
-              {activeMergeSuggestion ? (
-                <div className="gallery-tag-manager-detail-similar">
-                  <span className="saved-games-kicker">Ähnliche Tags</span>
-                  <strong>
-                    Zu #{activeMergeSuggestion.targetLabel} zusammenführen
-                  </strong>
-                  <p>
-                    {activeMergeSuggestion.isSelectedTagRelated
-                      ? 'Diese Varianten gehören zum ausgewählten Tag.'
-                      : 'Nächster gefundener Vorschlag in deiner Tagliste.'}
-                  </p>
-                  <div>
-                    {activeMergeSuggestion.mergeSourceLabels.map((source) => (
-                      <span key={source}>#{source}</span>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => {
-                      void handleMergeSimilar()
-                    }}
-                    disabled={isBusy}
-                    data-app-tooltip="Ähnliche Tag-Varianten zu einem Tag zusammenführen."
-                    data-app-tooltip-position="top"
-                  >
-                    Zusammenführen
-                  </button>
-                </div>
-              ) : null}
-
-              {confirmingRemove ? (
-                <div className="gallery-tag-manager-confirm-remove" role="alert">
-                  <strong>#{selectedOption.label} entfernen?</strong>
-                  <p>Der Tag wird aus {formatTagCount(selectedTagCount)} entfernt.</p>
-                  <div>
-                    <button
-                      type="button"
-                      className="danger"
-                      onClick={() => {
-                        void handleRemove()
-                      }}
-                      disabled={isBusy}
-                      data-app-tooltip="Tag aus allen betroffenen Galerie-Einträgen entfernen."
-                      data-app-tooltip-position="top"
-                    >
-                      Ja, entfernen
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => setConfirmingRemove(false)}
-                      disabled={isBusy}
-                      data-app-tooltip="Entfernen abbrechen."
-                      data-app-tooltip-position="top"
-                    >
-                      Abbrechen
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="gallery-tag-manager-detail-actions">
-                <AnimatedButton
-                  onClick={() => {
-                    void handleRename()
-                  }}
-                  disabled={!canRename || isClassifyingUnknownTags}
-                  busy={isBusy && !isClassifyingUnknownTags}
-                  busyLabel="Speichert ..."
-                  data-app-tooltip="Ausgewählten Tag auf den neuen Namen umbenennen."
-                  data-app-tooltip-position="top"
-                >
-                  Umbenennen
-                </AnimatedButton>
-                <AnimatedButton
-                  className="secondary"
-                  onClick={() => setConfirmingRemove(true)}
-                  disabled={isBusy}
-                  data-app-tooltip="Entfernen bestätigen lassen."
-                  data-app-tooltip-position="top"
-                >
-                  Entfernen
-                </AnimatedButton>
-              </div>
-
-              <form
-                className="gallery-tag-manager-manual-form"
-                onSubmit={(event) => {
+              {!editor && <TagPreview key={selectedOption.id} images={previews} />}
+              {creating ? (
+                <form className="tag-create" onSubmit={event => {
                   event.preventDefault()
-                  void handleAddManualTag()
-                }}
-              >
-                <span className="saved-games-kicker">Manueller Batch-Tag</span>
-                <p>
-                  Fügt einen eigenen Tag zu den Motiven hinzu, die links per Checkbox ausgewählt sind.
-                </p>
-                <input
-                  value={manualTagLabel}
-                  onChange={(event) => setManualTagLabel(event.target.value)}
-                  placeholder="Eigenen Tag eingeben..."
-                  maxLength={40}
-                  disabled={isBusy}
-                />
-                <button
-                  type="submit"
-                  className="secondary"
-                  disabled={isBusy || !normalizedManualTagLabel || selectedEntryIds.length === 0}
-                >
-                  Zu {formatTagCount(selectedEntryIds.length)} hinzufügen
-                </button>
-              </form>
+                  void handleCreateCategory()
+                }}>
+                  <h4>Neue Kategorie für #{selectedOption.label}</h4>
+                  <label htmlFor="tag-category-name">Name</label>
+                  <div className="tag-name">
+                    <input id="tag-category-name" autoFocus maxLength={60} disabled={isBusy}
+                      value={newCategoryLabel} onChange={event => setNewCategoryLabel(event.target.value)}
+                      placeholder="Kategoriename…" />
+                    <label>
+                      <TargetIcon aria-hidden="true" />
+                      <select aria-label="Symbol der Kategorie" value={existingCategory?.iconId ?? newCategoryIconId}
+                        disabled={isBusy || Boolean(existingCategory)}
+                        onChange={event => setNewCategoryIconId(event.target.value as TagCategoryIconId)}>
+                        {TAG_CATEGORY_ICON_OPTIONS.map(option => (
+                          <option key={option.id} value={option.id}>{option.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="tag-change" aria-live="polite">
+                    <span><CurrentIcon />{currentCategory?.label ?? 'Ungeordnet'}</span>
+                    <ArrowRight />
+                    <span><TargetIcon />{existingCategory?.label ?? (normalizedNewCategoryLabel || 'Neue Kategorie')}</span>
+                  </div>
+                  <p>{sameCategory
+                    ? `#${selectedOption.label} ist bereits dieser Kategorie zugeordnet.`
+                    : `${existingCategory ? 'Diese Kategorie existiert bereits. ' : ''}Nur #${selectedOption.label} wechselt die Kategorie. ${selectedTagCount === 1 ? 'Das Motiv bleibt' : 'Die ' + selectedTagCount + ' Motive bleiben'} unverändert.`}</p>
+                  <div className="tag-create-actions">
+                    <button type="button" disabled={isBusy} onClick={closeCreate}>Abbrechen</button>
+                    <button type="submit" className="gallery-tag-manager-apply-filter"
+                      disabled={isBusy || !normalizedNewCategoryLabel || sameCategory}>
+                      {isBusy ? 'Speichert …' : existingCategory ? 'Zuordnen' : 'Anlegen und zuordnen'}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="gallery-tag-manager-category-editor">
+                    <label>
+                      <span>Kategorie</span>
+                      <select
+                        value={selectedCategoryId}
+                        onChange={(event) => {
+                          void handleCategoryChange(event.target.value)
+                        }}
+                        disabled={isBusy}
+                      >
+                        <option value="">Ungeordnet</option>
+                        {tagCategoryCatalog.categories.map((category) => (
+                          <option key={category.id} value={category.id}>
+                            {category.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button type="button" className="tag-new" ref={createButton} disabled={isBusy}
+                      onClick={() => {
+                        setEditor(null)
+                        setFeedbackMessage(null)
+                        setCreating(true)
+                        setIsMobileDetailOpen(true)
+                      }}>
+                      <Plus /> Neue Kategorie für #{selectedOption.label}
+                    </button>
+                    <small>
+                      Quelle: {
+                        selectedCategoryResolution.status === 'unresolved'
+                          ? 'noch nicht zugeordnet'
+                          : selectedCategoryResolution.source === 'manual'
+                            ? 'manuell bestätigt'
+                            : selectedCategoryResolution.source === 'ai'
+                              ? 'gelernter Cache'
+                              : 'statische Taxonomie'
+                      }
+                    </small>
+                  </div>
+
+                  {emptyCategory && (
+                    <button className="gallery-tag-manager-apply-filter" disabled={isBusy}
+                      onClick={() => void handleCategoryChange(emptyCategory.id)}>
+                      #{selectedOption.label} „{emptyCategory.label}“ zuordnen
+                    </button>
+                  )}
+                  <div className="tag-tools">
+                    <button aria-expanded={editor === 'rename'} onClick={() => setEditor(editor === 'rename' ? null : 'rename')}>Umbenennen</button>
+                    <button aria-expanded={editor === 'merge'} onClick={() => {
+                      setTargetLabel(selectedOption.label)
+                      setEditor(editor === 'merge' ? null : 'merge')
+                    }}>Zusammenführen</button>
+                    <button aria-expanded={editor === 'more'} aria-label="Weitere Aktionen" onClick={() => {
+                      setConfirmingRemove(false)
+                      setEditor(editor === 'more' ? null : 'more')
+                    }}>•••</button>
+                  </div>
+                  {editor === 'merge' && activeMergeSuggestion && (
+                    <div className="gallery-tag-manager-detail-similar">
+                      <span className="saved-games-kicker">Ähnliche Tags</span>
+                      <strong>
+                        Zu #{activeMergeSuggestion.targetLabel} zusammenführen
+                      </strong>
+                      <p>
+                        {activeMergeSuggestion.isSelectedTagRelated
+                          ? 'Diese Varianten gehören zum ausgewählten Tag.'
+                          : 'Nächster gefundener Vorschlag in deiner Tagliste.'}
+                      </p>
+                      <div>
+                        {activeMergeSuggestion.mergeSourceLabels.map((source) => (
+                          <span key={source}>#{source}</span>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          void handleMergeSimilar()
+                        }}
+                        disabled={isBusy}
+                        data-app-tooltip="Ähnliche Tag-Varianten zu einem Tag zusammenführen."
+                        data-app-tooltip-position="top"
+                      >
+                        Zusammenführen
+                      </button>
+                    </div>
+                  )}
+                  {(editor === 'rename' || editor === 'merge') && (
+                    <div className="tag-edit">
+                      <label
+                        className="gallery-tag-manager-detail-field"
+                        data-app-tooltip="Tag umbenennen oder mehrere Varianten auf denselben Namen setzen."
+                        data-app-tooltip-align="start"
+                      >
+                        <span>{editor === 'merge' ? 'Name des Ziel-Tags' : 'Neuer Name'}</span>
+                        {editor === 'merge' ? (
+                          <select value={targetLabel} disabled={isBusy} onChange={event => setTargetLabel(event.target.value)}>
+                            <option value={selectedOption.label}>Tag auswählen</option>
+                            {tagOptions.filter(option => option.id !== selectedOption.id).map(option => (
+                              <option key={option.id} value={option.label}>#{option.label}</option>
+                            ))}
+                          </select>
+                        ) : <input
+                          value={targetLabel}
+                          onChange={(event) => {
+                            setTargetLabel(event.target.value)
+                            setConfirmingRemove(false)
+                          }}
+                          disabled={isBusy}
+                          maxLength={40}
+                        />}
+                      </label>
+                      <AnimatedButton
+                        onClick={() => {
+                          void handleRename()
+                        }}
+                        disabled={!canRename || isClassifyingUnknownTags}
+                        busy={isBusy && !isClassifyingUnknownTags}
+                        busyLabel="Speichert ..."
+                        data-app-tooltip="Ausgewählten Tag auf den neuen Namen umbenennen."
+                        data-app-tooltip-position="top"
+                      >
+                        {editor === 'merge' ? 'Mit Ziel zusammenführen' : 'Umbenennen'}
+                      </AnimatedButton>
+                    </div>
+                  )}
+                  {editor === 'more' && (
+                    <>
+                      {selectedCategoryResolution.status === 'resolved'
+                        && selectedCategoryResolution.source !== 'static' ? (
+                          <button
+                            type="button"
+                            className="secondary"
+                            onClick={() => {
+                              void handleCategoryChange('')
+                            }}
+                            disabled={isBusy}
+                          >
+                            Manuelle Zuordnung entfernen
+                          </button>
+                        ) : null}
+                      {selectedCategoryResolution.status === 'resolved'
+                        && tagCategoryCatalog.categories.find((category) => category.id === selectedCategoryId)?.source === 'manual' ? (
+                          <button
+                            type="button"
+                            className="danger"
+                            onClick={() => {
+                              void onDeleteTagCategory(selectedCategoryId)
+                            }}
+                            disabled={isBusy}
+                          >
+                            Eigene Kategorie löschen
+                          </button>
+                        ) : null}
+                      {confirmingRemove ? (
+                        <div className="gallery-tag-manager-confirm-remove" role="alert">
+                          <strong>#{selectedOption.label} entfernen?</strong>
+                          <p>Der Tag wird aus {formatTagCount(selectedTagCount)} entfernt.</p>
+                          <div>
+                            <button
+                              type="button"
+                              className="danger"
+                              onClick={() => {
+                                void handleRemove()
+                              }}
+                              disabled={isBusy}
+                              data-app-tooltip="Tag aus allen betroffenen Galerie-Einträgen entfernen."
+                              data-app-tooltip-position="top"
+                            >
+                              Ja, entfernen
+                            </button>
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={() => setConfirmingRemove(false)}
+                              disabled={isBusy}
+                              data-app-tooltip="Entfernen abbrechen."
+                              data-app-tooltip-position="top"
+                            >
+                              Abbrechen
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+                        <AnimatedButton
+                          className="secondary"
+                          onClick={() => setConfirmingRemove(true)}
+                          disabled={isBusy}
+                          data-app-tooltip="Entfernen bestätigen lassen."
+                          data-app-tooltip-position="top"
+                        >
+                          Entfernen
+                        </AnimatedButton>
+                      <form
+                        className="gallery-tag-manager-manual-form"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          void handleAddManualTag()
+                        }}
+                      >
+                        <span className="saved-games-kicker">Manueller Batch-Tag</span>
+                        <p>
+                          Fügt einen eigenen Tag zu den Motiven hinzu, die mit mindestens einem der angehakten Tags versehen sind.
+                        </p>
+                        <input
+                          value={manualTagLabel}
+                          onChange={(event) => setManualTagLabel(event.target.value)}
+                          placeholder="Eigenen Tag eingeben..."
+                          maxLength={40}
+                          disabled={isBusy}
+                        />
+                        <button
+                          type="submit"
+                          className="secondary"
+                          disabled={isBusy || !normalizedManualTagLabel || selectedEntryIds.length === 0}
+                        >
+                          Zu {formatTagCount(selectedEntryIds.length)} hinzufügen
+                        </button>
+                      </form>
+                    </>
+                  )}
+                </>
+              )}
             </>
           ) : (
             <div className="gallery-tag-manager-empty" role="status">
@@ -1621,67 +1628,39 @@ export default function UploadGalleryTagManagerDialog({
         </div>
       ) : null}
 
-      <form
-        className="gallery-tag-manager-create-category"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void handleCreateCategory()
-        }}
-      >
-        <span className="saved-games-kicker">Eigene Kategorie</span>
-        <input
-          value={newCategoryLabel}
-          onChange={(event) => setNewCategoryLabel(event.target.value)}
-          placeholder="Kategoriename..."
-          maxLength={60}
-          disabled={isBusy}
-        />
-        <select
-          value={newCategoryIconId}
-          onChange={(event) => setNewCategoryIconId(event.target.value as TagCategoryIconId)}
-          disabled={isBusy}
-          aria-label="Icon für neue Kategorie"
-        >
-          {TAG_CATEGORY_ICON_OPTIONS.map((option) => (
-            <option key={option.id} value={option.id}>{option.label}</option>
-          ))}
-        </select>
-        <button type="submit" className="secondary" disabled={isBusy || !normalizedNewCategoryLabel}>
-          Kategorie anlegen
-        </button>
-      </form>
-
-      <div className="gallery-tag-manager-actions">
-        <div className="gallery-tag-manager-filter-actions">
-          <AnimatedButton
-            className="secondary"
-            onClick={handleResetTagFilters}
-            disabled={isBusy || checkedTagKeys.size === 0}
-            data-app-tooltip="Alle im Tag-Manager ausgewählten Tag-Filter entfernen."
-            data-app-tooltip-position="top"
-          >
-            Auswahl zurücksetzen
-          </AnimatedButton>
-          <AnimatedButton
-            className="gallery-tag-manager-apply-filter"
-            onClick={handleApplyTagFilters}
-            disabled={isBusy}
-            data-app-tooltip="Ausgewählte Tags als UND-Filter auf die Galerie anwenden."
-            data-app-tooltip-position="top"
-          >
-            Filter anwenden ({checkedTagKeys.size})
-          </AnimatedButton>
+      {!creating && (
+        <div className="gallery-tag-manager-actions">
+          <div className="tag-chips">
+            {tagOptions.filter(option => checkedTagKeys.has(option.id)).map((option, i) => (
+              <span key={option.id}>
+                {i > 0 && 'UND'}
+                <button onClick={() => toggleTagFilter(option, false)} disabled={isBusy}
+                  aria-label={`#${option.label} aus Filter entfernen`}>#{option.label} <X /></button>
+              </span>
+            ))}
+          </div>
+          <div className="gallery-tag-manager-filter-actions">
+            <AnimatedButton
+              className="secondary"
+              onClick={handleResetTagFilters}
+              disabled={isBusy || checkedTagKeys.size === 0}
+              data-app-tooltip="Alle im Tag-Manager ausgewählten Tag-Filter entfernen."
+              data-app-tooltip-position="top"
+            >
+              Auswahl zurücksetzen
+            </AnimatedButton>
+            <AnimatedButton
+              className="gallery-tag-manager-apply-filter"
+              onClick={handleApplyTagFilters}
+              disabled={isBusy}
+              data-app-tooltip="Ausgewählte Tags als UND-Filter auf die Galerie anwenden."
+              data-app-tooltip-position="top"
+            >
+              Filter anwenden ({checkedTagKeys.size})
+            </AnimatedButton>
+          </div>
         </div>
-        <AnimatedButton
-          className="secondary"
-          onClick={onClose}
-          disabled={isBusy}
-          data-app-tooltip="Tag-Manager schließen."
-          data-app-tooltip-position="top"
-        >
-          Schließen
-        </AnimatedButton>
-      </div>
+      )}
     </AnimatedDialog>
   )
 }

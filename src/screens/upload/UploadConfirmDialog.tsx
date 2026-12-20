@@ -1,3 +1,4 @@
+import { ArchiveRestore, FolderPen, Trash2 } from 'lucide-react'
 import {
   useCallback,
   useRef,
@@ -12,6 +13,9 @@ import AnimatedDialog from '../../motion/AnimatedDialog.tsx'
 interface UploadConfirmDialogProps {
   titleId: string
   title: string
+  kind?: 'delete' | 'import' | 'edit'
+  subject?: string
+  detail?: ReactNode
   description: ReactNode
   confirmLabel: string
   busyLabel: string
@@ -26,6 +30,9 @@ interface UploadConfirmDialogProps {
 export default function UploadConfirmDialog({
   titleId,
   title,
+  kind = 'delete',
+  subject,
+  detail,
   description,
   confirmLabel,
   busyLabel,
@@ -36,6 +43,7 @@ export default function UploadConfirmDialog({
   restoreFocusFallbackRef,
   paletteStyle,
 }: UploadConfirmDialogProps) {
+  const Icon = kind === 'delete' ? Trash2 : kind === 'edit' ? FolderPen : ArchiveRestore
   const descriptionId = `${titleId}-description`
   const cancelButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -90,10 +98,10 @@ export default function UploadConfirmDialog({
   return (
     <AnimatedDialog
       overlayClassName="delete-confirm-overlay"
-      dialogClassName="delete-confirm-dialog"
+      dialogClassName={`delete-confirm-dialog confirm-window confirm-${kind}`}
       titleId={titleId}
       descriptionId={descriptionId}
-      role="alertdialog"
+      role={kind === 'edit' ? 'dialog' : 'alertdialog'}
       onClose={isBusy ? undefined : onCancel}
       closeOnEscape={!isBusy}
       trapFocus
@@ -103,8 +111,11 @@ export default function UploadConfirmDialog({
       overlayStyle={paletteStyle}
       initialFocusRef={cancelButtonRef}
     >
-      <h3 id={titleId}>{title}</h3>
-      <div id={descriptionId}>{description}</div>
+      <h3 id={titleId}><Icon aria-hidden="true" />{title}</h3>
+      <div className="confirm-body" id={descriptionId}>
+        {subject && <div className="confirm-detail"><strong>{subject}</strong>{detail && <span>{detail}</span>}</div>}
+        {description}
+      </div>
       <div className="delete-confirm-actions">
         <AnimatedButton
           ref={cancelButtonRef}
@@ -112,18 +123,18 @@ export default function UploadConfirmDialog({
           data-page-primary-focus="true"
           onClick={onCancel}
           onKeyDown={handleActionKeyDown}
-          busy={isBusy}
-          busyLabel={busyLabel}
+          disabled={isBusy}
           data-app-tooltip="Aktion abbrechen und nichts ändern."
           data-app-tooltip-position="top"
         >
           Abbrechen
         </AnimatedButton>
         <AnimatedButton
-          className="danger"
+          className="confirm-submit"
           onClick={onConfirm}
           onKeyDown={handleActionKeyDown}
-          disabled={isBusy}
+          busy={isBusy}
+          busyLabel={busyLabel}
           ref={confirmButtonRef}
           data-app-tooltip={isBusy ? busyLabel : `${confirmLabel} bestätigen.`}
           data-app-tooltip-position="top"

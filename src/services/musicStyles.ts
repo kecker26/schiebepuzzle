@@ -392,7 +392,7 @@ export const MUSIC_STYLE_DEFINITIONS: MusicStyleDefinition[] = [
     id: 'punk-rock-spark',
     label: 'Punk Rock Spark',
     shortLabel: 'Punk',
-    description: 'Kurz, schnell, kantig und voller Vorwaertsdrang.',
+    description: 'Kurz, schnell, kantig und voller Vorwärtsdrang.',
     discoveryProfiles: [
       {
         order: 'popularity_total',

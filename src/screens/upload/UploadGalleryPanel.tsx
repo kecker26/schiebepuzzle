@@ -1,7 +1,7 @@
-import type { AriaRole, CSSProperties, RefObject } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { AriaRole, CSSProperties, ReactNode, RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ensureElementVisible } from '../../app/focusVisibility.ts'
-import AnimatedStateSwap from '../../motion/AnimatedStateSwap.tsx'
+import { Info } from 'lucide-react'
 import {
   classifyTagCategories,
   createTagCategory,
@@ -9,6 +9,7 @@ import {
   loadTagCategoryCatalog,
   updateTagCategoryAssignments,
 } from '../../services/GalleryService.ts'
+import { categoryNameKey } from '../../services/tagCategories/tagCategoryResolver.ts'
 import { STATIC_TAG_CATEGORIES } from '../../services/tagCategories/staticTagTaxonomy.ts'
 import type {
   TagCategoryCatalog,
@@ -16,16 +17,15 @@ import type {
   TagCategorySuggestion,
 } from '../../services/tagCategories/tagCategoryTypes.ts'
 import { ChallengeMedal, ImageCollection, SolvedGallery, SolvedGalleryEntry } from '../../types/index'
-import { formatChallengeMedalLabel, getChallengeMedalEmoji } from '../../utils/galleryChallenge.ts'
+import GalleryGrid, { useGalleryPageSize } from './GalleryGrid.tsx'
 import { formatDifficultyLabel } from '../../utils/puzzleDifficulty.ts'
 import UploadConfirmDialog from './UploadConfirmDialog.tsx'
 import UploadGalleryCard from './UploadGalleryCard.tsx'
 import UploadGalleryDetailDialog from './UploadGalleryDetailDialog.tsx'
 import UploadGalleryMedalCollection from './UploadGalleryMedalCollection.tsx'
+import GalleryMotifTagsDialog from './GalleryMotifTagsDialog.tsx'
 import UploadGalleryTagManagerDialog from './UploadGalleryTagManagerDialog.tsx'
 import UploadCollectionPickerDialog from './UploadCollectionPickerDialog.tsx'
-import UploadPageNavigation from './UploadPageNavigation.tsx'
-import UploadPanelFooterNavigation from './UploadPanelFooterNavigation.tsx'
 import {
   buildGalleryDisplayEntriesFromGroups,
   buildGalleryDisplayGroups,
@@ -72,15 +72,15 @@ interface UploadGalleryPanelProps {
   onRetryTagging?: (entryId: string) => Promise<void>
   onCreateCollection?: (name: string, imageIds: string[], description?: string) => Promise<void>
   onAddCollectionImages?: (collectionId: string, imageIds: string[]) => Promise<void>
-  onBackToStart?: () => void
-  onScrollToStart?: () => void
+  footerActions?: ReactNode
+  overview?: ReactNode
   titleId?: string
   panelRole?: AriaRole
   primaryFilterRef?: RefObject<HTMLSelectElement>
   paletteStyle?: CSSProperties
 }
 
-type GalleryAction = 'preview' | 'play-primary' | 'details' | 'collect' | 'tag' | 'delete'
+type GalleryAction = 'preview' | 'more'
 
 interface PendingGalleryDeletionFocus {
   entryId: string
@@ -93,11 +93,6 @@ interface PendingGalleryDeletionRequest extends PendingGalleryDeletionFocus {
 }
 
 type GalleryToolbarFocusTarget = 'difficulty' | 'assistance' | 'medal-hunt' | 'sort'
-type GalleryGridItem =
-  | { type: 'medal-heading'; medal: ChallengeMedal; count: number }
-  | { type: 'entry'; entry: GalleryDisplayEntry }
-
-const GALLERY_MOTIFS_PER_PAGE = 9
 
 function shouldShowMedalHuntGroups(medalHuntFilter: GalleryMedalHuntFilter, sortOption: GallerySortOption): boolean {
   return medalHuntFilter !== 'all' || sortOption === 'upgrade-potential'
@@ -138,7 +133,7 @@ function addMotifTagOption(
   const current = tagCounts.get(tagKey)
   if (current) {
     current.count += 1
-    current.entryIds = [...(current.entryIds ?? []), motifEntryId]
+    current.entryIds?.push(motifEntryId)
     return
   }
 
@@ -169,8 +164,8 @@ export default function UploadGalleryPanel({
   onRetryTagging = async () => undefined,
   onCreateCollection = async () => undefined,
   onAddCollectionImages = async () => undefined,
-  onBackToStart,
-  onScrollToStart,
+  footerActions,
+  overview,
   titleId = 'workspace-window-gallery-title',
   panelRole = 'region',
   primaryFilterRef,
@@ -183,8 +178,6 @@ export default function UploadGalleryPanel({
   const sortSelectRef = useRef<HTMLSelectElement>(null)
   const resetButtonRef = useRef<HTMLButtonElement>(null)
   const entries = useMemo(() => gallery?.entries ?? [], [gallery])
-  const totalSolveCount = gallery?.totalEntries ?? entries.length
-  const latestCompletedAt = gallery?.lastCompletedAt ?? entries[0]?.completedAt ?? null
 
   const [difficultyFilter, setDifficultyFilter] = useState<GalleryDifficultyFilter>('all')
   const [assistanceFilter, setAssistanceFilter] = useState<GalleryAssistanceFilter>('all')
@@ -194,6 +187,7 @@ export default function UploadGalleryPanel({
   const [sortOption, setSortOption] = useState<GallerySortOption>('latest')
   const [selectedEntry, setSelectedEntry] = useState<GalleryDisplayEntry | null>(null)
   const [collectingEntry, setCollectingEntry] = useState<GalleryDisplayEntry | null>(null)
+  const [taggedMotif, setTaggedMotif] = useState<GalleryDisplayEntry | null>(null)
   const [isManagingTags, setIsManagingTags] = useState(false)
   const [tagCategoryCatalog, setTagCategoryCatalog] = useState<TagCategoryCatalog>({
     categories: STATIC_TAG_CATEGORIES,
@@ -210,7 +204,11 @@ export default function UploadGalleryPanel({
   const [isCreatingTagCollection, setIsCreatingTagCollection] = useState(false)
   const [suggestedCollectionBusyKey, setSuggestedCollectionBusyKey] = useState<string | null>(null)
   const [deletingEntryId, setDeletingEntryId] = useState<string | null>(null)
-  const [currentPage, setCurrentPage] = useState(1)
+  const [currentIndex, setCurrentIndex] = useState(0)
+  const pageSize = useGalleryPageSize()
+  const gridRef = useRef<HTMLDivElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [tagSearch, setTagSearch] = useState('')
   const [pendingDeleteEntry, setPendingDeleteEntry] = useState<PendingGalleryDeletionRequest | null>(null)
   const deletingEntryIdRef = useRef<string | null>(null)
   const pendingDeletionFocusRef = useRef<PendingGalleryDeletionFocus | null>(null)
@@ -219,11 +217,12 @@ export default function UploadGalleryPanel({
 
   const resetGalleryView = useCallback((focusTarget: GalleryToolbarFocusTarget | null = 'difficulty') => {
     pendingToolbarFocusRef.current = focusTarget
-    setCurrentPage(1)
+    setCurrentIndex(0)
     setDifficultyFilter('all')
     setAssistanceFilter('all')
     setMedalFilter('all')
     setMedalHuntFilter('all')
+    setTagSearch('')
     setTagFilters([])
     setSortOption('latest')
     setSelectedEntry(null)
@@ -344,52 +343,48 @@ export default function UploadGalleryPanel({
     () => selectedEntry ? getSimilarGalleryEntries(selectedEntry, groupedEntries) : [],
     [groupedEntries, selectedEntry]
   )
-  const galleryPageCount = Math.max(1, Math.ceil(visibleEntries.length / GALLERY_MOTIFS_PER_PAGE))
-  const activeGalleryPage = Math.min(currentPage, galleryPageCount)
-  const pagedVisibleEntries = useMemo(() => {
-    const startIndex = (activeGalleryPage - 1) * GALLERY_MOTIFS_PER_PAGE
-    return visibleEntries.slice(startIndex, startIndex + GALLERY_MOTIFS_PER_PAGE)
-  }, [activeGalleryPage, visibleEntries])
+  const activeIndex = Math.min(currentIndex, Math.max(0, visibleEntries.length - 1))
+  const activeEntry = visibleEntries[activeIndex]
+  const showMedalHunt = shouldShowMedalHuntGroups(medalHuntFilter, sortOption)
+  const huntMedals = useMemo(() => showMedalHunt
+    ? visibleEntries.map(entry => getGalleryMedalHuntStatus(entry).nextMedal)
+    : [], [showMedalHunt, visibleEntries])
+  const huntMedal = huntMedals[activeIndex]
+
+  const focusGridAfterMove = useRef(false)
+  useLayoutEffect(() => {
+    if (!focusGridAfterMove.current) return
+    focusGridAfterMove.current = false
+    gridRef.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
+  }, [activeIndex])
+
+  function navigateMotifs(event: React.KeyboardEvent<HTMLElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return
+    const last = visibleEntries.length - 1
+    const grid = gridRef.current
+    const columns = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 1
+    const steps: Record<string, number> = {
+      Home: -activeIndex, End: last - activeIndex, ArrowLeft: -1, ArrowRight: 1,
+      ArrowUp: -columns, ArrowDown: columns, PageUp: -pageSize, PageDown: pageSize,
+    }
+    if (!Object.prototype.hasOwnProperty.call(steps, event.key)) return
+    event.preventDefault()
+    const next = Math.min(last, Math.max(0, activeIndex + steps[event.key]))
+    if (next === activeIndex) return
+    focusGridAfterMove.current = !!grid?.contains(event.target as Node)
+    setCurrentIndex(next)
+  }
+
   const medalHuntGroupCounts = useMemo(() => {
     const counts = new Map<ChallengeMedal, number>()
 
-    for (const entry of visibleEntries) {
-      const nextMedal = getGalleryMedalHuntStatus(entry).nextMedal
+    for (const nextMedal of huntMedals) {
       if (!nextMedal || getGalleryMedalHuntSortRank(nextMedal) === Number.POSITIVE_INFINITY) continue
       counts.set(nextMedal, (counts.get(nextMedal) ?? 0) + 1)
     }
 
     return counts
-  }, [visibleEntries])
-  const galleryGridItems = useMemo<GalleryGridItem[]>(() => {
-    if (!shouldShowMedalHuntGroups(medalHuntFilter, sortOption)) {
-      return pagedVisibleEntries.map((entry) => ({ type: 'entry', entry }))
-    }
-
-    const items: GalleryGridItem[] = []
-    let previousMedal: ChallengeMedal | null = null
-
-    for (const entry of pagedVisibleEntries) {
-      const nextMedal = getGalleryMedalHuntStatus(entry).nextMedal
-      const shouldRenderHeading =
-        nextMedal
-        && getGalleryMedalHuntSortRank(nextMedal) !== Number.POSITIVE_INFINITY
-        && nextMedal !== previousMedal
-
-      if (shouldRenderHeading) {
-        items.push({
-          type: 'medal-heading',
-          medal: nextMedal,
-          count: medalHuntGroupCounts.get(nextMedal) ?? 0,
-        })
-      }
-
-      items.push({ type: 'entry', entry })
-      previousMedal = nextMedal ?? previousMedal
-    }
-
-    return items
-  }, [medalHuntFilter, medalHuntGroupCounts, pagedVisibleEntries, sortOption])
+  }, [huntMedals])
   const activeTagOption = useMemo(
     () => tagFilters.length === 1 ? tagOptions.find((option) => option.id === tagFilters[0]) ?? null : null,
     [tagFilters, tagOptions]
@@ -434,8 +429,8 @@ export default function UploadGalleryPanel({
   const tagCollectionActionLabel = activeTagCollection ? 'Tag-Motive ergänzen' : 'Sammlung aus Tag'
 
   useEffect(() => {
-    setCurrentPage((page) => Math.min(page, galleryPageCount))
-  }, [galleryPageCount])
+    setCurrentIndex(activeIndex)
+  }, [activeIndex])
 
   useEffect(() => {
     deletingEntryIdRef.current = deletingEntryId
@@ -474,7 +469,7 @@ export default function UploadGalleryPanel({
 
     resetGalleryView('difficulty')
     pendingToolbarFocusRef.current = 'difficulty'
-    setCurrentPage(1)
+    setCurrentIndex(0)
     setTagFilters(requestedTagFilters)
   }, [requestedTagFilterLabel, resetGalleryView])
 
@@ -482,7 +477,7 @@ export default function UploadGalleryPanel({
     if (!requestedMedalFilter || requestedMedalFilterId === null) return
 
     resetGalleryView('difficulty')
-    setCurrentPage(1)
+    setCurrentIndex(0)
     setMedalFilter(requestedMedalFilter)
     setMedalHuntFilter('all')
   }, [requestedMedalFilter, requestedMedalFilterId, resetGalleryView])
@@ -490,9 +485,8 @@ export default function UploadGalleryPanel({
   useEffect(() => {
     if (!requestedMedalHuntFilter || requestedMedalHuntFilterId === null) return
 
-    resetGalleryView('medal-hunt')
-    pendingToolbarFocusRef.current = 'medal-hunt'
-    setCurrentPage(1)
+    resetGalleryView('sort')
+    setCurrentIndex(0)
     setMedalHuntFilter(requestedMedalHuntFilter)
     setSortOption('upgrade-potential')
   }, [requestedMedalHuntFilter, requestedMedalHuntFilterId, resetGalleryView])
@@ -552,7 +546,7 @@ export default function UploadGalleryPanel({
       return null
     }
 
-    const resetButton = panel.querySelector<HTMLElement>('.gallery-toolbar-reset:not([disabled])')
+    const resetButton = panel.querySelector<HTMLElement>('.motif-tools-reset:not([disabled])')
     if (resetButton) {
       return resetButton
     }
@@ -598,7 +592,7 @@ export default function UploadGalleryPanel({
       return
     }
 
-    const isStillVisible = pagedVisibleEntries.some((entry) => entry.id === focusRequest.entryId)
+    const isStillVisible = visibleEntries.some((entry) => entry.id === focusRequest.entryId)
 
     pendingDeletionFocusRef.current = null
 
@@ -607,8 +601,8 @@ export default function UploadGalleryPanel({
     }
 
     const nextEntry =
-      pagedVisibleEntries[focusRequest.visibleIndex]
-      ?? pagedVisibleEntries[focusRequest.visibleIndex - 1]
+      visibleEntries[focusRequest.visibleIndex]
+      ?? visibleEntries[focusRequest.visibleIndex - 1]
       ?? null
 
     if (nextEntry) {
@@ -627,7 +621,7 @@ export default function UploadGalleryPanel({
     findGalleryFallbackButton,
     findPanelFallbackTarget,
     focusPanelElement,
-    pagedVisibleEntries,
+    visibleEntries,
   ])
 
   useEffect(() => {
@@ -685,27 +679,28 @@ export default function UploadGalleryPanel({
 
   const handleDifficultyFilterChange = useCallback((value: GalleryDifficultyFilter) => {
     pendingToolbarFocusRef.current = 'difficulty'
-    setCurrentPage(1)
+    setCurrentIndex(0)
     setDifficultyFilter(value)
   }, [])
 
   const handleAssistanceFilterChange = useCallback((value: GalleryAssistanceFilter) => {
     pendingToolbarFocusRef.current = 'assistance'
-    setCurrentPage(1)
+    setCurrentIndex(0)
     setAssistanceFilter(value)
   }, [])
 
   const handleTagFilterRequest = useCallback((tagLabel: string) => {
     pendingToolbarFocusRef.current = 'difficulty'
-    setCurrentPage(1)
+    setCurrentIndex(0)
     setTagFilters([getGalleryTagKey(tagLabel)])
   }, [])
 
   const handleTagFilterToggle = useCallback((tagKey: string) => {
+    setTagSearch('')
     const normalizedTagKey = getGalleryTagKey(tagKey)
     if (!normalizedTagKey) return
 
-    setCurrentPage(1)
+    setCurrentIndex(0)
     setTagFilters((currentTagFilters) => (
       currentTagFilters.includes(normalizedTagKey)
         ? currentTagFilters.filter((currentTagKey) => currentTagKey !== normalizedTagKey)
@@ -714,7 +709,8 @@ export default function UploadGalleryPanel({
   }, [])
 
   const handleClearTagFilters = useCallback(() => {
-    setCurrentPage(1)
+    setCurrentIndex(0)
+    setTagSearch('')
     setTagFilters([])
   }, [])
 
@@ -730,25 +726,25 @@ export default function UploadGalleryPanel({
 
   const handleApplyTagFilters = useCallback((tagKeys: string[]) => {
     const normalizedTagKeys = Array.from(new Set(tagKeys.map((tagKey) => getGalleryTagKey(tagKey)).filter(Boolean)))
-    setCurrentPage(1)
+    setCurrentIndex(0)
     setTagFilters(normalizedTagKeys)
     setIsManagingTags(false)
   }, [])
 
   const handleSortOptionChange = useCallback((value: GallerySortOption) => {
     pendingToolbarFocusRef.current = 'sort'
-    setCurrentPage(1)
+    setCurrentIndex(0)
     setSortOption(value)
   }, [])
 
   const handleMedalHuntFilterChange = useCallback((value: GalleryMedalHuntFilter) => {
     pendingToolbarFocusRef.current = 'medal-hunt'
-    setCurrentPage(1)
+    setCurrentIndex(0)
     setMedalHuntFilter(value)
   }, [])
 
   const handleMedalFilterChange = useCallback((value: GalleryMedalFilter) => {
-    setCurrentPage(1)
+    setCurrentIndex(0)
     setMedalFilter(value)
   }, [])
 
@@ -759,19 +755,13 @@ export default function UploadGalleryPanel({
   const handleDeleteEntryRequest = useCallback((entry: GalleryDisplayEntry) => {
     if (deletingEntryIdRef.current !== null) return
 
-    const activeElement = document.activeElement
     setPendingDeleteEntry({
       entry,
       entryId: entry.id,
-      action:
-        activeElement instanceof HTMLButtonElement
-        && activeElement.dataset.galleryEntryId === entry.id
-        && activeElement.dataset.galleryAction
-          ? activeElement.dataset.galleryAction as GalleryAction
-          : 'delete',
-      visibleIndex: pagedVisibleEntries.findIndex((visibleEntry) => visibleEntry.id === entry.id),
+      action: 'more',
+      visibleIndex: visibleEntries.findIndex((visibleEntry) => visibleEntry.id === entry.id),
     })
-  }, [pagedVisibleEntries])
+  }, [visibleEntries])
 
   const handleCollectEntryRequest = useCallback((entry: GalleryDisplayEntry) => {
     if (deletingEntryIdRef.current !== null) return
@@ -824,21 +814,6 @@ export default function UploadGalleryPanel({
   const pendingDeleteLabel = pendingDeleteRepresentativeEntry
     ? `${formatDifficultyLabel(pendingDeleteRepresentativeEntry.config)} vom ${formatDate(pendingDeleteRepresentativeEntry.completedAt)}`
     : null
-
-  const galleryStateKey = isLoadingGallery
-    ? 'loading'
-    : entries.length === 0
-      ? 'empty'
-      : 'content'
-  const visibleGalleryStateKey =
-    visibleEntries.length === 0
-      ? `filtered-empty:${difficultyFilter}:${assistanceFilter}:${medalFilter}:${medalHuntFilter}:${tagFilters.join('|')}:${sortOption}`
-      : `grid:${difficultyFilter}:${assistanceFilter}:${medalFilter}:${medalHuntFilter}:${tagFilters.join('|')}:${sortOption}:${activeGalleryPage}`
-  const collectingImageIds = collectingEntry ? [collectingEntry.representativeEntry.id] : []
-  const collectingRepresentativeEntry = collectingEntry?.representativeEntry ?? null
-  const collectingImageLabel = collectingRepresentativeEntry
-    ? `${formatDifficultyLabel(collectingRepresentativeEntry.config)} vom ${formatDate(collectingRepresentativeEntry.completedAt)}`
-    : 'Dieses Motiv'
 
   const handleCreateCollection = useCallback(async (name: string, imageIds: string[]) => {
     setIsSavingCollection(true)
@@ -963,9 +938,11 @@ export default function UploadGalleryPanel({
     try {
       let nextCatalog = await createTagCategory({ label, iconId })
       const createdCategory = nextCatalog.categories
-        .filter((category) => category.source === 'manual')
-        .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))[0]
-      if (createdCategory && assignedLabels.length > 0) {
+        .find(category => categoryNameKey(category.label) === categoryNameKey(label))
+      if (!createdCategory) throw new Error('Die neue Kategorie wurde nicht gefunden.')
+      if (assignedLabels.length > 0) {
+        // Bei einem Fehler kann die Zuordnung mit derselben Kategorie wiederholt werden.
+        setTagCategoryCatalog(nextCatalog)
         nextCatalog = await updateTagCategoryAssignments({
           labels: assignedLabels,
           categoryId: createdCategory.id,
@@ -973,6 +950,7 @@ export default function UploadGalleryPanel({
       }
       setTagCategoryCatalog(nextCatalog)
       setTagCategorySuggestions((current) => current.filter((suggestion) => suggestion.label !== label))
+      return createdCategory.id
     } finally {
       setTagManagerOperation(null)
     }
@@ -1001,147 +979,145 @@ export default function UploadGalleryPanel({
       <div
         ref={panelRef}
         id="dashboard-panel-gallery"
-        className="dashboard-panel-scroll"
+        className={`gallery-browser${expanded ? ' is-expanded' : ' is-browse'}`}
         role={panelRole}
         aria-labelledby={titleId}
       >
-        <div className="dashboard-section-header">
-          <div>
-            <span className="saved-games-kicker">Galerie</span>
-            <h3 id={titleId} className="dashboard-section-title">
-              Gelöste Motive
-            </h3>
-          </div>
-          {!isLoadingGallery && totalSolveCount > 0 && (
-            <span className="dashboard-section-note">
-              {groupedEntries.length} Motive aus {formatGallerySolveCount(totalSolveCount)}
-              {latestCompletedAt ? `, zuletzt ${formatDate(latestCompletedAt)}` : ''}
-            </span>
-          )}
-        </div>
+        <h3 id={titleId} className="gallery-sr">Gelöste Motive</h3>
+        {isLoadingGallery ? (
+          <UploadStateNotice
+            icon={'\u{1F5BC}'}
+            iconName="gallery"
+            title="Galerie wird geladen ..."
+            detail="Die zuletzt gelösten Motive und Laufdaten werden vorbereitet."
+            role="status"
+            ariaLive="polite"
+            busy
+          />
+        ) : entries.length === 0 ? (
+          <UploadStateNotice
+            icon={'\u{1F5BC}'}
+            iconName="image"
+            title="Noch keine Galerie-Einträge vorhanden."
+            detail="Nach jedem gelösten Puzzle landet hier automatisch ein Vorschaubild mit Zeit, Zügen und Schwierigkeit."
+          />
+        ) : (
+          <>
+            <div className="gallery-tools">
+              <UploadGalleryMedalCollection
+                items={medalCollection}
+                totalCount={groupedEntries.length}
+                activeFilter={medalFilter}
+                onFilterChange={handleMedalFilterChange}
+              />
+              <UploadGalleryToolbar
+                difficultySelectRef={primaryFilterRef ?? difficultySelectInternalRef}
+                assistanceSelectRef={assistanceSelectRef}
+                medalHuntSelectRef={medalHuntSelectRef}
+                sortSelectRef={sortSelectRef}
+                resetButtonRef={resetButtonRef}
+                difficultyFilter={difficultyFilter}
+                difficultyOptions={difficultyOptions}
+                assistanceFilter={assistanceFilter}
+                medalHuntFilter={medalHuntFilter}
+                hasActiveMedalFilter={medalFilter !== 'all'}
+                activeTagFilterCount={tagFilters.length}
+                activeTagFilterLabel={activeTagOption?.label ?? null}
+                sortOption={sortOption}
+                visibleCount={visibleEntries.length}
+                totalCount={groupedEntries.length}
+                activeTagCollectionCount={tagCollectionImageIds.length}
+                tagCollectionActionLabel={tagCollectionActionLabel}
+                isCreatingTagCollection={isCreatingTagCollection}
+                canManageTags={allTagOptions.length > 0}
+                onDifficultyFilterChange={handleDifficultyFilterChange}
+                onAssistanceFilterChange={handleAssistanceFilterChange}
+                onMedalHuntFilterChange={handleMedalHuntFilterChange}
+                onSortOptionChange={handleSortOptionChange}
+                onCreateCollectionFromTag={() => {
+                  void handleCreateCollectionFromTag()
+                }}
+                onManageTags={() => setIsManagingTags(true)}
+                onReset={handleResetFilters}
+              />
+            </div>
 
-        <AnimatedStateSwap stateKey={galleryStateKey} className="dashboard-state-swap">
-          {isLoadingGallery ? (
-            <UploadStateNotice
-              icon={'\u{1F5BC}'}
-              iconName="gallery"
-              title="Galerie wird geladen ..."
-              detail="Die zuletzt gelösten Motive und Laufdaten werden vorbereitet."
-              role="status"
-              ariaLive="polite"
-              busy
+            <GalleryGrid
+              entries={visibleEntries}
+              activeIndex={activeIndex}
+              pageSize={pageSize}
+              tags={visibleTagOptions}
+              activeTags={tagFilters}
+              tagSearch={tagSearch}
+              onSearch={setTagSearch}
+              onToggleTag={handleTagFilterToggle}
+              onClear={handleClearTagFilters}
+              onManage={() => setIsManagingTags(true)}
+              onSelect={setCurrentIndex}
+              onOpen={setSelectedEntry}
+              nextMedals={huntMedals}
+              gridRef={gridRef}
+              onNavigate={navigateMotifs}
+              expanded={expanded}
+              onExpand={() => setExpanded(value => !value)}
             />
-          ) : entries.length === 0 ? (
-            <UploadStateNotice
-              icon={'\u{1F5BC}'}
-              iconName="image"
-              title="Noch keine Galerie-Einträge vorhanden."
-              detail="Nach jedem gelösten Puzzle landet hier automatisch ein Vorschaubild mit Zeit, Zügen und Schwierigkeit."
-            />
-          ) : (
-            <>
-              <div className="gallery-overview-tools">
-                <UploadGalleryMedalCollection
-                  items={medalCollection}
-                  activeFilter={medalFilter}
-                  onFilterChange={handleMedalFilterChange}
-                />
-                <UploadGalleryToolbar
-                  difficultySelectRef={primaryFilterRef ?? difficultySelectInternalRef}
-                  assistanceSelectRef={assistanceSelectRef}
-                  medalHuntSelectRef={medalHuntSelectRef}
-                  sortSelectRef={sortSelectRef}
-                  resetButtonRef={resetButtonRef}
-                  difficultyFilter={difficultyFilter}
-                  difficultyOptions={difficultyOptions}
-                  assistanceFilter={assistanceFilter}
-                  medalHuntFilter={medalHuntFilter}
-                  hasActiveMedalFilter={medalFilter !== 'all'}
-                  activeTagFilterCount={tagFilters.length}
-                  activeTagFilterLabel={activeTagOption?.label ?? null}
-                  activeTagFilterKeys={tagFilters}
-                  tagOptions={visibleTagOptions}
-                  sortOption={sortOption}
-                  visibleCount={visibleEntries.length}
-                  totalCount={groupedEntries.length}
-                  activeTagCollectionCount={tagCollectionImageIds.length}
-                  tagCollectionActionLabel={tagCollectionActionLabel}
-                  isCreatingTagCollection={isCreatingTagCollection}
-                  canManageTags={allTagOptions.length > 0}
-                  onDifficultyFilterChange={handleDifficultyFilterChange}
-                  onAssistanceFilterChange={handleAssistanceFilterChange}
-                  onMedalHuntFilterChange={handleMedalHuntFilterChange}
-                  onSortOptionChange={handleSortOptionChange}
-                  onTagFilterToggle={handleTagFilterToggle}
-                  onClearTagFilters={handleClearTagFilters}
-                  onCreateCollectionFromTag={() => {
-                    void handleCreateCollectionFromTag()
-                  }}
-                  onManageTags={() => setIsManagingTags(true)}
-                  onReset={handleResetFilters}
+            {!activeEntry ? (
+              <UploadStateNotice
+                icon={'\u{1F50E}'}
+                iconName="search"
+                title="Mit den aktuellen Filtern ist gerade kein Galerie-Bild sichtbar."
+                detail="Probiere eine andere Medaillen-Jagd, Medaille, Schwierigkeit, Laufart oder andere Tags, oder setze die Auswahl wieder auf alle Einträge zurück."
+                className="gallery-empty-state-filtered"
+              />
+            ) : (
+              <div className="gallery-stage">
+                <UploadGalleryCard
+                  entry={activeEntry}
+                  showMedalHuntHint={showMedalHunt}
+                  huntGroupCount={huntMedal ? medalHuntGroupCounts.get(huntMedal) : undefined}
+                  onEditMotifTags={setTaggedMotif}
+                  onOpenDetails={setSelectedEntry}
+                  onCollectEntry={handleCollectEntryRequest}
+                  onTagFilter={handleTagFilterRequest}
+                  onAddSuggestedCollection={handleAddSuggestedCollection}
+                  collections={collections}
+                  suggestedCollectionBusyKey={suggestedCollectionBusyKey}
+                  onDeleteEntry={handleDeleteEntryRequest}
+                  isDeleting={deletingEntryId !== null}
+                  onNavigate={navigateMotifs}
+                  onPrevious={activeIndex > 0 ? () => setCurrentIndex(activeIndex - 1) : undefined}
+                  onNext={activeIndex < visibleEntries.length - 1 ? () => setCurrentIndex(activeIndex + 1) : undefined}
                 />
               </div>
-
-              <AnimatedStateSwap stateKey={visibleGalleryStateKey} className="dashboard-state-swap">
-                {visibleEntries.length === 0 ? (
-                  <UploadStateNotice
-                    icon={'\u{1F50E}'}
-                    iconName="search"
-                    title="Mit den aktuellen Filtern ist gerade kein Galerie-Bild sichtbar."
-                    detail="Probiere eine andere Medaillen-Jagd, Medaille, Schwierigkeit, Laufart oder andere Tags, oder setze die Auswahl wieder auf alle Einträge zurück."
-                    className="gallery-empty-state-filtered"
-                  />
-                ) : (
-                  <div className="gallery-grid" aria-label="Galerie gelöster Motive">
-                    {galleryGridItems.map((item) => {
-                      if (item.type === 'medal-heading') {
-                        return (
-                          <div
-                            key={`medal-heading-${item.medal}-${activeGalleryPage}`}
-                            className={`gallery-medal-hunt-heading is-${item.medal}`}
-                            role="presentation"
-                          >
-                            <span aria-hidden="true">{getChallengeMedalEmoji(item.medal)}</span>
-                            <strong>{formatChallengeMedalLabel(item.medal)}-Aufstieg</strong>
-                            <small>{item.count} {item.count === 1 ? 'Motiv' : 'Motive'} - sortiert nach fehlender Zeit und Zugzahl</small>
-                          </div>
-                        )
-                      }
-
-                      const entry = item.entry
-                      return (
-                        <UploadGalleryCard
-                          key={entry.id}
-                          entry={entry}
-                          showMedalHuntHint={shouldShowMedalHuntGroups(medalHuntFilter, sortOption)}
-                          onOpenDetails={setSelectedEntry}
-                          onCollectEntry={handleCollectEntryRequest}
-                          onTagFilter={handleTagFilterRequest}
-                          onRetryTagging={handleRetryTagging}
-                          onAddSuggestedCollection={handleAddSuggestedCollection}
-                          collections={collections}
-                          suggestedCollectionBusyKey={suggestedCollectionBusyKey}
-                          retryingTagEntryId={retryingTagEntryId}
-                          onDeleteEntry={handleDeleteEntryRequest}
-                          isDeleting={deletingEntryId === entry.id}
-                        />
-                      )
-                    })}
-                  </div>
-                )}
-              </AnimatedStateSwap>
-              <UploadPageNavigation
-                activePage={activeGalleryPage}
-                ariaLabel="Galerieseiten"
-                isDisabled={deletingEntryId !== null}
-                onPageChange={setCurrentPage}
-                pageCount={galleryPageCount}
-              />
-            </>
+            )}
+          </>
+        )}
+        <footer className="gallery-foot">
+          <span role="status">{activeEntry ? `Motiv ${activeIndex + 1} von ${visibleEntries.length}` : 'Keine Motive'}</span>
+          {overview && (
+            <details className="gallery-info" onToggle={event => {
+              event.currentTarget.dataset.escapeDisclosure = String(event.currentTarget.open)
+            }} onKeyDown={event => {
+              if (event.key === 'Escape' && event.currentTarget.open) {
+                event.stopPropagation()
+                event.currentTarget.open = false
+              }
+            }} onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+            }}>
+              <summary tabIndex={0} data-tab-actionable="true" aria-label="Galerieüberblick"><Info aria-hidden="true" /></summary>
+              <div>{overview}</div>
+            </details>
           )}
-        </AnimatedStateSwap>
-        <UploadPanelFooterNavigation onBackToStart={onBackToStart} onScrollToStart={onScrollToStart} />
+          <hr />
+          {footerActions}
+        </footer>
       </div>
+
+      {taggedMotif && (
+        <GalleryMotifTagsDialog entry={taggedMotif} paletteStyle={paletteStyle}
+          busy={isUpdatingTags} onEdit={handleEditEntryTags} onClose={() => setTaggedMotif(null)} />
+      )}
 
       {selectedEntry && (
         <UploadGalleryDetailDialog
@@ -1165,13 +1141,9 @@ export default function UploadGalleryPanel({
         <UploadConfirmDialog
           titleId="gallery-entry-delete-confirm-title"
           title="Galerie-Eintrag löschen?"
-          description={
-            <p>
-              Möchtest du <span className="delete-confirm-name">{pendingDeleteLabel}</span> wirklich entfernen?{' '}
-              Dabei werden {formatGallerySolveCount(pendingDeleteEntry.entry.totalSolveCount)} dieses Motivs gelöscht.
-              Dieser Schritt kann nicht rückgängig gemacht werden.
-            </p>
-          }
+          subject={pendingDeleteLabel}
+          detail={formatGallerySolveCount(pendingDeleteEntry.entry.totalSolveCount)}
+          description={<p>Alle Läufe dieses Motivs werden gelöscht. Dieser Schritt kann nicht rückgängig gemacht werden.</p>}
           confirmLabel="Löschen"
           busyLabel="Lösche ..."
           isBusy={deletingEntryId === pendingDeleteEntry.entry.id}
@@ -1186,8 +1158,8 @@ export default function UploadGalleryPanel({
       {collectingEntry && (
         <UploadCollectionPickerDialog
           collections={collections}
-          imageIds={collectingImageIds}
-          imageLabel={collectingImageLabel}
+          entry={collectingEntry.representativeEntry}
+          galleryEntries={entries}
           isBusy={isSavingCollection || isLoadingCollections}
           onCreateCollection={handleCreateCollection}
           onAddToCollection={handleAddCollectionImages}
@@ -1202,6 +1174,7 @@ export default function UploadGalleryPanel({
 
       {isManagingTags && (
         <UploadGalleryTagManagerDialog
+          entries={entries}
           tagOptions={allTagOptions}
           activeTagFilterKeys={tagFilters}
           isBusy={isUpdatingTags}

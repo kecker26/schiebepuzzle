@@ -137,7 +137,6 @@ export default function PuzzleRightPanel({
               <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
                 <PuzzleScreenIcon name="image" className="puzzle-panel-kicker-icon" />
               </span>
-              <span className="puzzle-preview-kicker">Referenz</span>
             </span>
             <div className="puzzle-panel-title-row">
               <h4>Zielbild</h4>
@@ -233,10 +232,10 @@ export default function PuzzleRightPanel({
                   </AnimatedButton>
                 </div>
                 {isStrategicFocusVisible ? (
-                  <>
-                    <div className="puzzle-panel-title-row puzzle-panel-title-row--compact">
+                  <details className="round-focus-details">
+                    <summary data-tab-actionable="true">
                       <strong>{objectiveLabel ?? contextHint.title}</strong>
-                    </div>
+                    </summary>
                     <p>{objectiveDetail ?? contextHint.body}</p>
                     <div className="puzzle-focus-progress" aria-label={`${contextHint.progressCurrent} von ${contextHint.progressTotal} Zielpositionen stimmen`}>
                       <div className="puzzle-focus-progress-copy">
@@ -251,7 +250,7 @@ export default function PuzzleRightPanel({
                       <span><i className="is-focus" aria-hidden="true" /> Aktueller Bereich</span>
                       <span><i className="is-correct" aria-hidden="true" /> Position stimmt</span>
                     </div>
-                  </>
+                  </details>
                 ) : (
                   <p className="puzzle-focus-disabled-copy">
                     Fokus und Kachelmarkierungen sind ausgeblendet. Die Hover-Verknüpfung zum Puzzle bleibt aktiv.
@@ -261,69 +260,72 @@ export default function PuzzleRightPanel({
             )}
           </AnimatePresence>
 
-          <AnimatedReveal className="puzzle-music-card" interaction="surface" level="subtle" aria-live="polite">
-            <div className="puzzle-music-card-header">
-              <span className="puzzle-panel-kicker">
-                <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
-                  <PuzzleScreenIcon name="music" className="puzzle-panel-kicker-icon" />
+          <details className="round-music">
+            <summary data-tab-actionable="true"><PuzzleScreenIcon name="music" /> Musik und Quelle</summary>
+            <AnimatedReveal className="puzzle-music-card" interaction="surface" level="subtle" aria-live="polite">
+              <div className="puzzle-music-card-header">
+                <span className="puzzle-panel-kicker">
+                  <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
+                    <PuzzleScreenIcon name="music" className="puzzle-panel-kicker-icon" />
+                  </span>
+                  <span className="puzzle-preview-insight-kicker">Musik</span>
                 </span>
-                <span className="puzzle-preview-insight-kicker">Musik</span>
-              </span>
-              <AnimatedButton
-                className={`puzzle-music-toggle${isMusicMuted ? '' : ' is-active'}`}
-                onClick={handleToggleMusic}
-                aria-label={isMusicMuted ? 'Musik einschalten' : 'Musik ausschalten'}
-                data-app-tooltip={isMusicMuted ? 'Musik für die Runde einschalten.' : 'Musik für die Runde ausschalten.'}
-                data-app-tooltip-align="end"
-                reveal
-                revealLevel="subtle"
-              >
-                <span className="puzzle-music-toggle-icon" aria-hidden="true">
-                  {isMusicMuted ? '🔇' : '🔊'}
-                </span>
-                <span className="puzzle-music-toggle-label">{isMusicMuted ? 'Aus' : 'An'}</span>
-              </AnimatedButton>
-            </div>
-            <MusicVolumeControl variant="panel" />
-            {hasTrackInfo && (
-              <div className="puzzle-music-track-info">
-                <span className="puzzle-music-track-style">{selectedMusicStyleDefinition.label}</span>
-                <span className="puzzle-music-track-title">{musicAttribution.title}</span>
-                <span className="puzzle-music-track-artist">{musicAttribution.artist}</span>
-                <span className="puzzle-music-track-status" aria-busy={isMusicBusy || undefined}>
-                  {isMusicBusy ? <BusyIndicator /> : null}
-                  {musicPlaybackStatus.message}
-                  {musicPlaybackStatus.providerLabel ? ` · ${musicPlaybackStatus.providerLabel}` : ''}
-                  {musicAttribution.licenseLabel ? ` · ${musicAttribution.licenseLabel}` : ''}
-                </span>
-                {(musicAttribution.trackUrl ?? musicAttribution.providerUrl) && (
-                  <a
-                  className="puzzle-music-track-provider"
-                  href={musicAttribution.trackUrl ?? musicAttribution.providerUrl ?? undefined}
-                  tabIndex={-1}
-                  target="_blank"
-                  rel="noreferrer"
-                  data-app-tooltip="Quelle und Lizenzinformationen zum aktuell abgespielten Track öffnen."
+                <AnimatedButton
+                  className={`puzzle-music-toggle${isMusicMuted ? '' : ' is-active'}`}
+                  onClick={handleToggleMusic}
+                  aria-label={isMusicMuted ? 'Musik einschalten' : 'Musik ausschalten'}
+                  data-app-tooltip={isMusicMuted ? 'Musik für die Runde einschalten.' : 'Musik für die Runde ausschalten.'}
                   data-app-tooltip-align="end"
+                  reveal
+                  revealLevel="subtle"
                 >
-                    via {musicAttribution.providerLabel ?? 'Quelle'}
-                  </a>
-                )}
+                  <span className="puzzle-music-toggle-icon" aria-hidden="true">
+                    {isMusicMuted ? '🔇' : '🔊'}
+                  </span>
+                  <span className="puzzle-music-toggle-label">{isMusicMuted ? 'Aus' : 'An'}</span>
+                </AnimatedButton>
               </div>
-            )}
-            {!hasTrackInfo && (
-              <div className="puzzle-music-track-info">
-                <span className="puzzle-music-track-style">{selectedMusicStyleDefinition.label}</span>
-                <span className="puzzle-music-track-artist">
-                  {isMusicBusy ? <BusyIndicator /> : null}
-                  {musicPlaybackStatus.message}
-                </span>
-                {musicPlaybackStatus.detail && (
-                  <span className="puzzle-music-track-status">{musicPlaybackStatus.detail}</span>
-                )}
-              </div>
-            )}
-          </AnimatedReveal>
+              <MusicVolumeControl variant="panel" />
+              {hasTrackInfo && (
+                <div className="puzzle-music-track-info">
+                  <span className="puzzle-music-track-style">{selectedMusicStyleDefinition.label}</span>
+                  <span className="puzzle-music-track-title">{musicAttribution.title}</span>
+                  <span className="puzzle-music-track-artist">{musicAttribution.artist}</span>
+                  <span className="puzzle-music-track-status" aria-busy={isMusicBusy || undefined}>
+                    {isMusicBusy ? <BusyIndicator /> : null}
+                    {musicPlaybackStatus.message}
+                    {musicPlaybackStatus.providerLabel ? ` · ${musicPlaybackStatus.providerLabel}` : ''}
+                    {musicAttribution.licenseLabel ? ` · ${musicAttribution.licenseLabel}` : ''}
+                  </span>
+                  {(musicAttribution.trackUrl ?? musicAttribution.providerUrl) && (
+                    <a
+                      data-tab-actionable="true"
+                      className="puzzle-music-track-provider"
+                      href={musicAttribution.trackUrl ?? musicAttribution.providerUrl ?? undefined}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-app-tooltip="Quelle und Lizenzinformationen zum aktuell abgespielten Track öffnen."
+                      data-app-tooltip-align="end"
+                    >
+                      via {musicAttribution.providerLabel ?? 'Quelle'}
+                    </a>
+                  )}
+                </div>
+              )}
+              {!hasTrackInfo && (
+                <div className="puzzle-music-track-info">
+                  <span className="puzzle-music-track-style">{selectedMusicStyleDefinition.label}</span>
+                  <span className="puzzle-music-track-artist">
+                    {isMusicBusy ? <BusyIndicator /> : null}
+                    {musicPlaybackStatus.message}
+                  </span>
+                  {musicPlaybackStatus.detail && (
+                    <span className="puzzle-music-track-status">{musicPlaybackStatus.detail}</span>
+                  )}
+                </div>
+              )}
+            </AnimatedReveal>
+          </details>
         </div>
       </AnimatedStaggerGroup>
     </aside>

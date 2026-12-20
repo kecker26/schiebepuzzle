@@ -1,6 +1,5 @@
-import { useEffect, useState, type RefObject } from 'react'
-import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
-import { FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE } from '../../app/focusVisibility.ts'
+import { useState, type RefObject } from 'react'
+import { FolderPlus, RotateCcw, SlidersHorizontal, Tags } from 'lucide-react'
 import {
   GALLERY_ASSISTANCE_FILTER_OPTIONS,
   GALLERY_MEDAL_HUNT_FILTER_OPTIONS,
@@ -29,8 +28,6 @@ interface UploadGalleryToolbarProps {
   hasActiveMedalFilter: boolean
   activeTagFilterCount: number
   activeTagFilterLabel: string | null
-  activeTagFilterKeys: string[]
-  tagOptions: GalleryTagFilterOption[]
   sortOption: GallerySortOption
   visibleCount: number
   totalCount: number
@@ -42,8 +39,6 @@ interface UploadGalleryToolbarProps {
   onAssistanceFilterChange: (value: GalleryAssistanceFilter) => void
   onMedalHuntFilterChange: (value: GalleryMedalHuntFilter) => void
   onSortOptionChange: (value: GallerySortOption) => void
-  onTagFilterToggle: (tagKey: string) => void
-  onClearTagFilters: () => void
   onCreateCollectionFromTag: () => void
   onManageTags: () => void
   onReset: () => void
@@ -62,8 +57,6 @@ export default function UploadGalleryToolbar({
   hasActiveMedalFilter,
   activeTagFilterCount,
   activeTagFilterLabel,
-  activeTagFilterKeys,
-  tagOptions,
   sortOption,
   visibleCount,
   totalCount,
@@ -75,8 +68,6 @@ export default function UploadGalleryToolbar({
   onAssistanceFilterChange,
   onMedalHuntFilterChange,
   onSortOptionChange,
-  onTagFilterToggle,
-  onClearTagFilters,
   onCreateCollectionFromTag,
   onManageTags,
   onReset,
@@ -88,7 +79,6 @@ export default function UploadGalleryToolbar({
 }: UploadGalleryToolbarProps) {
   const hasSingleActiveTag = activeTagFilterCount === 1 && activeTagFilterLabel !== null
   const hasActiveTagCollection = hasSingleActiveTag && activeTagCollectionCount > 0
-  const activeTagKeySet = new Set(activeTagFilterKeys)
   const activeMedalHuntOption = GALLERY_MEDAL_HUNT_FILTER_OPTIONS.find((option) => option.id === medalHuntFilter)
   const isUpgradePotentialSort = sortOption === 'upgrade-potential'
   const medalHuntSummary = medalHuntFilter !== 'all'
@@ -117,51 +107,68 @@ export default function UploadGalleryToolbar({
     medalHuntFilter !== 'all' || assistanceFilter !== 'all'
   )
 
-  useEffect(() => {
-    if (medalHuntFilter !== 'all' || assistanceFilter !== 'all') {
-      setAreMoreFiltersOpen(true)
-    }
-  }, [assistanceFilter, medalHuntFilter])
-
   return (
-    <div className="gallery-toolbar" role="group" aria-label="Galerie filtern und sortieren">
-      <div className="gallery-toolbar-summary">
-        <strong className="gallery-toolbar-count">
+    <div className="motif-tools" role="group" aria-label="Galerie filtern und sortieren">
+      <div className="gallery-sr">
+        <strong className="motif-tools-count">
           {visibleCount} von {totalCount} Motiven sichtbar
         </strong>
-        <span className="gallery-toolbar-copy">
-          Gleiches Motiv auf derselben Schwierigkeit wird als eine Karte zusammengefasst. Auf anderen Stufen bleibt es separat sichtbar.
+        <span className="motif-tools-copy">
+          Gleiches Motiv auf derselben Schwierigkeit wird als ein Eintrag zusammengefasst. Auf anderen Stufen bleibt es separat sichtbar.
         </span>
       </div>
 
       {medalHuntSummary ? (
-        <div className="gallery-toolbar-medal-hunt-status" role="status">
-          <span className="gallery-toolbar-medal-hunt-mark" aria-hidden="true">{'\u{1F3AF}'}</span>
+        <div className="motif-tools-medal-hunt-status" role="status" data-app-tooltip={medalHuntSummary.detail}>
           <span>
             <small>Medaillen-Jagd aktiv</small>
             <strong>{medalHuntSummary.title}</strong>
-            <span>{medalHuntSummary.detail}</span>
+            <span className="gallery-sr">{medalHuntSummary.detail}</span>
           </span>
         </div>
       ) : null}
 
-      <div className="gallery-toolbar-controls">
-        <div className="gallery-toolbar-filters">
+      <div className="motif-tools-controls">
+        <div className="motif-tools-filters">
           <label
-            className="gallery-toolbar-field"
+            className="motif-tools-field"
             data-app-tooltip="Galerie auf eine Puzzle-Schwierigkeit einschränken."
             data-app-tooltip-align="start"
           >
-            <span>Schwierigkeit</span>
+            <span className="gallery-sr">Schwierigkeit</span>
             <select
               ref={difficultySelectRef}
               value={difficultyFilter}
+              title={difficultyOptions.find(option => option.id === difficultyFilter)?.label}
               onKeyDown={handleSelectEnterKeyDown}
               onChange={(event) => onDifficultyFilterChange(event.target.value as GalleryDifficultyFilter)}
               data-app-tooltip="Galerie auf eine Puzzle-Schwierigkeit einschränken."
               data-app-tooltip-align="start"
             >
               {difficultyOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.id === 'all' ? 'Alle Stufen' : option.label.split(' (')[0]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label
+            className="motif-tools-field"
+            data-app-tooltip="Reihenfolge der sichtbaren Galerie-Motive festlegen."
+            data-app-tooltip-align="start"
+          >
+            <span className="gallery-sr">Sortierung</span>
+            <select
+              ref={sortSelectRef}
+              value={sortOption}
+              title={GALLERY_SORT_OPTIONS.find(option => option.id === sortOption)?.label}
+              onKeyDown={handleSelectEnterKeyDown}
+              onChange={(event) => onSortOptionChange(event.target.value as GallerySortOption)}
+              data-app-tooltip="Reihenfolge der sichtbaren Galerie-Motive festlegen."
+              data-app-tooltip-align="start"
+            >
+              {GALLERY_SORT_OPTIONS.map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.label}
                 </option>
@@ -170,13 +177,25 @@ export default function UploadGalleryToolbar({
           </label>
 
           <details
-            className="gallery-toolbar-more-filters"
+            className="motif-tools-more-filters"
+            data-escape-disclosure={areMoreFiltersOpen}
             open={areMoreFiltersOpen}
             onToggle={(event) => setAreMoreFiltersOpen(event.currentTarget.open)}
+            onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setAreMoreFiltersOpen(false)
+            }}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && areMoreFiltersOpen) {
+                event.stopPropagation()
+                event.preventDefault()
+                setAreMoreFiltersOpen(false)
+                event.currentTarget.querySelector('summary')?.focus()
+              }
+            }}
           >
-            <summary>Weitere Filter</summary>
-            <div className="gallery-toolbar-more-filter-grid">
-              <label className="gallery-toolbar-field">
+            <summary tabIndex={0} data-tab-actionable="true" aria-label="Weitere Filter" data-app-tooltip="Medaillen-Ziel und Laufart filtern." data-active={medalHuntFilter !== 'all' || assistanceFilter !== 'all'}><SlidersHorizontal aria-hidden="true" /><span>Weitere Filter</span></summary>
+            <div className="motif-tools-more-filter-grid">
+              <label className="motif-tools-field">
                 <span>Medaillen-Ziel</span>
                 <select
                   ref={medalHuntSelectRef}
@@ -192,7 +211,7 @@ export default function UploadGalleryToolbar({
                 </select>
               </label>
 
-              <label className="gallery-toolbar-field">
+              <label className="motif-tools-field">
                 <span>Laufart</span>
                 <select
                   ref={assistanceSelectRef}
@@ -209,34 +228,13 @@ export default function UploadGalleryToolbar({
               </label>
             </div>
           </details>
-
-          <label
-            className="gallery-toolbar-field"
-            data-app-tooltip="Reihenfolge der sichtbaren Galerie-Motive festlegen."
-            data-app-tooltip-align="start"
-          >
-            <span>Sortierung</span>
-            <select
-              ref={sortSelectRef}
-              value={sortOption}
-              onKeyDown={handleSelectEnterKeyDown}
-              onChange={(event) => onSortOptionChange(event.target.value as GallerySortOption)}
-              data-app-tooltip="Reihenfolge der sichtbaren Galerie-Motive festlegen."
-              data-app-tooltip-align="start"
-            >
-              {GALLERY_SORT_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
 
-        <div className="gallery-toolbar-actions">
+        <div className="motif-tools-actions">
           {activeTagFilterCount > 0 ? (
             <AnimatedButton
-              className="secondary gallery-toolbar-tag-collection"
+              className="secondary motif-tools-tag-collection"
+              aria-label={tagCollectionActionLabel}
               onClick={onCreateCollectionFromTag}
               disabled={!hasActiveTagCollection}
               busy={isCreatingTagCollection}
@@ -246,19 +244,20 @@ export default function UploadGalleryToolbar({
                 : 'Nur für einen einzelnen Tag verfügbar.'}
               data-app-tooltip-position="top"
             >
-              {tagCollectionActionLabel}
+              <FolderPlus aria-hidden="true" /><span>{tagCollectionActionLabel}</span>
             </AnimatedButton>
           ) : null}
 
           {canManageTags ? (
             <button
               type="button"
-              className="secondary gallery-toolbar-tag-manager"
+              className="secondary motif-tools-tag-manager"
+              aria-label="Tags verwalten"
               onClick={onManageTags}
               data-app-tooltip="Tags durchsuchen, kombinieren und als Galerie-Filter anwenden."
               data-app-tooltip-position="top"
             >
-              Tags verwalten
+              <Tags aria-hidden="true" /><span>Tags verwalten</span>
             </button>
           ) : null}
 
@@ -266,59 +265,16 @@ export default function UploadGalleryToolbar({
             <button
               ref={resetButtonRef}
               type="button"
-              className="secondary gallery-toolbar-reset"
+              className="secondary motif-tools-reset"
               onClick={onReset}
               data-app-tooltip="Alle Galerie-Filter und die Sortierung auf Standard zurücksetzen."
               data-app-tooltip-position="top"
             >
-              Alle Filter zurücksetzen
+              <RotateCcw aria-hidden="true" /><span className="gallery-sr">Alle Filter zurücksetzen</span>
             </button>
           ) : null}
         </div>
       </div>
-
-      {activeTagFilterCount > 0 ? (
-        <div className="gallery-toolbar-tag-chips" aria-label="Tags als UND-Filter">
-          <div className="gallery-toolbar-tag-chips-header">
-            <span>Tags</span>
-            <small>{`${activeTagFilterCount} aktiv`}</small>
-          </div>
-          <div className="gallery-toolbar-tag-chip-list" onKeyDown={handleDirectionalFocusNavigation}>
-            {tagOptions.map((tagOption) => {
-              const isActive = activeTagKeySet.has(tagOption.id)
-
-              return (
-                <button
-                  key={tagOption.id}
-                  type="button"
-                  className="gallery-toolbar-tag-chip"
-                  {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-toolbar-tag-chips' }}
-                  aria-pressed={isActive}
-                  aria-label={`Tag #${tagOption.label} ${isActive ? 'entfernen' : 'hinzufügen'}, ${tagOption.count} ${tagOption.count === 1 ? 'Motiv' : 'Motive'}`}
-                  onClick={() => onTagFilterToggle(tagOption.id)}
-                  data-app-tooltip={`${isActive ? 'Tag aus dem UND-Filter entfernen' : 'Tag zum UND-Filter hinzufügen'}: #${tagOption.label}.`}
-                  data-app-tooltip-position="top"
-                >
-                  <span>#{tagOption.label}</span>
-                  <small>{tagOption.count}</small>
-                </button>
-              )
-            })}
-            {activeTagFilterCount > 0 ? (
-              <button
-                type="button"
-                className="gallery-toolbar-tag-chip gallery-toolbar-tag-chip-clear"
-                {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-toolbar-tag-chips' }}
-                onClick={onClearTagFilters}
-                data-app-tooltip="Alle aktiven Tag-Filter entfernen."
-                data-app-tooltip-position="top"
-              >
-                Tags zurücksetzen
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
     </div>
   )
 }

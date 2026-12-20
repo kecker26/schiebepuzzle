@@ -504,7 +504,7 @@ function isInteractiveControlTarget(
 ): boolean {
   if (!(target instanceof HTMLElement)) return false
 
-  if (target.closest('a[href], summary, [role="menu"], [role="menuitem"], [role="dialog"], [role="alertdialog"]')) {
+  if (target.closest('a[href], details, summary, [role="menu"], [role="menuitem"], [role="dialog"], [role="alertdialog"]')) {
     return true
   }
 

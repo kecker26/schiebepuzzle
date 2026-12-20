@@ -10,7 +10,7 @@ const DEFAULT_NAVIGABLE_SELECTOR = [
 
 type NavigationDirection = 'left' | 'right' | 'up' | 'down'
 
-interface DirectionalFocusNavigationOptions {
+interface DirectionalFocusNavigationOptions extends DirectionalFocusTargetOptions {
   selector?: string
 }
 
@@ -158,7 +158,7 @@ function getDirectionFromKey(key: string): NavigationDirection | null {
 
 export function handleDirectionalFocusNavigation(
   event: ReactKeyboardEvent<HTMLElement>,
-  { selector = DEFAULT_NAVIGABLE_SELECTOR }: DirectionalFocusNavigationOptions = {}
+  { selector = DEFAULT_NAVIGABLE_SELECTOR, requireCrossAxisOverlap }: DirectionalFocusNavigationOptions = {}
 ): void {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
     return
@@ -206,7 +206,7 @@ export function handleDirectionalFocusNavigation(
     return
   }
 
-  const nextTarget = getDirectionalFocusTarget(currentElement, navigableElements, direction)
+  const nextTarget = getDirectionalFocusTarget(currentElement, navigableElements, direction, { requireCrossAxisOverlap })
 
   if (!nextTarget) {
     return

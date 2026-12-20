@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
-import UploadScreenIcon from '../../components/UploadScreenIcon.tsx'
+import { Download, Upload } from 'lucide-react'
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
 import AnimatedReveal from '../../motion/AnimatedReveal.tsx'
 import AnimatedStateSwap from '../../motion/AnimatedStateSwap.tsx'
@@ -18,6 +18,7 @@ interface UploadDataTransferPanelProps {
   statusMessage: string | null
   onExportBackup: () => void
   onOpenBackupImport: () => void
+  exportActionRef?: RefObject<HTMLButtonElement>
   importActionRef?: RefObject<HTMLButtonElement>
 }
 
@@ -32,6 +33,7 @@ export default function UploadDataTransferPanel({
   statusMessage,
   onExportBackup,
   onOpenBackupImport,
+  exportActionRef,
   importActionRef,
 }: UploadDataTransferPanelProps) {
   const statusStateKey = isExportingBackup
@@ -47,86 +49,40 @@ export default function UploadDataTransferPanel({
   return (
     <AnimatedStaggerGroup
       as="section"
-      className="data-transfer-panel"
-      aria-labelledby="data-transfer-title"
-      interaction="surface"
+      className="selection-backup"
+      aria-label="Backup, Import und Export"
       level="medium"
     >
-      <AnimatedReveal className="data-transfer-copy" level="medium">
-        <span className="upload-kicker">Datensicherung</span>
-        <div className="upload-section-title-row">
-          <span className="upload-section-title-icon-shell" aria-hidden="true">
-            <UploadScreenIcon name="archiveRestore" className="upload-section-title-icon" />
-          </span>
-          <h2 id="data-transfer-title" className="data-transfer-title">
-            Backup, Import und Export
-          </h2>
-        </div>
-        <p className="data-transfer-text">
-          Sichere alle lokalen App-Daten gemeinsam als Backup-Datei. Beim Import wird der aktuelle
-          Datenstand komplett ersetzt.
-        </p>
-        <div className="dashboard-inline-chips data-transfer-chips">
-          <span className="saved-game-chip">
-            <UploadScreenIcon name="folder" className="saved-game-chip-icon" />
-            <span>{savedGamesCount} Spielstände</span>
-          </span>
-          <span className="saved-game-chip">
-            <UploadScreenIcon name="award" className="saved-game-chip-icon" />
-            <span>{totalSolved} Siege</span>
-          </span>
-          <span className="saved-game-chip">
-            <UploadScreenIcon name="gallery" className="saved-game-chip-icon" />
-            <span>{galleryMotifsCount} {galleryMotifsCount === 1 ? 'Motiv' : 'Motive'}</span>
-          </span>
-          <span className="saved-game-chip">
-            <UploadScreenIcon name="folderHeart" className="saved-game-chip-icon" />
-            <span>{collectionsCount} {collectionsCount === 1 ? 'Sammlung' : 'Sammlungen'}</span>
-          </span>
-        </div>
-      </AnimatedReveal>
-
-      <div className="data-transfer-controls">
-        <AnimatedStaggerGroup
-          className="data-transfer-actions"
-          level="subtle"
-          onKeyDown={handleDirectionalFocusNavigation}
+      <div className="selection-backup-actions" onKeyDown={handleDirectionalFocusNavigation}>
+        <AnimatedButton
+          ref={exportActionRef}
+          onClick={onExportBackup}
+          disabled={isImportingBackup || isLoadingBackupFiles}
+          busy={isExportingBackup}
+          busyLabel="Exportiere Backup ..."
+          data-app-tooltip={`${savedGamesCount} Spielstände, ${totalSolved} Siege, ${galleryMotifsCount} Motive, ${collectionsCount} Sammlungen, Tags und Bilddaten sichern. Nur die 3 neuesten lokalen Backups bleiben erhalten.`}
+          data-app-tooltip-position="top"
+          reveal
+          revealLevel="subtle"
         >
-          <AnimatedButton
-            onClick={onExportBackup}
-            disabled={isImportingBackup}
-            busy={isExportingBackup}
-            busyLabel="Exportiere Backup ..."
-            data-app-tooltip="Speichert Spielstände, Statistik, Galerie, Sammlungen, Tags und Bilddaten als lokale Backup-Datei."
-            data-app-tooltip-position="top"
-            reveal
-            revealLevel="subtle"
-          >
-            Backup exportieren
-          </AnimatedButton>
-          <AnimatedButton
-            ref={importActionRef}
-            className="secondary"
-            onClick={onOpenBackupImport}
-            disabled={isExportingBackup}
-            busy={isImportingBackup || isLoadingBackupFiles}
-            busyLabel={isLoadingBackupFiles ? 'Lade Backups ...' : 'Importiere Backup ...'}
-            data-app-tooltip="Lokales Backup auswählen. Import ersetzt den aktuellen Datenstand komplett."
-            data-app-tooltip-position="top"
-            reveal
-            revealLevel="subtle"
-          >
-            Backup importieren
-          </AnimatedButton>
-        </AnimatedStaggerGroup>
-
-        <p className="data-transfer-action-note">
-          Es werden immer nur die 3 neuesten lokalen Backups behalten. Beim neuen Export wird das
-          älteste automatisch entfernt.
-        </p>
+          <Download aria-hidden="true" /> Backup exportieren
+        </AnimatedButton>
+        <AnimatedButton
+          ref={importActionRef}
+          onClick={onOpenBackupImport}
+          disabled={isExportingBackup}
+          busy={isImportingBackup || isLoadingBackupFiles}
+          busyLabel={isLoadingBackupFiles ? 'Lade Backups ...' : 'Importiere Backup ...'}
+          data-app-tooltip="Lokales Backup auswählen. Import ersetzt den aktuellen Datenstand komplett."
+          data-app-tooltip-position="top"
+          reveal
+          revealLevel="subtle"
+        >
+          <Upload aria-hidden="true" /> Backup importieren
+        </AnimatedButton>
       </div>
 
-      <AnimatedStateSwap stateKey={statusStateKey} className="data-transfer-status-swap">
+      <AnimatedStateSwap stateKey={statusStateKey} className="selection-backup-status">
         {isExportingBackup ? (
           <AnimatedReveal
             as="div"
@@ -170,11 +126,7 @@ export default function UploadDataTransferPanel({
           >
             {statusMessage}
           </AnimatedReveal>
-        ) : (
-          <AnimatedReveal as="div" className="data-transfer-status is-muted" level="subtle">
-            Exportiert Spielstände, Statistik, Galerie, Sammlungen, Tags und Bilddaten in den Backup-Ordner der App.
-          </AnimatedReveal>
-        )}
+        ) : null}
       </AnimatedStateSwap>
     </AnimatedStaggerGroup>
   )

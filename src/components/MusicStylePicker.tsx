@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react'
 import { useCallback, useSyncExternalStore } from 'react'
 import audioService from '../services/AudioService.ts'
 import { MUSIC_STYLE_DEFINITIONS } from '../services/musicStyles.ts'
@@ -35,10 +36,10 @@ export default function MusicStylePicker({ variant = 'grid', onSelect }: MusicSt
               audioService.setSelectedMusicStyle(style.id)
               onSelect?.()
             }}
-            data-app-tooltip={`${style.label}: ${style.description}`}
+            data-app-tooltip={showDescriptions ? undefined : style.description}
             data-app-tooltip-align="start"
           >
-            <span className="music-style-picker-label">{style.label}</span>
+            <span className="music-style-picker-label">{style.label}{isSelected && <Check aria-hidden="true" />}</span>
             {showDescriptions && <span className="music-style-picker-copy">{style.description}</span>}
           </button>
         )

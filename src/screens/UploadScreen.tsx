@@ -1,3 +1,5 @@
+import { getDifficultyOption } from '../utils/puzzleDifficulty.ts'
+import type { SaveTitleActions } from '../app/useSaveTitles.ts'
 import { type ChangeEvent, type DragEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
 import { type HelpContext } from '../app/helpRegistry.ts'
@@ -5,6 +7,7 @@ import { getUploadHelpContextForTarget, isUploadHelpTarget } from '../app/helpCo
 import { type AppContextMenuHandler, type AppContextMenuRequest } from '../app/appContextMenu.ts'
 import UploadScreenIcon from '../components/UploadScreenIcon.tsx'
 import CompactContextMenu, { type ContextMenuItem, type ContextMenuPosition } from '../components/CompactContextMenu.tsx'
+import StartScreenBrand from '../components/StartScreenBrand.tsx'
 import AnimatedReveal from '../motion/AnimatedReveal.tsx'
 import AnimatedStaggerGroup from '../motion/AnimatedStaggerGroup.tsx'
 import {
@@ -38,6 +41,7 @@ import {
   findFastestDifficulty,
   findFavoriteDifficulty,
   formatDate,
+  formatTime,
   formatOptionalTime,
   getDifficultyHistoryFilterOptions,
   getLatestActivityTimestamp,
@@ -48,10 +52,22 @@ import { shouldPreserveNativeContextMenu } from '../utils/contextWindow.ts'
 import ErrorToast from '../components/ErrorToast.tsx'
 import { useUploadImagePalette } from './upload/uploadImagePalette.ts'
 import '../styles/screens/upload.css'
+import '../styles/screens/upload-backups.css'
+import '../styles/screens/start.css'
+import '../styles/screens/upload-selection.css'
+import '../styles/screens/upload-saves.css'
+import '../styles/screens/upload-stats.css'
+import '../styles/screens/upload-gallery.css'
+import '../styles/screens/gallery-grid.css'
+import '../styles/screens/gallery-tags.css'
+import '../styles/screens/upload-collections.css'
+import '../styles/screens/upload-run-details.css'
+import '../styles/screens/upload-collection-picker.css'
 
 interface UploadScreenProps {
   onImageLoaded: (imgSrc: string, isRandom?: boolean, source?: RandomImageSourceInfo | null) => void
   onGoToStartScreen: () => void
+  workspaceToolbarRef?: (host: HTMLDivElement | null) => void
   onOpenHelp: () => void
   onHelpContextChange: (context: HelpContext) => void
   onSessionContextChange?: (context: {
@@ -60,6 +76,7 @@ interface UploadScreenProps {
   }) => void
   commandRequest?: UploadCommandRequest | null
   registerAppContextMenuHandler: (handler: AppContextMenuHandler | null) => void
+  saveTitles?: SaveTitleActions
   savedGames: SavedGameSummary[]
   isLoadingSavedGames: boolean
   savedGamesError: string | null
@@ -176,11 +193,13 @@ async function createFileFromImageDataUrl(imageDataUrl: string): Promise<File> {
 export default function UploadScreen({
   onImageLoaded,
   onGoToStartScreen,
+  workspaceToolbarRef,
   onOpenHelp,
   onHelpContextChange,
   onSessionContextChange,
   commandRequest = null,
   registerAppContextMenuHandler,
+  saveTitles,
   savedGames,
   isLoadingSavedGames,
   savedGamesError,
@@ -234,6 +253,8 @@ export default function UploadScreen({
   const resetStatsConfirmButtonRef = useRef<HTMLButtonElement>(null)
   const resetGalleryConfirmButtonRef = useRef<HTMLButtonElement>(null)
   const importBackupConfirmButtonRef = useRef<HTMLButtonElement>(null)
+  const backupExportActionRef = useRef<HTMLButtonElement>(null)
+  const [backupMode, setBackupMode] = useState<'save' | 'restore'>('restore')
   const backupImportActionRef = useRef<HTMLButtonElement>(null)
   const restoreBackupImportFocusRef = useRef(false)
   const pendingWorkspaceNavFocusRef = useRef<WorkspaceNavFocusTarget | null>(null)
@@ -918,6 +939,10 @@ export default function UploadScreen({
 
     try {
       const backup = await onCreateBackupFile()
+      if (!backup.alreadyCurrent) {
+        setAvailableBackupFiles(files => [backup, ...files.filter(file =>
+          file.fileName !== backup.fileName && !backup.deletedBackupFileNames.includes(file.fileName))])
+      }
       const deletedBackupsLabel = backup.deletedBackupFileNames.join(', ')
       const galleryMotifsCount = backup.galleryMotifsCount ?? backup.galleryEntriesCount
       const galleryMotifsLabel = formatGalleryMotifCount(galleryMotifsCount)
@@ -938,7 +963,8 @@ export default function UploadScreen({
     }
   }, [onCreateBackupFile])
 
-  const handleOpenBackupBrowser = useCallback(async () => {
+  const handleOpenBackupBrowser = useCallback(async (mode: 'save' | 'restore' = 'restore') => {
+    setBackupMode(mode)
     setBackupStatusMessage(null)
     setError(null)
     setIsLoadingBackupFiles(true)
@@ -955,7 +981,7 @@ export default function UploadScreen({
   }, [])
 
   const handleCloseBackupBrowser = () => {
-    if (isLoadingBackupFiles || deletingBackupFileName !== null) return
+    if (isExportingBackup || isLoadingBackupFiles || deletingBackupFileName !== null) return
     restoreBackupImportFocusRef.current = true
     setIsShowingBackupBrowser(false)
   }
@@ -1015,13 +1041,13 @@ export default function UploadScreen({
         handleWindowChange(commandRequest.window ?? 'start', { resetGalleryView: false })
         return
       case 'export-backup':
-        void handleExportBackupRequest()
+        void handleOpenBackupBrowser('save')
         return
       case 'import-backup':
         void handleOpenBackupBrowser()
         return
     }
-  }, [commandRequest, handleExportBackupRequest, handleOpenBackupBrowser, handleWindowChange, isSelectionImageRequestBusy])
+  }, [commandRequest, handleOpenBackupBrowser, handleWindowChange, isSelectionImageRequestBusy])
 
   const handleBackupImportSelection = (backupFile: PuzzleDataBackupFile) => {
     setIsShowingBackupBrowser(false)
@@ -1060,13 +1086,14 @@ export default function UploadScreen({
     restoreBackupImportFocusRef.current = false
 
     const frameId = window.requestAnimationFrame(() => {
-      backupImportActionRef.current?.focus({ preventScroll: true })
+      const opener = backupMode === 'save' ? backupExportActionRef : backupImportActionRef
+      opener.current?.focus({ preventScroll: true })
     })
 
     return () => {
       window.cancelAnimationFrame(frameId)
     }
-  }, [isShowingBackupBrowser, pendingBackupImport])
+  }, [isShowingBackupBrowser, pendingBackupImport, backupMode])
 
   const handleConfirmBackupImport = async () => {
     if (!pendingBackupImport) return
@@ -1363,13 +1390,13 @@ export default function UploadScreen({
       meta: isLoadingCollections ? 'Lädt ...' : `${imageCollectionsCount}`,
       onClick: handleOpenCollectionsWindow,
     },
-    { separator: true, emphasis: 'strong' },
+    { groupTitle: 'Backup' },
     {
       label: 'Backup exportieren',
       icon: 'downloadCloud',
       meta: isExportingBackup ? 'Export' : 'Backup',
       onClick: () => {
-        void handleExportBackupRequest()
+        void handleOpenBackupBrowser('save')
       },
       disabled: isExportingBackup || isImportingBackup || isLoadingBackupFiles,
     },
@@ -1414,7 +1441,7 @@ export default function UploadScreen({
   return (
     <div
       ref={screenRef}
-      className={`upload-screen${isDragActive ? ' is-drag-active' : ''}${isSelectionImageRequestBusy ? ' is-image-request-busy' : ''}`}
+      className={`upload-screen${isWorkspaceOpen ? '' : ' selection-screen'}${isDragActive ? ' is-drag-active' : ''}${isSelectionImageRequestBusy ? ' is-image-request-busy' : ''}`}
       data-page-focus-root="true"
       data-image-mood={activePalette?.mood}
       data-image-palette-source={activePalette?.source}
@@ -1430,21 +1457,9 @@ export default function UploadScreen({
     >
         <div
           ref={uploadContainerRef}
-          className={`upload-container${isDragActive ? ' is-drag-active' : ''}${isSelectionImageRequestBusy ? ' is-image-request-busy' : ''}`}
+          className={`${isWorkspaceOpen ? 'upload-container' : 'selection-shell'}${isDragActive ? ' is-drag-active' : ''}${isSelectionImageRequestBusy ? ' is-image-request-busy' : ''}`}
         >
-        <div className={`upload-hero${isWorkspaceOpen ? ' is-workspace-open' : ''}`} aria-hidden={isWorkspaceOpen}>
-          <span className="upload-kicker">Foto rein. Puzzle los.</span>
-          <h1>
-            <span className="upload-title-icon" aria-hidden="true">
-              <UploadScreenIcon name="uploadCloud" className="upload-title-icon-symbol" />
-            </span>
-            Schiebepuzzle
-          </h1>
-          <p className="upload-subtitle">
-          Wähle ein eigenes, zufälliges oder KI-generiertes Motiv. Deine offenen Partien, Erfolge
-          und Sammlungen findest du direkt darunter.
-          </p>
-        </div>
+        {!isWorkspaceOpen && <StartScreenBrand onHome={onGoToStartScreen} />}
 
         <ErrorToast
           message={error || savedGamesError || statsError || galleryError || collectionsError || randomImageError || null}
@@ -1479,11 +1494,12 @@ export default function UploadScreen({
         )}
 
         <AnimatedStaggerGroup
-          className={`upload-start-layout${isWorkspaceOpen ? ' is-workspace-open' : ''}`}
+          className="selection-content"
           level="medium"
           aria-hidden={isWorkspaceOpen}
         >
           <AnimatedReveal level="medium">
+            <h2>Bild auswählen</h2>
             <UploadMenuCards
               fileInputRef={fileInputRef}
               promptInputRef={promptInputRef}
@@ -1528,6 +1544,7 @@ export default function UploadScreen({
 
           <AnimatedReveal level="medium">
             <UploadDataTransferPanel
+              exportActionRef={backupExportActionRef}
               importActionRef={backupImportActionRef}
               savedGamesCount={savedGamesCount}
               totalSolved={stats?.totalSolved ?? 0}
@@ -1538,7 +1555,7 @@ export default function UploadScreen({
               isImportingBackup={isImportingBackup}
               statusMessage={backupStatusMessage}
               onExportBackup={() => {
-                void handleExportBackupRequest()
+                void handleOpenBackupBrowser('save')
               }}
               onOpenBackupImport={() => {
                 void handleOpenBackupBrowser()
@@ -1550,10 +1567,13 @@ export default function UploadScreen({
         <AnimatePresence initial={false} mode="wait" onExitComplete={handleWorkspaceExitComplete}>
           {!isWorkspaceExiting && activeWindow !== 'start' && (
             <UploadDashboard
+              onHome={onGoToStartScreen}
+              workspaceToolbarRef={workspaceToolbarRef}
               activeWindow={activeWindow}
               galleryResetRequestId={galleryResetRequestId}
               commandRequest={commandRequest}
               paletteStyle={paletteStyle}
+              saveTitles={saveTitles}
               savedGames={savedGames}
               savedGamesCount={savedGamesCount}
               loadingSaveId={loadingSaveId}
@@ -1604,6 +1624,16 @@ export default function UploadScreen({
             <UploadBackupBrowserDialog
               key="backup-browser"
               backups={availableBackupFiles}
+              initialMode={backupMode}
+              current={{ saves: savedGamesCount, wins: stats?.totalSolved ?? 0, motifs: galleryUniqueEntriesCount, collections: imageCollectionsCount }}
+              exporting={isExportingBackup}
+              onSave={handleExportBackupRequest}
+              onChangeMode={() => {
+                setBackupStatusMessage(null)
+                setError(null)
+              }}
+              status={backupStatusMessage}
+              error={error}
               isLoading={isLoadingBackupFiles}
               deletingFileName={deletingBackupFileName}
               restoreFocusFallbackRef={backupImportActionRef}
@@ -1619,12 +1649,12 @@ export default function UploadScreen({
               key={`backup-import-confirm-${pendingBackupImport.fileName}`}
               titleId="backup-import-title"
               title="Backup importieren?"
+              kind="import"
+              subject={pendingBackupImport.fileName}
+              detail={<>{pendingBackupImport.exportedAt && <>{formatDate(pendingBackupImport.exportedAt)} · </>}
+                {pendingBackupImport.savedGamesCount} Spielstände · {pendingBackupImport.totalSolved} Siege · {pendingBackupImportMotifsLabel}</>}
               description={
                 <p>
-                  <span className="delete-confirm-name">{pendingBackupImport.fileName}</span>
-                  {pendingBackupImport.exportedAt ? ` vom ${formatDate(pendingBackupImport.exportedAt)}` : ''} enthält{' '}
-                  {pendingBackupImport.savedGamesCount} Spielstände, {pendingBackupImport.totalSolved} Siege und{' '}
-                  {pendingBackupImportMotifsLabel}.
                   Sammlungen, Tags und Bilddaten sind ebenfalls enthalten. Der aktuelle Datenstand wird dabei komplett ersetzt.
                 </p>
               }
@@ -1649,12 +1679,10 @@ export default function UploadScreen({
               key="delete-save-confirm"
               titleId="delete-confirm-title"
               title="Spielstand löschen?"
-              description={
-                <p>
-                  Möchtest du <span className="delete-confirm-name">{pendingDeleteSave.name}</span>{' '}
-                  wirklich entfernen? Dieser Schritt kann nicht rückgängig gemacht werden.
-                </p>
-              }
+              subject={pendingDeleteSave.name}
+              detail={[`${pendingDeleteSave.config.rows} × ${pendingDeleteSave.config.cols}`,
+                getDifficultyOption(pendingDeleteSave.config)?.label, formatTime(pendingDeleteSave.elapsedTime)].filter(Boolean).join(' · ')}
+              description={<p>Dieser Schritt kann nicht rückgängig gemacht werden.</p>}
               confirmLabel="Löschen"
               busyLabel="Lösche ..."
               isBusy={deletingSaveId === pendingDeleteSave.id}
@@ -1672,12 +1700,8 @@ export default function UploadScreen({
               key="delete-all-saves-confirm"
               titleId="delete-all-saves-confirm-title"
               title="Alle Spielstände löschen?"
-              description={
-                <p>
-                  Alle {savedGamesCount} Spielstände werden entfernt. Dieser Schritt kann nicht
-                  rückgängig gemacht werden.
-                </p>
-              }
+              subject={savedGamesCount === 1 ? '1 Spielstand' : `${savedGamesCount} Spielstände`}
+              description={<p>Dieser Schritt kann nicht rückgängig gemacht werden.</p>}
               confirmLabel="Alle löschen"
               busyLabel="Lösche alle ..."
               isBusy={isDeletingAllSavedGames}
@@ -1695,6 +1719,8 @@ export default function UploadScreen({
               key="stats-reset-confirm"
               titleId="stats-reset-title"
               title="Statistik löschen?"
+              subject="Bestzeiten, Siege und Verlauf"
+              detail={stats?.totalSolved === 1 ? '1 Sieg' : `${stats?.totalSolved ?? 0} Siege`}
               description={
                 <p>
                   Alle Bestzeiten, Siege und Verlaufsdaten werden entfernt. Spielstände und Galerie
@@ -1718,6 +1744,8 @@ export default function UploadScreen({
               key="gallery-reset-confirm"
               titleId="gallery-reset-title"
               title="Galerie löschen?"
+              subject={formatGalleryMotifCount(galleryUniqueEntriesCount)}
+              detail={`${gallery?.entries.length ?? 0} Galerie-Einträge`}
               description={
                 <p>
                   Alle Galerie-Bilder und Galerie-Einträge werden entfernt. Statistik und

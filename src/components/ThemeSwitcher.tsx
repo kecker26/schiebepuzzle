@@ -20,6 +20,8 @@ import {
   Sun,
   Volume2,
   VolumeX,
+  X,
+  Disc3,
 } from 'lucide-react'
 import {
   COMMAND_PALETTE_SHORTCUT_ACCESSIBLE_LABEL,
@@ -42,7 +44,8 @@ export interface ThemeSwitcherSaveStatus {
 }
 
 interface ThemeSwitcherProps {
-  layout?: 'floating' | 'welcome'
+  toolbarHost?: HTMLElement | null
+  layout?: 'floating' | 'welcome' | 'puzzle'
   onGoToStartScreen?: () => void
   onOpenCommandPalette?: () => void
   onOpenHelp?: () => void
@@ -91,8 +94,36 @@ function useSelectedMusicStyle() {
   return useSyncExternalStore(subscribe, getSnapshot)
 }
 
+function MusicNowPlaying() {
+  const [track, setTrack] = useState(() => audioService.getMusicAttributionSnapshot())
+  const [status, setStatus] = useState(() => audioService.getMusicPlaybackStatusSnapshot())
+  useEffect(() => {
+    const update = () => {
+      setTrack(audioService.getMusicAttributionSnapshot())
+      setStatus(audioService.getMusicPlaybackStatusSnapshot())
+    }
+    const offTrack = audioService.subscribeToMusicAttribution(update)
+    const offStatus = audioService.subscribeToMusicPlaybackStatus(update)
+    update()
+    return () => { offTrack(); offStatus() }
+  }, [])
+
+  const playing = status.state === 'playing' || status.state === 'fallback'
+  return (
+    <div className="music-now" role="status">
+      <Disc3 aria-hidden="true" />
+      <div>
+        <strong>{playing ? track.title : status.message}</strong>
+        {playing && <span>{track.artist}</span>}
+        <small>{playing ? [track.providerLabel, track.licenseLabel].filter(Boolean).join(' · ') : status.detail}</small>
+      </div>
+    </div>
+  )
+}
+
 export default function ThemeSwitcher({
   layout = 'floating',
+  toolbarHost,
   onGoToStartScreen,
   onOpenCommandPalette,
   onOpenHelp,
@@ -191,7 +222,7 @@ export default function ThemeSwitcher({
     }
 
     const selectedStyleButton = popoverElement.querySelector<HTMLElement>('.music-style-picker-button[aria-pressed="true"]')
-    const firstMusicControl = popoverElement.querySelector<HTMLElement>('.theme-switcher-settings-toggle')
+    const firstMusicControl = popoverElement.querySelector<HTMLElement>('.music-play-toggle')
       ?? popoverElement.querySelector<HTMLElement>('.music-volume-control-input')
 
     let target: HTMLElement | null = null
@@ -204,6 +235,7 @@ export default function ThemeSwitcher({
     }
 
     target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'nearest' })
   }, [getPopoverFocusableElements])
 
   const openPopover = useCallback((popover: ThemeSwitcherPopoverKind, placement?: PopoverFocusPlacement) => {
@@ -450,7 +482,29 @@ export default function ThemeSwitcher({
       const currentIndex = focusableElements.findIndex((element) => element === document.activeElement)
       const safeCurrentIndex = currentIndex >= 0 ? currentIndex : 0
       const moveFocus = (nextIndex: number) => {
-        focusableElements[nextIndex]?.focus({ preventScroll: true })
+        focusableElements[nextIndex]?.focus()
+      }
+
+      const grid = target instanceof Element ? target.closest('.music-style-picker') : null
+      if (grid && target instanceof HTMLButtonElement) {
+        const styles = Array.from(grid.querySelectorAll('button'))
+        const index = styles.indexOf(target)
+        const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length
+        const last = styles.length - 1
+        const directions: Record<string, number> = {
+          ArrowRight: (index + 1) % styles.length,
+          ArrowLeft: (index + last) % styles.length,
+          ArrowDown: index + columns <= last ? index + columns : index % columns,
+          ArrowUp: index >= columns ? index - columns : index + Math.floor((last - index) / columns) * columns,
+          Home: 0,
+          End: last,
+        }
+        if (Object.prototype.hasOwnProperty.call(directions, event.key)) {
+          event.preventDefault()
+          event.stopPropagation()
+          styles[directions[event.key]]?.focus()
+          return
+        }
       }
 
       switch (event.key) {
@@ -546,7 +600,7 @@ export default function ThemeSwitcher({
                 }}
                 aria-label="Zur Startseite wechseln"
                 data-app-tooltip="Zur Startseite wechseln und aktuelle Ansicht verlassen."
-                data-app-tooltip-position="right"
+                data-app-tooltip-position={layout === 'floating' ? 'right' : 'bottom'}
               >
                 <Home className="theme-toggle-icon" />
                 <span className="theme-toggle-btn-label">Start</span>
@@ -557,13 +611,13 @@ export default function ThemeSwitcher({
                 type="button"
                 className="theme-toggle-btn theme-toggle-btn-style"
                 onClick={handleOpenCommandPalette}
-                aria-label="Command Palette öffnen"
+                aria-label={layout === 'welcome' ? 'Schnellaktionen öffnen' : 'Command Palette öffnen'}
                 aria-keyshortcuts={COMMAND_PALETTE_SHORTCUT_ACCESSIBLE_LABEL}
                 data-app-tooltip={`Schnellaktionen öffnen (${COMMAND_PALETTE_SHORTCUT_LABEL}).`}
-                data-app-tooltip-position="right"
+                data-app-tooltip-position={layout === 'floating' ? 'right' : 'bottom'}
               >
                 <Command className="theme-toggle-icon" />
-                <span className="theme-toggle-btn-label">Palette</span>
+                <span className="theme-toggle-btn-label">{layout === 'welcome' ? 'Schnellaktionen' : 'Palette'}</span>
                 <span className="theme-toggle-btn-shortcut theme-toggle-btn-shortcut--inline" aria-hidden="true">{COMMAND_PALETTE_SHORTCUT_LABEL}</span>
               </button>
             )}
@@ -575,7 +629,7 @@ export default function ThemeSwitcher({
                 aria-label="Hilfe und Tastaturbefehle anzeigen"
                 aria-keyshortcuts="F1"
                 data-app-tooltip="Kontextbezogene Hilfe und Tastaturbefehle anzeigen."
-                data-app-tooltip-position="right"
+                data-app-tooltip-position={layout === 'floating' ? 'right' : 'bottom'}
               >
                 <CircleHelp className="theme-toggle-icon" />
                 <span className="theme-toggle-btn-label">Hilfe</span>
@@ -594,7 +648,7 @@ export default function ThemeSwitcher({
                 aria-live={saveStatus.kind === 'error' ? 'assertive' : 'polite'}
                 aria-atomic="true"
                 data-app-tooltip={`${saveStatus.label}: ${saveStatus.detail}`}
-                data-app-tooltip-position="right"
+                data-app-tooltip-position={layout === 'floating' ? 'right' : 'bottom'}
               >
                 <span className="theme-switcher-save-status-indicator" aria-hidden="true" />
                 <span className="theme-switcher-save-status-copy">
@@ -615,7 +669,7 @@ export default function ThemeSwitcher({
             aria-haspopup="dialog"
             aria-controls={musicPopoverId}
             data-app-tooltip={isMusicMuted ? 'Musik einschalten, Lautstärke einstellen oder Quelle prüfen.' : 'Musik ausschalten, Lautstärke einstellen oder Quelle prüfen.'}
-            data-app-tooltip-position="right"
+            data-app-tooltip-position={layout === 'floating' ? 'right' : 'bottom'}
           >
             {isMusicMuted ? <VolumeX className="theme-toggle-icon" /> : <Volume2 className="theme-toggle-icon" />}
             <span className="theme-toggle-btn-label">Musik</span>
@@ -631,7 +685,7 @@ export default function ThemeSwitcher({
             aria-haspopup="dialog"
             aria-controls={stylePopoverId}
             data-app-tooltip={`Aktueller Musikstil: ${selectedMusicStyleDefinition.label}.`}
-            data-app-tooltip-position="right"
+            data-app-tooltip-position={layout === 'floating' ? 'right' : 'bottom'}
           >
             <Music2 className="theme-toggle-icon" />
             <span className="theme-toggle-btn-label">{selectedMusicStyleDefinition.shortLabel}</span>
@@ -648,7 +702,7 @@ export default function ThemeSwitcher({
             data-app-tooltip={emotionThemeEnabled
               ? `Bildstimmungs-Theme aktiv: ${moodLabel} (${moodSourceLabel}).`
               : 'Bildstimmungs-Theme aktivieren, sobald ein Motiv analysiert wurde.'}
-            data-app-tooltip-position="right"
+            data-app-tooltip-position={layout === 'floating' ? 'right' : 'bottom'}
           >
             <Palette className="theme-toggle-icon" />
             <span className="theme-toggle-btn-label">{emotionThemeEnabled ? moodLabel : 'Standard'}</span>
@@ -659,7 +713,7 @@ export default function ThemeSwitcher({
             onClick={toggleMode}
             aria-label={mode === 'light' ? 'Dunkelmodus aktivieren' : 'Hellmodus aktivieren'}
             data-app-tooltip={mode === 'light' ? 'Zur dunklen Darstellung wechseln.' : 'Zur hellen Darstellung wechseln.'}
-            data-app-tooltip-position="right"
+            data-app-tooltip-position={layout === 'floating' ? 'right' : 'bottom'}
           >
             {mode === 'light' ? <Moon className="theme-toggle-icon" /> : <Sun className="theme-toggle-icon" />}
             <span className="theme-toggle-btn-label">{mode === 'light' ? 'Dunkel' : 'Hell'}</span>
@@ -668,82 +722,66 @@ export default function ThemeSwitcher({
         </div>
       </div>
 
+      {createPortal(
         <AnimatePresence initial={false}>
           {activePopover && (
-            <motion.div
-              ref={popoverRef}
-              id={isMusicPopoverOpen ? musicPopoverId : stylePopoverId}
-              className={
-                `theme-switcher-popover theme-switcher-popover--${activePopover}`
-                + (layout === 'welcome' ? ' theme-switcher-popover--welcome' : '')
-              }
-              role="dialog"
-              aria-labelledby={isMusicPopoverOpen ? musicPopoverTitleId : stylePopoverTitleId}
-              tabIndex={-1}
-              variants={getPanelVariants(shouldReduceMotion)}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-            >
-              <div className="theme-switcher-popover-head">
-                <span className="theme-switcher-popover-kicker">{isMusicPopoverOpen ? 'Wiedergabe' : 'Musik'}</span>
-                <p
-                  id={isMusicPopoverOpen ? musicPopoverTitleId : stylePopoverTitleId}
-                  className="theme-switcher-popover-title"
-                >
-                  {isMusicPopoverOpen ? 'Musik einstellen' : 'Musikstil wählen'}
-                </p>
-              </div>
-              {isMusicPopoverOpen && (
-                <div className="theme-switcher-settings">
-                  <div className="theme-switcher-settings-row">
-                    <div className="theme-switcher-settings-copy">
-                      <span className="theme-switcher-settings-label">Wiedergabe</span>
-                      <p>Schalte die Musik ein oder aus und passe danach die Lautstärke an.</p>
+            <div className="music-overlay" style={paletteStyle}>
+              <motion.div
+                ref={popoverRef}
+                id={isMusicPopoverOpen ? musicPopoverId : stylePopoverId}
+                className={isMusicPopoverOpen ? 'music-window' : 'music-window music-window--styles'}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby={isMusicPopoverOpen ? musicPopoverTitleId : stylePopoverTitleId}
+                tabIndex={-1}
+                variants={getPanelVariants(shouldReduceMotion)}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+              >
+                <div className="music-window-head">
+                  <h2 id={isMusicPopoverOpen ? musicPopoverTitleId : stylePopoverTitleId}>
+                    <Music2 aria-hidden="true" />
+                    {isMusicPopoverOpen ? 'Musik einstellen' : 'Musikstil wählen'}
+                  </h2>
+                  <button type="button" className="music-close" aria-label="Schließen"
+                    onClick={() => requestClosePopover({ restoreFocus: true })}>
+                    <X aria-hidden="true" /><span>Schließen</span>
+                  </button>
+                </div>
+                {isMusicPopoverOpen ? (
+                  <div className="music-settings">
+                    <MusicNowPlaying />
+                    <div className="music-playback">
+                      <strong>Wiedergabe</strong>
+                      <button type="button" className="music-play-toggle"
+                        aria-label="Musik" aria-pressed={!isMusicMuted} onClick={handleToggleMusic}>
+                        {isMusicMuted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
+                        {isMusicMuted ? 'Aus' : 'An'}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className={`theme-switcher-settings-toggle${isMusicMuted ? '' : ' is-active'}`}
-                      onClick={handleToggleMusic}
-                      data-app-tooltip={isMusicMuted ? 'Wiedergabe einschalten.' : 'Wiedergabe pausieren.'}
-                      data-app-tooltip-align="end"
-                    >
-                      <span aria-hidden="true">{isMusicMuted ? '\u{1F507}' : '\u{1F50A}'}</span>
-                      <span>{isMusicMuted ? 'Aus' : 'An'}</span>
+                    <MusicVolumeControl variant={pickerVariant} />
+                    <button className="music-change" type="button" onClick={() => openPopover('style')}>
+                      <Music2 aria-hidden="true" />{selectedMusicStyleDefinition.label}
+                      <span>Musikstil wählen</span>
                     </button>
                   </div>
-                  <MusicVolumeControl variant={pickerVariant} />
-                </div>
-              )}
-              {isStylePickerOpen && (
-                <MusicStylePicker
-                  variant={pickerVariant}
-                  onSelect={() => {
-                    requestClosePopover({ restoreFocus: true })
-                  }}
-                />
-              )}
-              <div className="theme-switcher-popover-shortcuts" aria-hidden="true">
-                <span className="theme-switcher-popover-shortcut">
-                  <span className="theme-switcher-popover-shortcut-key">Esc</span>
-                  <span>Schließen</span>
-                </span>
-                <span className="theme-switcher-popover-shortcut">
-                  <span className="theme-switcher-popover-shortcut-key">Tab</span>
-                  <span>Im Fenster</span>
-                </span>
-                <span className="theme-switcher-popover-shortcut">
-                  <span className="theme-switcher-popover-shortcut-key">Pfeile</span>
-                  <span>Wechseln</span>
-                </span>
-              </div>
-            </motion.div>
+                ) : (
+                  <MusicStylePicker variant={pickerVariant}
+                    onSelect={() => requestClosePopover({ restoreFocus: true })} />
+                )}
+              </motion.div>
+            </div>
           )}
-        </AnimatePresence>
+        </AnimatePresence>,
+        document.body
+      )}
     </div>
   )
 
-  if (typeof document === 'undefined') {
+  if (toolbarHost) return createPortal(switcher, toolbarHost)
+
+  if (layout !== 'floating' || typeof document === 'undefined') {
     return switcher
   }
 

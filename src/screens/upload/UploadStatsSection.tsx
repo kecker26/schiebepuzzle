@@ -1,3 +1,4 @@
+import { ArrowUp, ChevronDown, Home, Info } from 'lucide-react'
 import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, ReactNode, RefObject, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useAccessibilityAnnouncer } from '../../app/accessibilityAnnouncer.tsx'
 import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
@@ -14,6 +15,7 @@ interface UploadStatsSectionProps {
   copy: string
   actions?: ReactNode
   summaryMeta?: ReactNode
+  raw?: boolean
   collapsible?: boolean
   defaultOpen?: boolean
   onReloadView?: () => void
@@ -32,6 +34,7 @@ export default function UploadStatsSection({
   copy,
   actions,
   summaryMeta,
+  raw = false,
   collapsible = false,
   defaultOpen = false,
   onReloadView,
@@ -45,7 +48,7 @@ export default function UploadStatsSection({
   const generatedBodyId = useId().replace(/:/g, '')
   const bodyId = `${id ?? generatedBodyId}-body`
   const [isOpen, setIsOpen] = useState(defaultOpen)
-  const hasFooterNavigation = Boolean(onReloadView || onBackToStart)
+  const hasFooterNavigation = !raw && Boolean(onReloadView || onBackToStart)
   const footerNavigation = hasFooterNavigation ? (
     <div className="stats-report-section-footer">
       <div
@@ -121,7 +124,7 @@ export default function UploadStatsSection({
       resolvedButton.closest<HTMLElement>('.stats-report-section, .stats-report-section-collapsible')
       ?? resolvedButton
 
-    const overlay = targetSection.closest<HTMLElement>('.workspace-window-overlay')
+    const overlay = targetSection.closest<HTMLElement>('.stats-visual-panel-swap, .workspace-window-overlay')
     if (overlay instanceof HTMLElement) {
       const overlayRect = overlay.getBoundingClientRect()
       const targetRect = targetSection.getBoundingClientRect()
@@ -149,7 +152,7 @@ export default function UploadStatsSection({
       return
     }
 
-    const overlay = section.closest<HTMLElement>('.workspace-window-overlay')
+    const overlay = section.closest<HTMLElement>('.stats-visual-panel-swap, .workspace-window-overlay')
     const statsScrollContainer = section.closest<HTMLElement>('.dashboard-panel-scroll')
     const startButton =
       section
@@ -278,6 +281,36 @@ export default function UploadStatsSection({
 
     setIsOpen(nextOpen)
     announceAccessibility(`${title} ${nextOpen ? 'aufgeklappt' : 'eingeklappt'}.`)
+  }
+
+  if (raw && collapsible) {
+    return (
+      <section ref={sectionRef} id={id} className="stats-report-section raw-sheet"
+        data-open={isOpen} data-stats-collapsible="true">
+        <div className="raw-tools">
+          <button type="button" ref={summaryButtonRef} className="stats-report-section-summary"
+            aria-expanded={isOpen} aria-controls={bodyId} onClick={handleSummaryToggle} onKeyDown={handleSummaryKeyDown}
+            data-app-tooltip={copy}>
+            <Info aria-hidden="true" />
+            <span className={isOpen ? 'visually-hidden' : undefined} role="heading" aria-level={3}>{title}</span>
+            {isOpen && summaryMeta}
+            <ChevronDown aria-hidden="true" />
+          </button>
+          {isOpen && (
+            <div className="raw-jump" onKeyDown={handleDirectionalFocusNavigation}>
+              {onReloadView && <button type="button" onClick={onReloadView} aria-label="Zum Seitenanfang"
+                data-app-tooltip="Zum Seitenanfang"><ArrowUp aria-hidden="true" /></button>}
+              {onBackToStart && <button type="button" onClick={onBackToStart} aria-label="Zur Auswahl"
+                data-app-tooltip="Zur Auswahl"><Home aria-hidden="true" /></button>}
+            </div>
+          )}
+          {isOpen && actions}
+        </div>
+        <AnimatedCollapse isOpen={isOpen} id={bodyId} className="raw-body">
+          {children}
+        </AnimatedCollapse>
+      </section>
+    )
   }
 
   if (collapsible) {

@@ -1,6 +1,5 @@
 import { type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
-import AnimatedButton from '../../motion/AnimatedButton.tsx'
-import AnimatedStaggerGroup from '../../motion/AnimatedStaggerGroup.tsx'
+import { ArrowLeft, Image, Layers } from 'lucide-react'
 import UploadScreenIcon, { type UploadScreenIconName } from '../../components/UploadScreenIcon.tsx'
 import { UploadWorkspaceWindow } from './uploadUtils.ts'
 
@@ -16,11 +15,14 @@ interface WorkspaceNavItem {
 }
 
 interface UploadWorkspaceSideNavProps {
+  onFocusCurrent?: () => void
   activeWindow: WorkspacePage
   savedGamesCount: number
   statsTotalSolved: number
+  gallerySolveCount?: number
   galleryCardCount: number
   collectionsCount: number
+  collectedImageCount: number
   startNavButtonRef: RefObject<HTMLButtonElement>
   savedGamesNavButtonRef: RefObject<HTMLButtonElement>
   statsNavButtonRef: RefObject<HTMLButtonElement>
@@ -32,11 +34,14 @@ interface UploadWorkspaceSideNavProps {
 }
 
 export default function UploadWorkspaceSideNav({
+  onFocusCurrent,
   activeWindow,
   savedGamesCount,
   statsTotalSolved,
+  gallerySolveCount = 0,
   galleryCardCount,
   collectionsCount,
+  collectedImageCount,
   startNavButtonRef,
   savedGamesNavButtonRef,
   statsNavButtonRef,
@@ -85,48 +90,42 @@ export default function UploadWorkspaceSideNav({
     },
   ]
 
+  const current = items.find(item => item.window === activeWindow)!
+  const isGallery = activeWindow === 'gallery'
+  const isStats = activeWindow === 'stats'
   return (
-    <AnimatedStaggerGroup
-      className="workspace-window-nav workspace-window-side-nav"
-      as="nav"
-      aria-label="Bereiche wechseln"
-      aria-keyshortcuts={focusShortcutLabel}
-      level="subtle"
-      onKeyDown={onKeyDown}
-    >
-      <div className="workspace-window-side-nav-header">
-        <span className="saved-games-kicker">Navigation</span>
-        <span
-          className="workspace-window-side-nav-shortcut"
-          aria-label={`Shortcut ${focusShortcutLabel}`}
-          data-app-tooltip="Fokus auf die Workspace-Navigation setzen."
-          data-app-tooltip-align="start"
-        >
-          {focusShortcutLabel}
-        </span>
-      </div>
-
-      {items.map((item) => (
-        <AnimatedButton
-          key={item.window}
-          ref={item.buttonRef}
-          className={`workspace-window-nav-button${activeWindow === item.window ? ' is-active' : ''}${item.isReturn ? ' is-return' : ''}`}
-          interaction="surface"
-          data-workspace-window-nav={item.window}
-          aria-current={activeWindow === item.window ? 'page' : undefined}
-          onClick={() => onWindowChange(item.window)}
-          data-app-tooltip={item.isReturn ? 'Zum Auswahl-Dashboard zurückkehren.' : `${item.label} öffnen: ${item.copy}.`}
-          data-app-tooltip-position="right"
-          reveal
-          revealLevel="subtle"
-        >
-          <span className="workspace-window-nav-head">
-            <UploadScreenIcon name={item.iconName} className="workspace-window-nav-icon" />
-            <span className="workspace-window-nav-label">{item.label}</span>
-          </span>
-          <span className="workspace-window-nav-copy">{item.copy}</span>
-        </AnimatedButton>
+    <nav className="saves-nav" aria-label="Bereiche wechseln" aria-keyshortcuts={focusShortcutLabel} onKeyDown={onKeyDown}>
+      <h2 id="workspace-window-title">
+        <button type="button" ref={current.buttonRef} className="workspace-window-nav-button"
+          aria-current="page" data-workspace-window-nav={activeWindow} onClick={onFocusCurrent}
+          data-app-tooltip={activeWindow === 'collections' ? 'Zur ausgewählten Sammlung springen.' : isGallery ? 'Zum Galeriefilter springen.' : isStats ? 'Zur Statistiknavigation springen.' : 'Zur ausgewählten Partie springen.'}>
+          {current.label}
+        </button>
+      </h2>
+      <span id="workspace-window-copy">
+        {activeWindow === 'collections'
+          ? `${current.copy} · ${collectedImageCount} ${collectedImageCount === 1 ? 'Motiv' : 'Motive'}`
+          : isGallery
+          ? `${galleryCardCount} ${galleryCardCount === 1 ? 'Motiv' : 'Motive'} · ${gallerySolveCount} ${gallerySolveCount === 1 ? 'Lauf' : 'Läufe'}`
+          : isStats
+          ? statsTotalSolved === 1 ? '1 Sieg' : `${statsTotalSolved} Siege`
+          : savedGamesCount === 1 ? '1 offene Partie' : `${savedGamesCount} offene Partien`}
+      </span>
+      {items.filter(item => !item.isReturn && item.window !== activeWindow).map(item => (
+        <button key={item.window} type="button" ref={item.buttonRef} className="workspace-window-nav-button"
+          data-workspace-window-nav={item.window} onClick={() => onWindowChange(item.window)}
+          aria-label={item.label} data-app-tooltip={`${item.label} öffnen: ${item.copy}.`}>
+          {item.window === 'collections' ? <Layers aria-hidden="true" />
+            : item.window === 'gallery' ? <Image aria-hidden="true" />
+              : <UploadScreenIcon name={item.iconName} />}
+          <span>{item.label}</span>
+        </button>
       ))}
-    </AnimatedStaggerGroup>
+      <button type="button" ref={startNavButtonRef} className="workspace-window-nav-button"
+        data-workspace-window-nav="start" onClick={() => onWindowChange('start')}
+        data-app-tooltip="Fenster schließen und zur Auswahl zurückkehren (Esc).">
+        <ArrowLeft aria-hidden="true" /> Zur Auswahl
+      </button>
+    </nav>
   )
 }
