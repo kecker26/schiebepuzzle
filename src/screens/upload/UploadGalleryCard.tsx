@@ -3,17 +3,18 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useMemo,
+  useRef,
+  useState,
 } from 'react'
-import { Medal } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Ellipsis, ExternalLink, ImageOff, Layers, LockKeyhole, Tag, Trash2 } from 'lucide-react'
 import {
   ensureElementVisible,
   FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE,
 } from '../../app/focusVisibility.ts'
-import { getDirectionalFocusTarget } from '../../app/directionalFocusNavigation.ts'
 import UploadScreenIcon from '../../components/UploadScreenIcon.tsx'
 import BusyIndicator from '../../motion/BusyIndicator.tsx'
-import { ImageCollection, ImageThemePalette, SolvedGalleryEntry } from '../../types/index'
-import { formatDifficultyLabel } from '../../utils/puzzleDifficulty.ts'
+import { ImageCollection, ImageThemePalette } from '../../types/index'
+import { DIFFICULTY_OPTIONS, formatDifficultyLabel } from '../../utils/puzzleDifficulty.ts'
 import {
   formatChallengeMedalLabel,
   getChallengeMedalEmoji,
@@ -21,20 +22,19 @@ import {
 } from '../../utils/galleryChallenge.ts'
 import {
   GalleryDisplayEntry,
-  formatGallerySolveCount,
   getGalleryMedalHuntRecommendation,
   getGalleryMedalHuntStatus,
 } from './UploadGalleryDisplayUtils.ts'
 import { getTagCollectionSuggestions } from './galleryTagCollectionSync.ts'
 import { useUploadImagePalette } from './uploadImagePalette.ts'
-import { formatDate } from './uploadUtils.ts'
+import { STATS_DIFFICULTY_COLORS, formatDate } from './uploadUtils.ts'
 
 interface UploadGalleryCardProps {
   entry: GalleryDisplayEntry
   onOpenDetails: (entry: GalleryDisplayEntry) => void
   onCollectEntry?: (entry: GalleryDisplayEntry) => void
+  onEditMotifTags?: (entry: GalleryDisplayEntry) => void
   onTagFilter?: (tagLabel: string) => void
-  onRetryTagging?: (entry: SolvedGalleryEntry) => Promise<void>
   onAddSuggestedCollection?: (
     collectionId: string,
     entry: GalleryDisplayEntry,
@@ -42,10 +42,13 @@ interface UploadGalleryCardProps {
   ) => void
   collections?: ImageCollection[]
   suggestedCollectionBusyKey?: string | null
-  retryingTagEntryId?: string | null
   onDeleteEntry: (entry: GalleryDisplayEntry) => void
   isDeleting: boolean
   showMedalHuntHint?: boolean
+  huntGroupCount?: number
+  onPrevious?: () => void
+  onNext?: () => void
+  onNavigate?: (event: ReactKeyboardEvent<HTMLElement>) => void
 }
 
 function findStoredCardPalette(entry: GalleryDisplayEntry): ImageThemePalette | null {
@@ -61,6 +64,7 @@ const UploadGalleryCard = memo(function UploadGalleryCard({
   entry,
   onOpenDetails,
   onCollectEntry,
+  onEditMotifTags,
   onTagFilter,
   onAddSuggestedCollection,
   collections = [],
@@ -68,12 +72,23 @@ const UploadGalleryCard = memo(function UploadGalleryCard({
   onDeleteEntry,
   isDeleting,
   showMedalHuntHint = false,
+  huntGroupCount,
+  onPrevious,
+  onNext,
+  onNavigate,
 }: UploadGalleryCardProps) {
   const representativeEntry = entry.representativeEntry
   const storedPalette = useMemo(() => findStoredCardPalette(entry), [entry])
   const difficultyLabel = formatDifficultyLabel(representativeEntry.config)
   const completedAtLabel = formatDate(representativeEntry.completedAt)
-  const totalSolveCountLabel = formatGallerySolveCount(entry.motifReplaySummary.totalSolveCount)
+  const runs = entry.motifReplaySummary.totalSolveCount
+  const level = DIFFICULTY_OPTIONS.findIndex(option => option.rows === representativeEntry.config.rows && option.cols === representativeEntry.config.cols)
+  const [failedImage, setFailedImage] = useState<string | null>(null)
+  const source = representativeEntry.sourceImage
+  const preview = source && source !== failedImage ? source : representativeEntry.previewImage
+  const [menuEntry, setMenuEntry] = useState<string | null>(null)
+  const moreRef = useRef<HTMLButtonElement>(null)
+  const menuOpen = menuEntry === entry.id
   const bestChallengeMedal = entry.motifReplaySummary.bestChallengeMedal
   const medalProgress = useMemo(
     () => getChallengeMedalProgress(entry.motifReplaySummary.allEntries),
@@ -126,7 +141,7 @@ const UploadGalleryCard = memo(function UploadGalleryCard({
     }
 
     button.focus({ preventScroll: true })
-    const visibleTarget = button.closest<HTMLElement>('.gallery-card') ?? button
+    const visibleTarget = button.closest<HTMLElement>('.gallery-viewer') ?? button
     ensureElementVisible(visibleTarget)
   }, [])
 
@@ -137,69 +152,17 @@ const UploadGalleryCard = memo(function UploadGalleryCard({
 
     const currentButton = event.currentTarget
     const action = currentButton.dataset.galleryAction
-    const card = currentButton.closest<HTMLElement>('.gallery-card')
-    const grid = currentButton.closest<HTMLElement>('.gallery-grid')
-
-    if (!action || !card || !grid) {
-      return
-    }
-
-    const cardButtons = Array.from(
-      card.querySelectorAll<HTMLButtonElement>('button[data-gallery-action]:not([disabled])')
-    )
-    const sameActionButtons = Array.from(
-      grid.querySelectorAll<HTMLButtonElement>(`button[data-gallery-action="${action}"]:not([disabled])`)
-    )
-    const cardIndex = cardButtons.indexOf(currentButton)
-    const actionIndex = sameActionButtons.indexOf(currentButton)
-
-    switch (event.key) {
-      case 'ArrowLeft':
-        if (cardIndex > 0) {
-          event.preventDefault()
-          focusButton(cardButtons[cardIndex - 1])
-        }
-        return
-      case 'ArrowRight':
-        if (cardIndex >= 0 && cardIndex < cardButtons.length - 1) {
-          event.preventDefault()
-          focusButton(cardButtons[cardIndex + 1])
-        }
-        return
-      case 'ArrowUp':
-        if (actionIndex > 0) {
-          const nextButton = getDirectionalFocusTarget(currentButton, sameActionButtons, 'up', {
-            requireCrossAxisOverlap: true,
-          })
-          if (nextButton) {
-            event.preventDefault()
-            focusButton(nextButton)
-          }
-        }
-        return
-      case 'ArrowDown':
-        if (actionIndex >= 0 && actionIndex < sameActionButtons.length - 1) {
-          const nextButton = getDirectionalFocusTarget(currentButton, sameActionButtons, 'down', {
-            requireCrossAxisOverlap: true,
-          })
-          if (nextButton) {
-            event.preventDefault()
-            focusButton(nextButton)
-          }
-        }
-        return
-      case 'Home':
-        if (sameActionButtons.length > 0) {
-          event.preventDefault()
-          focusButton(sameActionButtons[0])
-        }
-        return
-      case 'End':
-        if (sameActionButtons.length > 0) {
-          event.preventDefault()
-          focusButton(sameActionButtons[sameActionButtons.length - 1])
-        }
-        return
+    const card = currentButton.closest<HTMLElement>('.gallery-viewer')
+    if (!action || !card) return
+    const buttons = Array.from(card.querySelectorAll<HTMLButtonElement>('button[data-gallery-action]:not([disabled])'))
+    const index = buttons.indexOf(currentButton)
+    const next = event.key === 'ArrowLeft' ? buttons[index - 1]
+      : event.key === 'ArrowRight' ? buttons[index + 1]
+      : event.key === 'Home' ? buttons.find(button => button.dataset.galleryAction === action)
+      : event.key === 'End' ? buttons.reverse().find(button => button.dataset.galleryAction === action) : null
+    if (next) {
+      event.preventDefault()
+      focusButton(next)
     }
   }, [focusButton])
 
@@ -208,6 +171,7 @@ const UploadGalleryCard = memo(function UploadGalleryCard({
   }, [entry, onOpenDetails])
 
   const handleDelete = useCallback(() => {
+    setMenuEntry(null)
     onDeleteEntry(entry)
   }, [entry, onDeleteEntry])
 
@@ -215,191 +179,150 @@ const UploadGalleryCard = memo(function UploadGalleryCard({
     onCollectEntry?.(entry)
   }, [entry, onCollectEntry])
 
-  const isMedalHuntCompact = showMedalHuntHint
 
   return (
     <article
-      className={`gallery-card${isMedalHuntCompact ? ' is-medal-hunt-compact' : ''}`}
+      className="gallery-viewer"
       style={cardPaletteStyle}
       data-image-mood={activePalette?.mood}
       data-image-palette-source={activePalette?.source}
     >
-      <button
-        type="button"
-        className="gallery-card-preview-shell"
-        data-gallery-action="preview"
-        data-gallery-entry-id={entry.id}
-        {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-card' }}
-        onClick={handleOpenDetails}
-        onKeyDown={handleActionKeyDown}
-        disabled={isDeleting}
-        aria-label={`Details zu ${difficultyLabel} vom ${completedAtLabel} anzeigen`}
-        data-app-tooltip="Galerie-Details, Laufverlauf und Replay-Optionen öffnen."
-        data-app-tooltip-align="start"
-      >
-        {representativeEntry.previewImage ? (
-          <img
-            src={representativeEntry.previewImage}
-            alt={`Gelöstes Puzzle ${difficultyLabel} vom ${completedAtLabel}`}
-            className="gallery-card-preview"
-          />
-        ) : (
-          <div className="gallery-card-preview-placeholder" aria-hidden="true">
-            <span className="gallery-card-preview-mark">Bild</span>
-          </div>
-        )}
-        {activePalette ? (
-          <span
-            className="gallery-card-palette"
-            aria-hidden="true"
-            data-app-tooltip={`Lokale Bildstimmung: ${activePalette.mood}.`}
-            data-app-tooltip-position="top"
-          >
-            <span className="gallery-card-palette-swatch gallery-card-palette-swatch-primary" />
-            <span className="gallery-card-palette-swatch gallery-card-palette-swatch-accent" />
-            <span className="gallery-card-palette-swatch gallery-card-palette-swatch-glow" />
-          </span>
-        ) : null}
-        {bestChallengeMedal ? (
-          <span
-            className={`gallery-card-challenge-medal is-${bestChallengeMedal}`}
-            aria-label={`Beste Challenge-Medaille: ${formatChallengeMedalLabel(bestChallengeMedal)}`}
-            data-app-tooltip={`${formatChallengeMedalLabel(bestChallengeMedal)} ist die beste Challenge-Medaille für dieses Motiv.`}
-            data-app-tooltip-position="top"
-          >
-            <Medal aria-hidden="true" size={18} strokeWidth={2.4} />
-          </span>
-        ) : null}
-      </button>
-
-      <div className="gallery-card-body">
-        <div
-          className={`gallery-card-medal-progress${medalProgress.currentMedal ? '' : ' is-empty'}`}
-          aria-label={medalProgress.label}
-          data-app-tooltip={medalProgress.label}
-          data-app-tooltip-position="top"
+      <div className="gallery-photo" onKeyDown={onNavigate}>
+        <button type="button" className="gallery-open"
+          data-gallery-action="preview"
+          data-gallery-entry-id={entry.id}
+          {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-viewer' }}
+          onClick={handleOpenDetails}
+          disabled={isDeleting}
+          aria-label={`Details zu ${difficultyLabel} vom ${completedAtLabel} anzeigen`}
+          data-app-tooltip="Galerie-Details, Laufverlauf und Replay-Optionen öffnen."
+          data-app-tooltip-align="start"
         >
-          <div className="gallery-card-medal-progress-head">
-            <span>Medaillen-Fortschritt</span>
-            <strong>
-              {medalProgress.currentMedal
-                ? formatChallengeMedalLabel(medalProgress.currentMedal)
-                : 'Noch keine'}
-            </strong>
+          {preview ? (
+            <img key={representativeEntry.id} src={preview} alt={`Gelöstes Puzzle ${difficultyLabel} vom ${completedAtLabel}`}
+              onError={() => setFailedImage(source)} />
+          ) : <ImageOff aria-hidden="true" />}
+          {activePalette ? (
+            <span
+              className="gallery-card-palette"
+              aria-hidden="true"
+              data-app-tooltip={`Lokale Bildstimmung: ${activePalette.mood}.`}
+              data-app-tooltip-position="top"
+            >
+              <span className="gallery-card-palette-swatch gallery-card-palette-swatch-primary" />
+              <span className="gallery-card-palette-swatch gallery-card-palette-swatch-accent" />
+              <span className="gallery-card-palette-swatch gallery-card-palette-swatch-glow" />
+            </span>
+          ) : null}
+        </button>
+        {onNavigate && <button type="button" className="gallery-prev" aria-label="Vorheriges Motiv" tabIndex={onPrevious ? 0 : -1} aria-disabled={!onPrevious} onClick={onPrevious}>
+          <ChevronLeft aria-hidden="true" />
+        </button>}
+        {onNavigate && <button type="button" className="gallery-next" aria-label="Nächstes Motiv" tabIndex={onNext ? 0 : -1} aria-disabled={!onNext} onClick={onNext}>
+          <ChevronRight aria-hidden="true" />
+        </button>}
+      </div>
+
+      <div className="gallery-caption">
+        <div className="gallery-metadata" key={entry.id} tabIndex={0} data-tab-actionable="true" role="region" aria-label="Motivinformationen">
+          <div className="gallery-headline">
+            <h4><i style={{ backgroundColor: STATS_DIFFICULTY_COLORS[level] }} />{difficultyLabel.replace('x', '×')}</h4>
+            {bestChallengeMedal && (
+              <strong aria-label={`Beste Challenge-Medaille: ${formatChallengeMedalLabel(bestChallengeMedal)}`}>
+                <span aria-hidden="true">{getChallengeMedalEmoji(bestChallengeMedal)}</span> {formatChallengeMedalLabel(bestChallengeMedal)}
+              </strong>
+            )}
           </div>
-          <div className="gallery-card-medal-progress-track" aria-hidden="true">
-            {medalProgress.stages.map((stage) => (
-              <span
-                key={stage.medal}
-                className={`gallery-card-medal-progress-stage is-${stage.medal} is-${stage.status}`}
-              >
+          <div className="gallery-facts">
+            <span>{runs} {runs === 1 ? 'Lauf' : 'Läufe'}</span>
+            <time dateTime={representativeEntry.completedAt} data-app-tooltip={completedAtLabel}>Zuletzt am {completedAtLabel.split(',')[0]}</time>
+          </div>
+          {showMedalHuntHint && (
+            <div className="gallery-hunt" aria-label={`Medaillen-Jagd: ${medalHuntRecommendation.label}. ${medalHuntRecommendation.detail}`}>
+              <div>
+                <strong>Jagd-Ziel</strong>
+                {medalHuntStatus.nextMedal && <span>{getChallengeMedalEmoji(medalHuntStatus.nextMedal)} {formatChallengeMedalLabel(medalHuntStatus.nextMedal)}</span>}
+                {huntGroupCount && <small>{huntGroupCount} {huntGroupCount === 1 ? 'Motiv' : 'Motive'}</small>}
+              </div>
+              <strong>{medalHuntRecommendation.label}</strong>
+              <p>{medalHuntRecommendation.detail}</p>
+            </div>
+          )}
+
+          {aiTags.length > 0 ? (
+            <div className="gallery-labels"><Tag aria-hidden="true" />
+              {aiTags.map((tag) => (
+                <button
+                  key={tag.label}
+                  type="button"
+                  data-gallery-action="tag"
+                  data-gallery-entry-id={entry.id}
+                  {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-viewer' }}
+                  onClick={() => onTagFilter?.(tag.label)}
+                  onKeyDown={handleActionKeyDown}
+                  disabled={isDeleting || !onTagFilter}
+                  data-app-tooltip={`Galerie nach #${tag.label} filtern.`}
+                  data-app-tooltip-position="top"
+                >
+                  #{tag.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          {collectionSuggestions.length > 0 ? (
+            <div className="gallery-card-ai-suggestions">
+              {collectionSuggestions.map(({ reason, collection, source }) => {
+                if (!collection) return null
+
+                const busyKey = `${entry.id}:${collection.id}`
+                const isBusy = suggestedCollectionBusyKey === busyKey
+                const isAiSuggestion = source === 'ai'
+
+                return (
+                  <button
+                    key={collection.id}
+                    type="button"
+                    className={`gallery-card-ai-suggestion${isAiSuggestion ? ' is-ai' : ' is-tag-match'}`}
+                    data-gallery-action="suggestion"
+                    data-gallery-entry-id={entry.id}
+                    data-suggestion-source={source}
+                    {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-viewer' }}
+                    aria-label={`${isAiSuggestion ? 'KI-Vorschlag' : 'Tag-Vorschlag'} ${collection.name}`}
+                    onClick={() => onAddSuggestedCollection?.(collection.id, entry, source)}
+                    onKeyDown={handleActionKeyDown}
+                    disabled={isDeleting || isBusy || !onAddSuggestedCollection}
+                    data-app-tooltip={reason || `Dieses Motiv zur Sammlung ${collection.name} hinzufügen.`}
+                    data-app-tooltip-position="top"
+                  >
+                    <UploadScreenIcon name="sparkles" className="gallery-card-action-icon" />
+                    {isAiSuggestion ? <span className="gallery-card-ai-suggestion-label">KI</span> : null}
+                    <span>{isBusy ? <BusyIndicator label="Sortiere ..." /> : collection.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="gallery-progress" role="img" aria-label={medalProgress.label} data-app-tooltip={medalProgress.label}>
+          <strong>Medaillen-Fortschritt</strong>
+          <div aria-hidden="true">
+            {medalProgress.stages.map(stage => (
+              <span key={stage.medal} className={stage.status}>
                 <span>{getChallengeMedalEmoji(stage.medal)}</span>
-                <small>{formatChallengeMedalLabel(stage.medal)}</small>
+                {stage.status !== 'completed' && stage.status !== 'current' && <LockKeyhole />}
               </span>
             ))}
           </div>
         </div>
 
-        {showMedalHuntHint ? (
-          <div
-            className={`gallery-card-medal-hunt is-${medalHuntRecommendation.tone}`}
-            aria-label={`Medaillen-Jagd: ${medalHuntRecommendation.label}. ${medalHuntRecommendation.detail}`}
-          >
-            <span className="gallery-card-medal-hunt-icon" aria-hidden="true">
-              {medalHuntStatus.nextMedal ? getChallengeMedalEmoji(medalHuntStatus.nextMedal) : '\u2713'}
-            </span>
-            <span className={`gallery-card-medal-hunt-copy${medalHuntStatus.nextMedal ? ' has-medal-target' : ''}`}>
-              <small>Jagd-Ziel</small>
-              <strong className="gallery-card-medal-hunt-title">
-                {medalHuntStatus.nextMedal ? (
-                  <span className="gallery-card-medal-hunt-medal">
-                    {formatChallengeMedalLabel(medalHuntStatus.nextMedal)}
-                  </span>
-                ) : null}
-                <span className="gallery-card-medal-hunt-goal">{medalHuntRecommendation.label}</span>
-              </strong>
-              <span className="gallery-card-medal-hunt-detail">{medalHuntRecommendation.detail}</span>
-            </span>
-          </div>
-        ) : null}
-
-        {aiTags.length > 0 || collectionSuggestions.length > 0 ? (
-          <div className="gallery-card-ai" aria-label="Tags und Sammlungsvorschläge">
-            <div className="gallery-card-run-count" aria-label={`Gesamtzahl der Läufe: ${totalSolveCountLabel}`}>
-              <UploadScreenIcon name="refreshCw" className="gallery-card-run-count-icon" />
-              <span>{totalSolveCountLabel}</span>
-            </div>
-
-            {aiTags.length > 0 ? (
-              <div className="gallery-card-ai-tags">
-                {aiTags.map((tag) => (
-                  <button
-                    key={tag.label}
-                    type="button"
-                    data-gallery-action="tag"
-                    data-gallery-entry-id={entry.id}
-                    {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-card' }}
-                    onClick={() => onTagFilter?.(tag.label)}
-                    onKeyDown={handleActionKeyDown}
-                    disabled={isDeleting || !onTagFilter}
-                    data-app-tooltip={`Galerie nach #${tag.label} filtern.`}
-                    data-app-tooltip-position="top"
-                  >
-                    #{tag.label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-
-            {!isMedalHuntCompact && collectionSuggestions.length > 0 ? (
-              <div className="gallery-card-ai-suggestions">
-                {collectionSuggestions.map(({ reason, collection, source }) => {
-                  if (!collection) return null
-
-                  const busyKey = `${entry.id}:${collection.id}`
-                  const isBusy = suggestedCollectionBusyKey === busyKey
-                  const isAiSuggestion = source === 'ai'
-
-                  return (
-                    <button
-                      key={collection.id}
-                      type="button"
-                      className={`gallery-card-ai-suggestion${isAiSuggestion ? ' is-ai' : ' is-tag-match'}`}
-                      data-gallery-action="suggestion"
-                      data-gallery-entry-id={entry.id}
-                      data-suggestion-source={source}
-                      {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-card' }}
-                      aria-label={`${isAiSuggestion ? 'KI-Vorschlag' : 'Tag-Vorschlag'} ${collection.name}`}
-                      onClick={() => onAddSuggestedCollection?.(collection.id, entry, source)}
-                      onKeyDown={handleActionKeyDown}
-                      disabled={isDeleting || isBusy || !onAddSuggestedCollection}
-                      data-app-tooltip={reason || `Dieses Motiv zur Sammlung ${collection.name} hinzufügen.`}
-                      data-app-tooltip-position="top"
-                    >
-                      <UploadScreenIcon name="sparkles" className="gallery-card-action-icon" />
-                      {isAiSuggestion ? <span className="gallery-card-ai-suggestion-label">KI</span> : null}
-                      <span>{isBusy ? <BusyIndicator label="Sortiere ..." /> : collection.name}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <div className="gallery-card-ai">
-            <div className="gallery-card-run-count" aria-label={`Gesamtzahl der Läufe: ${totalSolveCountLabel}`}>
-              <UploadScreenIcon name="refreshCw" className="gallery-card-run-count-icon" />
-              <span>{totalSolveCountLabel}</span>
-            </div>
-          </div>
-        )}
-
-        <div className="gallery-card-actions is-compact">
+        <div className="gallery-actions">
           <button
             type="button"
             data-gallery-action="details"
             data-gallery-entry-id={entry.id}
-            {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-card' }}
+            {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-viewer' }}
             onClick={handleOpenDetails}
             onKeyDown={handleActionKeyDown}
             disabled={isDeleting}
@@ -407,45 +330,52 @@ const UploadGalleryCard = memo(function UploadGalleryCard({
             data-app-tooltip="Laufdetails öffnen, Lauf vergleichen oder Motiv erneut spielen."
             data-app-tooltip-position="top"
           >
-            <UploadScreenIcon name="playCircle" className="gallery-card-action-icon" />
+            <ExternalLink aria-hidden="true" />
             <span>Laufdetails</span>
           </button>
-          {!isMedalHuntCompact ? (
-            <>
-              <button
-                type="button"
-                className="secondary"
-                data-gallery-action="collect"
-                data-gallery-entry-id={entry.id}
-                {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-card' }}
-                onClick={handleCollect}
-                onKeyDown={handleActionKeyDown}
-                disabled={isDeleting || !onCollectEntry}
-                aria-label={`Galerie-Bild ${difficultyLabel} vom ${completedAtLabel} zu einer Sammlung hinzufügen`}
-                data-app-tooltip="Motiv zu einer bestehenden oder neuen Sammlung hinzufügen."
-                data-app-tooltip-position="top"
-              >
-                <UploadScreenIcon name="folderHeart" className="gallery-card-action-icon" />
-                <span>Sammeln</span>
+          <button
+            type="button"
+            className="secondary"
+            data-gallery-action="collect"
+            data-gallery-entry-id={entry.id}
+            {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-viewer' }}
+            onClick={handleCollect}
+            onKeyDown={handleActionKeyDown}
+            disabled={isDeleting || !onCollectEntry}
+            aria-label={`Galerie-Bild ${difficultyLabel} vom ${completedAtLabel} zu einer Sammlung hinzufügen`}
+            data-app-tooltip="Motiv zu einer bestehenden oder neuen Sammlung hinzufügen."
+            data-app-tooltip-position="top"
+          >
+            <Layers aria-hidden="true" />
+            <span>Sammeln</span>
+          </button>
+          {onEditMotifTags && <button type="button" className="secondary" data-gallery-action="edit-tags"
+            data-gallery-entry-id={entry.id} onClick={() => onEditMotifTags(entry)}
+            onKeyDown={handleActionKeyDown} disabled={isDeleting} aria-haspopup="dialog"
+            aria-label="Tags für dieses Motiv bearbeiten" data-app-tooltip="Tags für dieses Motiv hinzufügen oder entfernen.">
+            <Tag aria-hidden="true" /><span>Tags</span>
+          </button>}
+          <div className="gallery-more" data-escape-disclosure={menuOpen} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setMenuEntry(null)
+          }} onKeyDown={event => {
+            if (event.key === 'Escape' && menuOpen) {
+              event.stopPropagation()
+              setMenuEntry(null)
+              moreRef.current?.focus()
+            }
+          }}>
+            <button type="button" ref={moreRef} data-gallery-action="more" data-gallery-entry-id={entry.id}
+              onKeyDown={handleActionKeyDown} aria-label="Weitere Motivaktionen" aria-expanded={menuOpen}
+              onClick={() => setMenuEntry(menuOpen ? null : entry.id)} disabled={isDeleting}>
+              <Ellipsis aria-hidden="true" />
+            </button>
+            {menuOpen && (
+              <button type="button" data-gallery-action="delete" data-gallery-entry-id={entry.id}
+                onClick={handleDelete} disabled={isDeleting} aria-label={`Galerie-Bild ${difficultyLabel} vom ${completedAtLabel} löschen`}>
+                <Trash2 aria-hidden="true" /> Motiv löschen
               </button>
-              <button
-                type="button"
-                className="secondary gallery-card-delete-button"
-                data-gallery-action="delete"
-                data-gallery-entry-id={entry.id}
-                {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.gallery-card' }}
-                onClick={handleDelete}
-                onKeyDown={handleActionKeyDown}
-                disabled={isDeleting}
-                aria-label={`Galerie-Bild ${difficultyLabel} vom ${completedAtLabel} löschen`}
-                data-app-tooltip="Galerie-Eintrag aus der lokalen Galerie löschen."
-                data-app-tooltip-position="top"
-              >
-                <UploadScreenIcon name="trash" className="gallery-card-action-icon" />
-                <span>{isDeleting ? <BusyIndicator label="Lösche ..." /> : 'Löschen'}</span>
-              </button>
-            </>
-          ) : null}
+            )}
+          </div>
         </div>
       </div>
     </article>

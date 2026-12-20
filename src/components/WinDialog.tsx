@@ -1,10 +1,11 @@
-import { useCallback, useId, useMemo, useRef, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { Medal, MousePointer2, Route, Sparkles, Target, Timer, Trophy } from 'lucide-react'
+import { useCallback, useLayoutEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { ArrowRightLeft, Check, ChevronDown, ChevronRight, Clock, Gem, House, LayoutGrid, RotateCw, Trophy } from 'lucide-react'
 import AnimatedButton from '../motion/AnimatedButton.tsx'
 import AnimatedDialog from '../motion/AnimatedDialog.tsx'
 import AnimatedReveal from '../motion/AnimatedReveal.tsx'
 import AnimatedStaggerGroup from '../motion/AnimatedStaggerGroup.tsx'
 import '../styles/components/windialog.css'
+import medalImage from '../assets/win-medal.webp'
 import {
   GalleryImageTag,
   GalleryChallengeTarget,
@@ -24,6 +25,8 @@ import {
   formatChallengeMedalLabel,
   getChallengeMedalExplanation,
   getChallengeMedalRank,
+  getChallengeGoldTargets,
+  getChallengeDiamondTargets,
   getNextChallengeMedalGoal,
   isChallengeCleanRun,
 } from '../utils/galleryChallenge.ts'
@@ -38,6 +41,7 @@ import {
 } from '../utils/puzzleRunComparison.ts'
 
 interface WinDialogProps {
+  image?: string | null
   stats: WinStats
   config: PuzzleConfig
   nextDifficultyLabel: string | null
@@ -229,6 +233,7 @@ function createAssistanceBadge(
 
 export default function WinDialog({
   stats,
+  image,
   config,
   nextDifficultyLabel,
   completionResult,
@@ -265,31 +270,23 @@ export default function WinDialog({
     : null
   const difficultyStats = completionResult?.difficultyStats ?? null
   const extraMoves = countExtraMoves(currentRun)
-  const finalBoardTileCount = config.rows * config.cols
-  const finalBoardStyle = {
-    '--win-board-rows': config.rows,
-    '--win-board-cols': config.cols,
-  } as CSSProperties
   const achievementBadges = [
     completionResult?.isNewBestTime ? 'Bestzeit' : null,
     completionResult?.isNewBestMoves ? 'Zug-Rekord' : null,
     completionResult?.isNewBestCleanMoves ? 'Clean-Rekord' : null,
   ].filter((badge): badge is string => badge !== null)
-  const hasAchievement = achievementBadges.length > 0
-  const challengeMovesDelta = challengeTarget ? stats.moves - challengeTarget.moves : null
-  const challengeTimeDelta = challengeTarget ? stats.time - challengeTarget.time : null
   const challengeMedalLabel = challengeMedal ? formatChallengeMedalLabel(challengeMedal) : null
   const isCleanChallengeRun = challengeTarget ? isChallengeCleanRun(stats) : false
   const challengeExplanation = challengeTarget
     ? challengeMode === 'soft'
       ? challengeQualificationResult === 'created-template'
-        ? 'Echte Vorlage erstellt. Keine Medaille, weil dieser Lauf erst der neue Massstab ist.'
+        ? 'Echte Vorlage erstellt. Keine Medaille, weil dieser Lauf erst der neue Maßstab ist.'
         : isCleanChallengeRun
           ? 'Noch keine Vorlage erstellt: Zeit und Züge haben das geschätzte Ziel nicht ausreichend unterboten.'
-          : `Dieser Lauf hätte ${challengeMedalLabel ?? 'eine Einstufung'} erreichen können, zählt mit Hilfe aber nur als Übung.`
+          : `Dieser Lauf zählt mit Hilfe als Übung. Für eine Vorlage musst du beide Ziele ohne Hilfe unterbieten.`
       : challengeMode === 'qualification'
         ? challengeQualificationResult === 'created-template'
-          ? 'Echte Vorlage erstellt. Qualifikationen vergeben keine Medaille; ab jetzt zählt der Medaillenlauf gegen deine Vorlage.'
+          ? 'Echte Vorlage erstellt. Qualifikationen vergeben keine Medaille. Ab jetzt zählt der Medaillenlauf gegen deine Vorlage.'
           : isCleanChallengeRun
             ? 'Qualifikation nicht geschafft: Zeit oder Züge haben das geschätzte Ziel nicht unterboten. Als Übung unter "Vor dem echten Ziel" gespeichert.'
             : 'Qualifikation nicht geschafft: Hilfe genutzt. Als Übung unter "Vor dem echten Ziel" gespeichert.'
@@ -332,7 +329,7 @@ export default function WinDialog({
         : challengeMode === 'soft'
           ? 'Vergleich gespeichert'
           : challengeMedalLabel
-            ? `${challengeMedalLabel}-Medaille`
+            ? `${challengeMedalLabel} gewonnen!`
             : 'Keine Medaille'
   const timeComparison = compareLowerIsBetterMetric(currentRun.time, previousRun?.time ?? null)
   const movesComparison = compareLowerIsBetterMetric(currentRun.moves, previousRun?.moves ?? null)
@@ -463,6 +460,33 @@ export default function WinDialog({
     }
   }, [])
 
+  const [expanded, setExpanded] = useState(false)
+  const comparisonButton = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (expanded) comparisonButton.current?.scrollIntoView?.({ block: 'start' })
+  }, [expanded])
+  const estimated = challengeMode === 'soft' || challengeMode === 'qualification'
+  const reference = challengeTarget ?? previousRun
+  const nextMedal = nextChallengeMedalGoal?.medal
+  const goal = !challengeTarget
+    ? difficultyStats && { time: difficultyStats.bestTime, moves: difficultyStats.bestMoves }
+    : nextMedal === 'diamond'
+      ? getChallengeDiamondTargets(challengeTarget)
+      : nextMedal === 'gold'
+        ? getChallengeGoldTargets(challengeTarget)
+        : nextMedal === 'silver'
+          ? { time: challengeTarget.time - 1, moves: challengeTarget.moves - 1 }
+          : null
+  const deltaTime = reference ? stats.time - reference.time : 0
+  const deltaMoves = reference ? stats.moves - reference.moves : 0
+  const improved = deltaTime <= 0 && deltaMoves <= 0 && (deltaTime < 0 || deltaMoves < 0)
+  const timeText = deltaTime === 0 ? 'Gleiche Zeit'
+    : `${formatCount(Math.abs(deltaTime), 'Sekunde', 'Sekunden')} ${deltaTime < 0 ? 'schneller' : 'langsamer'}`
+  const movesText = deltaMoves === 0 ? 'gleich viele Züge'
+    : `${formatCount(Math.abs(deltaMoves), 'Zug', 'Züge')} ${deltaMoves < 0 ? 'weniger' : 'mehr'}`
+  const referenceText = challengeTarget ? estimated ? 'die Schätzung' : 'die Vorlage' : 'im letzten Lauf'
+  const showDetails = Boolean(challengeTarget || comparisonCards.length)
+
   return (
     <AnimatedDialog
       overlayClassName="win-overlay"
@@ -474,237 +498,185 @@ export default function WinDialog({
       initialFocusRef={replayButtonRef}
       overlayDecoration={<WinParticleEffect selection={particleSelection} />}
     >
-      <AnimatedStaggerGroup level="medium">
-        <AnimatedReveal className="win-hero" interaction="surface" level="medium">
-          <div className="win-hero-aura" aria-hidden="true" />
-          <div className="win-hero-row">
-            <div className="win-icon-shell" aria-hidden="true">
-              {hasAchievement || challengeTarget ? (
-                <Trophy className="win-icon-symbol" strokeWidth={2.4} absoluteStrokeWidth />
-              ) : (
-                <Sparkles className="win-icon-symbol" strokeWidth={2.4} absoluteStrokeWidth />
-              )}
-            </div>
-            <div className="win-hero-copy">
-              <span className="win-kicker">Puzzle gelöst</span>
-              <h2 id="win-title">Gewonnen!</h2>
-              <p className="win-message">
-                Bild gelöst in {formatTime(stats.time)} und {stats.moves} Zügen.
-              </p>
-              <div className="win-hero-tags">
-                <span className="win-tag win-tag-accent">{difficultyLabel}</span>
-                <span className="win-tag">{formatAssistanceLabel(stats.assistanceMode)}</span>
-                {visualAidBadges.map((badge) => (
-                  <span key={badge} className="win-tag">
-                    {badge}
-                  </span>
-                ))}
-                {achievementBadges.map((badge) => (
-                  <span key={badge} className="win-tag win-tag-success">
-                    {badge}
-                  </span>
-                ))}
-                {challengeMedalLabel ? (
-                  <span className={`win-tag win-tag-challenge is-${challengeMedal}`}>
-                    Challenge: {challengeMedalLabel}
-                  </span>
+      <div className="win-content">
+        <header className="win-hero">
+          {image && <img className="win-motif" src={image} alt="" />}
+          {challengeMedal && challengeMedal !== 'diamond'
+            ? <img className={`win-award is-${challengeMedal}`} src={medalImage} alt="" />
+            : challengeMedal === 'diamond'
+              ? <Gem className="win-award" aria-hidden />
+              : <Trophy className="win-award" aria-hidden />}
+          <div>
+            <h2 id="win-title">{challengeTarget ? challengeSummaryTitle : 'Gewonnen!'}</h2>
+            <p>{difficultyLabel.replace('x', '×')} · {stats.assistanceMode === 'clean' ? 'Ohne Hilfe' : formatAssistanceLabel(stats.assistanceMode)}</p>
+          </div>
+        </header>
+        <table className="win-results" aria-label="Laufvergleich">
+          <thead>
+            <tr>
+              <th scope="col">Vergleich</th>
+              {reference && <th scope="col">{challengeTarget ? estimated ? 'Schätzung' : 'Vorlage' : 'Letzter Lauf'}</th>}
+              <th scope="col" className="win-current">Dein Lauf</th>
+              {goal && <th scope="col">
+                {nextMedal === 'diamond' && <Gem aria-hidden />}
+                {nextMedal ? `Für ${formatChallengeMedalLabel(nextMedal)}` : 'Bestwerte'}
+              </th>}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><Clock aria-hidden />Zeit</th>
+              {reference && <td>{formatTime(reference.time)}</td>}
+              <td className="win-current">{formatTime(stats.time)}</td>
+              {goal && <td>{goal.time == null ? '–' : formatTime(goal.time)}</td>}
+            </tr>
+            <tr>
+              <th scope="row"><ArrowRightLeft aria-hidden />Netto-Züge</th>
+              {reference && <td>{reference.moves}</td>}
+              <td className="win-current">{stats.moves}</td>
+              {goal && <td>{goal.moves ?? '–'}</td>}
+            </tr>
+          </tbody>
+        </table>
+        {reference && (
+          <p className={improved ? 'win-delta is-positive' : 'win-delta'}>
+            {improved && <Check aria-hidden strokeWidth={4} />}
+            {timeText} und {movesText} als {referenceText}.
+          </p>
+        )}
+        {nextChallengeMedalGoal && !goal && (
+          <p className="win-goal">
+            {nextMedal && <strong>Für {formatChallengeMedalLabel(nextMedal)}</strong>}
+            <span>{nextChallengeMedalGoal.label}</span>
+          </p>
+        )}
+        <div className="win-meta">
+          <span>{formatCount(stats.actionMoves, 'Aktion', 'Aktionen')} · {formatCount(extraMoves, 'Korrektur', 'Korrekturen')}</span>
+          {[...achievementBadges, ...visualAidBadges].map(badge => <strong key={badge}>{badge}</strong>)}
+          {showDetails && (
+            <button ref={comparisonButton} type="button" aria-expanded={expanded} aria-controls="win-details"
+              onClick={() => setExpanded(!expanded)}>
+              Stufenvergleich <ChevronDown aria-hidden />
+            </button>
+          )}
+        </div>
+        <div id="win-details" hidden={!expanded}>
+          {challengeTarget && (
+            <section className="win-breakdown">
+              <strong>{challengeSummaryKicker}</strong>
+              <p>{challengeExplanation}</p>
+              <strong>{challengeUpgradeLabel}</strong>
+              {goal && <p>{nextChallengeMedalGoal?.label}</p>}
+            </section>
+          )}
+          {comparisonCards.length > 0 ? (
+            <AnimatedReveal className="win-comparison" interaction="surface" level="medium">
+              <div className="win-comparison-head">
+                <p className="win-comparison-copy">
+                  Dieser Lauf gegen den zuletzt abgeschlossenen {difficultyLabel}-Lauf und deine persönlichen Rekorde auf dieser Stufe.
+                </p>
+                {challengeTarget && !estimated ? (
+                  <p className="win-comparison-context-note">
+                    Die Challenge-Vorlage wird oben separat verglichen und ist nicht die Referenz dieser Karten.
+                  </p>
                 ) : null}
               </div>
-            </div>
-            <div
-              className={`win-final-board${Math.max(config.rows, config.cols) >= 5 ? ' is-dense' : ''}`}
-              style={finalBoardStyle}
-              aria-hidden="true"
-            >
-              {Array.from({ length: finalBoardTileCount }, (_, index) => (
-                <span key={index} style={{ '--win-tile-index': index } as CSSProperties} />
-              ))}
-            </div>
-          </div>
-        </AnimatedReveal>
-
-        {challengeTarget ? (
-          <AnimatedReveal
-            className={`win-challenge-summary is-${challengeMedal ?? 'none'}`}
-            interaction="surface"
-            level="medium"
-          >
-            <div className="win-challenge-medal" aria-hidden="true">
-              {challengeMedal ? (
-                <Medal strokeWidth={2.2} absoluteStrokeWidth />
-              ) : (
-                <Target strokeWidth={2.2} absoluteStrokeWidth />
-              )}
-            </div>
-            <div className="win-challenge-copy">
-              <span className="win-kicker">
-                {challengeSummaryKicker}
-              </span>
-              <h3>{challengeSummaryTitle}</h3>
-              <p>{challengeExplanation}</p>
-              {challengeUpgradeLabel ? (
-                <span className="win-challenge-upgrade">{challengeUpgradeLabel}</span>
-              ) : null}
-            </div>
-            <div className="win-challenge-grid" aria-label="Vergleich mit der Challenge-Vorlage">
-              <span>Zeit</span>
-              <strong>{formatTime(stats.time)} / {formatTime(challengeTarget.time)}</strong>
-              <em>{challengeTimeDelta !== null && challengeTimeDelta < 0 ? `${Math.abs(challengeTimeDelta)} Sek. schneller` : challengeTimeDelta === 0 ? 'Gleichstand' : `${challengeTimeDelta} Sek. langsamer`}</em>
-              <span>Netto-Züge</span>
-              <strong>{stats.moves} / {challengeTarget.moves}</strong>
-              <em>{challengeMovesDelta !== null && challengeMovesDelta < 0 ? `${Math.abs(challengeMovesDelta)} weniger` : challengeMovesDelta === 0 ? 'Gleichstand' : `${challengeMovesDelta} mehr`}</em>
-            </div>
-            {nextChallengeMedalGoal ? (
-              <div className="win-challenge-next-goal">
-                <span>
-                  {nextChallengeMedalGoal.medal
-                    ? `Für ${formatChallengeMedalLabel(nextChallengeMedalGoal.medal)}`
-                    : 'Medaillenstatus'}
-                </span>
-                <strong>{nextChallengeMedalGoal.label}</strong>
-              </div>
-            ) : null}
-          </AnimatedReveal>
-        ) : null}
-
-        <AnimatedStaggerGroup className="stats-display" level="subtle">
-          <AnimatedReveal className="stat-item" interaction="surface" level="subtle">
-            <span className="stat-label">
-              <Route className="stat-icon" strokeWidth={2.2} absoluteStrokeWidth />
-              <span>Netto-Züge</span>
-            </span>
-            <span className="stat-value">{stats.moves}</span>
-          </AnimatedReveal>
-          <AnimatedReveal className="stat-item" interaction="surface" level="subtle">
-            <span className="stat-label">
-              <Timer className="stat-icon" strokeWidth={2.2} absoluteStrokeWidth />
-              <span>Zeit</span>
-            </span>
-            <span className="stat-value">{formatTime(stats.time)}</span>
-          </AnimatedReveal>
-          <AnimatedReveal className="stat-item" interaction="surface" level="subtle">
-            <span className="stat-label">
-              <MousePointer2 className="stat-icon" strokeWidth={2.2} absoluteStrokeWidth />
-              <span>Aktionen</span>
-            </span>
-            <span className="stat-value">{stats.actionMoves}</span>
-          </AnimatedReveal>
-          <AnimatedReveal className="stat-item" interaction="surface" level="subtle">
-            <span className="stat-label">
-              <Medal className="stat-icon" strokeWidth={2.2} absoluteStrokeWidth />
-              <span>Korrekturen</span>
-            </span>
-            <span className="stat-value">{extraMoves}</span>
-          </AnimatedReveal>
-        </AnimatedStaggerGroup>
-
-        {comparisonCards.length > 0 ? (
-          <AnimatedReveal className="win-comparison" interaction="surface" level="medium">
-            <div className="win-comparison-head">
-              <span className="win-kicker">Stufenvergleich</span>
-              <p className="win-comparison-copy">
-                Dieser Lauf gegen den zuletzt abgeschlossenen {difficultyLabel}-Lauf und deine persönlichen Rekorde auf dieser Stufe.
-              </p>
-              {challengeTarget ? (
-                <p className="win-comparison-context-note">
-                  Die Challenge-Vorlage wird oben separat verglichen und ist nicht die Referenz dieser Karten.
-                </p>
-              ) : null}
-            </div>
-            <AnimatedStaggerGroup className="win-comparison-grid" level="subtle">
-              {comparisonCards.map((card) => (
-                <AnimatedReveal
-                  key={card.label}
-                  className={`win-comparison-item${getToneClass(card.tone)}`}
-                  interaction="surface"
-                  level="subtle"
-                >
-                  <span className="win-comparison-label">{card.label}</span>
-                  <span className="win-comparison-value">{card.value}</span>
-                  {card.badges.length > 0 ? (
-                    <div className="win-comparison-badges">
-                      {card.badges.map((badge) => (
-                        <span
-                          key={badge.label}
-                          className={`win-comparison-badge${badge.tone === 'positive' ? ' is-positive' : badge.tone === 'negative' ? ' is-negative' : ''}`}
-                        >
-                          {badge.label}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  <p className="win-comparison-card-copy">{card.copy}</p>
-                </AnimatedReveal>
-              ))}
-            </AnimatedStaggerGroup>
-          </AnimatedReveal>
-        ) : null}
-
-        <AnimatedStaggerGroup className="win-actions" level="subtle">
-          <AnimatedButton
-            ref={replayButtonRef}
-            onClick={challengeQualificationResult === 'created-template' && onChallengeFollowUp
-              ? onChallengeFollowUp
-              : onReplaySameImage}
-            onKeyDown={handleActionKeyDown}
-            data-page-primary-focus="true"
-            data-win-dialog-action="true"
-            className="win-primary-btn"
-            data-app-tooltip={challengeQualificationResult === 'created-template' && onChallengeFollowUp
-              ? 'Neue echte Vorlage direkt als Medaillenlauf starten.'
-              : 'Gleiches Motiv erneut spielen und im Zuschnitt anpassen.'}
-            data-app-tooltip-position="top"
-            reveal
-            revealLevel="subtle"
-          >
-            {challengeQualificationResult === 'created-template' && onChallengeFollowUp
-              ? 'Jetzt Medaille jagen'
-              : 'Nochmal spielen'}
-          </AnimatedButton>
-          <AnimatedStaggerGroup className="win-actions-secondary" level="subtle">
-            <AnimatedButton
-              onClick={onNextDifficulty}
-              onKeyDown={handleActionKeyDown}
-              className="win-secondary-btn"
-              data-win-dialog-action="true"
-              disabled={!nextDifficultyLabel}
-              data-app-tooltip={nextDifficultyLabel ? `Nächste Schwierigkeit starten: ${nextDifficultyLabel}.` : 'Keine höhere Schwierigkeit verfügbar.'}
-              data-app-tooltip-position="top"
-              reveal
-              revealLevel="subtle"
-            >
-              {nextDifficultyLabel ? `Weiter: ${nextDifficultyLabel}` : 'Härteste Stufe'}
-            </AnimatedButton>
-            <AnimatedButton
-              onClick={onGoToSelectionScreen}
-              onKeyDown={handleActionKeyDown}
-              className="win-secondary-btn"
-              data-win-dialog-action="true"
-              data-app-tooltip="Zur Bildauswahl und den Datenbereichen wechseln."
-              data-app-tooltip-position="top"
-              reveal
-              revealLevel="subtle"
-            >
-              Zur Auswahl
-            </AnimatedButton>
-            <AnimatedButton
-              onClick={onChooseNewImage}
-              onKeyDown={handleActionKeyDown}
-              className="win-secondary-btn"
-              data-win-dialog-action="true"
-              data-app-tooltip="Zur Startseite der App wechseln."
-              data-app-tooltip-position="top"
-              reveal
-              revealLevel="subtle"
-            >
-              Zur Startseite
-            </AnimatedButton>
-          </AnimatedStaggerGroup>
-          <p id={keyboardHintId} className="win-actions-hint">
-            Tastatur: Tab, Shift+Tab, Pfeile, Pos1 und Ende wechseln zwischen den Aktionen.
-          </p>
-        </AnimatedStaggerGroup>
-      </AnimatedStaggerGroup>
+              <AnimatedStaggerGroup className="win-comparison-grid" level="subtle">
+                {comparisonCards.map((card) => (
+                  <AnimatedReveal
+                    key={card.label}
+                    className={`win-comparison-item${getToneClass(card.tone)}`}
+                    interaction="surface"
+                    level="subtle"
+                  >
+                    <span className="win-comparison-label">{card.label}</span>
+                    <span className="win-comparison-value">{card.value}</span>
+                    {card.badges.length > 0 ? (
+                      <div className="win-comparison-badges">
+                        {card.badges.map((badge) => (
+                          <span
+                            key={badge.label}
+                            className={`win-comparison-badge${badge.tone === 'positive' ? ' is-positive' : badge.tone === 'negative' ? ' is-negative' : ''}`}
+                          >
+                            {badge.label}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    <p className="win-comparison-card-copy">{card.copy}</p>
+                  </AnimatedReveal>
+                ))}
+              </AnimatedStaggerGroup>
+            </AnimatedReveal>
+          ) : null}
+        </div>
+      </div>
+      <div className="win-actions" role="group" aria-describedby={keyboardHintId}>
+        <AnimatedButton
+          onClick={onChooseNewImage}
+          onKeyDown={handleActionKeyDown}
+          className="win-secondary-btn"
+          data-win-dialog-action="true"
+          data-app-tooltip="Zur Startseite der App wechseln."
+          data-app-tooltip-position="top"
+          reveal
+          revealLevel="subtle"
+        >
+          <House aria-hidden />
+          Zur Startseite
+        </AnimatedButton>
+        <AnimatedButton
+          onClick={onGoToSelectionScreen}
+          onKeyDown={handleActionKeyDown}
+          className="win-secondary-btn"
+          data-win-dialog-action="true"
+          data-app-tooltip="Zur Bildauswahl und den Datenbereichen wechseln."
+          data-app-tooltip-position="top"
+          reveal
+          revealLevel="subtle"
+        >
+          <LayoutGrid aria-hidden />
+          Zur Auswahl
+        </AnimatedButton>
+        <AnimatedButton
+          onClick={onNextDifficulty}
+          onKeyDown={handleActionKeyDown}
+          className="win-secondary-btn"
+          data-win-dialog-action="true"
+          disabled={!nextDifficultyLabel}
+          data-app-tooltip={nextDifficultyLabel ? `Nächste Schwierigkeit starten: ${nextDifficultyLabel}.` : 'Keine höhere Schwierigkeit verfügbar.'}
+          data-app-tooltip-position="top"
+          reveal
+          revealLevel="subtle"
+        >
+          <ChevronRight aria-hidden />
+          {nextDifficultyLabel ? `Weiter: ${nextDifficultyLabel}` : 'Härteste Stufe'}
+        </AnimatedButton>
+        <AnimatedButton
+          ref={replayButtonRef}
+          onClick={challengeQualificationResult === 'created-template' && onChallengeFollowUp
+            ? onChallengeFollowUp
+            : onReplaySameImage}
+          onKeyDown={handleActionKeyDown}
+          data-page-primary-focus="true"
+          data-win-dialog-action="true"
+          className="win-primary-btn"
+          data-app-tooltip={challengeQualificationResult === 'created-template' && onChallengeFollowUp
+            ? 'Neue echte Vorlage direkt als Medaillenlauf starten.'
+            : 'Gleiches Motiv erneut spielen und im Zuschnitt anpassen.'}
+          data-app-tooltip-position="top"
+          reveal
+          revealLevel="subtle"
+        >
+          <RotateCw aria-hidden />
+          {challengeQualificationResult === 'created-template' && onChallengeFollowUp
+            ? 'Jetzt Medaille jagen'
+            : 'Nochmal spielen'}
+        </AnimatedButton>
+        <p id={keyboardHintId} className="win-actions-hint">
+          Tastatur: Tab, Shift+Tab, Pfeile, Pos1 und Ende wechseln zwischen den Aktionen.
+        </p>
+      </div>
     </AnimatedDialog>
   )
 }

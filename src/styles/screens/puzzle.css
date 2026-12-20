@@ -69,68 +69,6 @@
   animation: fadeZoomIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.puzzle-confirm-overlay {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  padding: 24px;
-  background: var(--overlay-bg);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  z-index: 1300;
-}
-
-.puzzle-confirm-dialog {
-  width: min(480px, 100%);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 28px 30px 26px;
-  border-radius: 28px;
-  border: 1px solid var(--glass-dialog-border);
-  background: var(--glass-dialog-bg);
-  box-shadow: var(--glass-dialog-shadow);
-  backdrop-filter: blur(var(--glass-dialog-blur)) saturate(150%);
-  -webkit-backdrop-filter: blur(var(--glass-dialog-blur)) saturate(150%);
-  animation: fadeZoomIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.puzzle-confirm-kicker {
-  color: var(--primary-color);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-
-.puzzle-confirm-dialog h3 {
-  margin: 0;
-  color: var(--text-main);
-  font-size: clamp(28px, 2.5vw, 34px);
-  line-height: 0.98;
-  font-weight: 900;
-}
-
-.puzzle-confirm-dialog p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-.puzzle-confirm-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 4px;
-}
-
-.puzzle-confirm-actions button {
-  width: 100%;
-}
-
 .puzzle-main-layout {
   position: relative;
   z-index: 1;
@@ -2935,13 +2873,7 @@
 }
 
 @media (max-width: 767px) {
-  .puzzle-confirm-dialog {
-    padding: 24px 22px 22px;
-  }
 
-  .puzzle-confirm-actions {
-    grid-template-columns: 1fr;
-  }
 
   .puzzle-wrapper {
     width: 100%;
@@ -3252,11 +3184,7 @@
     inset 0 0 0 2px color-mix(in srgb, var(--image-accent-solid) 72%, rgba(14, 165, 233, 0.84));
 }
 
-[data-theme="light"] .puzzle-confirm-dialog {
-  box-shadow:
-    var(--glass-dialog-shadow),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3);
-}
+
 
 
 [data-theme="light"] .puzzle-button-hotkey {

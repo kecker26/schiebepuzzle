@@ -1,3 +1,5 @@
+import { RotateCcw } from 'lucide-react'
+import { formatElapsedTime } from './puzzleScreenUtils.ts'
 import { useCallback, useRef, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
 import AnimatedDialog from '../../motion/AnimatedDialog.tsx'
@@ -5,12 +7,14 @@ import AnimatedReveal from '../../motion/AnimatedReveal.tsx'
 import AnimatedStaggerGroup from '../../motion/AnimatedStaggerGroup.tsx'
 
 interface PuzzleRestartConfirmDialogProps {
+  round?: { label: string; moves: number; elapsedTime: number }
   onCancel: () => void
   onConfirm: () => void
   confirmButtonRef: RefObject<HTMLButtonElement>
 }
 
 export default function PuzzleRestartConfirmDialog({
+  round,
   onCancel,
   onConfirm,
   confirmButtonRef,
@@ -68,7 +72,7 @@ export default function PuzzleRestartConfirmDialog({
   return (
     <AnimatedDialog
       overlayClassName="puzzle-confirm-overlay"
-      dialogClassName="puzzle-confirm-dialog"
+      dialogClassName="puzzle-confirm-dialog confirm-window"
       titleId="restart-confirm-title"
       descriptionId="restart-confirm-description"
       role="alertdialog"
@@ -81,15 +85,17 @@ export default function PuzzleRestartConfirmDialog({
     >
       <AnimatedStaggerGroup level="medium">
         <AnimatedReveal level="medium">
-          <span className="puzzle-confirm-kicker">Neustart</span>
+          <h3 id="restart-confirm-title"><RotateCcw aria-hidden="true" />Aktuelle Runde neu starten?</h3>
         </AnimatedReveal>
         <AnimatedReveal level="medium">
-          <h3 id="restart-confirm-title">Aktuelle Runde neu starten?</h3>
-        </AnimatedReveal>
-        <AnimatedReveal level="medium">
-          <p id="restart-confirm-description">
-            Der aktuelle Fortschritt wird verworfen. Das Puzzle wird mit demselben Bild neu gemischt.
-          </p>
+          <div className="confirm-body" id="restart-confirm-description">
+            {round && <div className="confirm-detail"><strong>{round.label}</strong>
+              <span>{round.moves === 1 ? '1 Zug' : `${round.moves} Züge`} · {formatElapsedTime(round.elapsedTime)}</span>
+            </div>}
+            <p>
+              Der aktuelle Fortschritt wird verworfen. Das Puzzle wird mit demselben Bild neu gemischt.
+            </p>
+          </div>
         </AnimatedReveal>
         <AnimatedStaggerGroup className="puzzle-confirm-actions" level="subtle">
           <AnimatedButton
@@ -106,6 +112,7 @@ export default function PuzzleRestartConfirmDialog({
             Abbrechen
           </AnimatedButton>
           <AnimatedButton
+            className="confirm-submit"
             onClick={onConfirm}
             onKeyDown={handleActionKeyDown}
             ref={confirmButtonRef}

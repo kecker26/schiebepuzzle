@@ -3,6 +3,9 @@ import App from './App.tsx'
 import { ThemeProvider } from './contexts/ThemeContext.tsx'
 import MotionProvider from './motion/MotionProvider.tsx'
 import './styles/index.css'
+import './styles/screens/start.css'
+import './styles/components/confirm-window.css'
+import './styles/components/feedback.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <ThemeProvider>

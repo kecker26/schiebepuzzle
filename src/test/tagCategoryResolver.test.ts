@@ -2,10 +2,30 @@ import { describe, expect, it } from 'vitest'
 import {
   normalizeTagCategoryKey,
   resolveTagCategory,
+  uniqueCategoryCatalog,
 } from '../services/tagCategories/tagCategoryResolver.ts'
 import type { TagCategoryCatalog } from '../services/tagCategories/tagCategoryTypes.ts'
 
 describe('tagCategoryResolver', () => {
+  it('groups duplicate category names and keeps references without changing stored IDs', () => {
+    const catalog: TagCategoryCatalog = {
+      categories: [
+        { id: 'test', label: 'Test', iconId: 'tree', keywords: ['Wald'] },
+        { id: 'test-2', label: ' test ', iconId: 'tags', keywords: ['Berg'] },
+      ],
+      assignments: [{
+        tagKey: 'see', categoryId: 'test-2', source: 'manual', confirmed: true,
+        confidence: 1, originalLabels: ['See'], updatedAt: '2026-06-06T12:00:00.000Z',
+      }],
+      lastUpdatedAt: null,
+    }
+    const result = uniqueCategoryCatalog(catalog)
+    expect(result.categories).toEqual([{ ...catalog.categories[0], keywords: ['Wald', 'Berg'] }])
+    expect(resolveTagCategory('See', result)).toMatchObject({ categoryId: 'test' })
+    expect(catalog.assignments[0].categoryId).toBe('test-2')
+    expect(catalog.categories).toHaveLength(2)
+  })
+
   it('normalizes German spellings and resolves exact static concepts', () => {
     expect(normalizeTagCategoryKey('  Schwaene! ')).toBe('schwaene')
     expect(resolveTagCategory('Schwan')).toMatchObject({

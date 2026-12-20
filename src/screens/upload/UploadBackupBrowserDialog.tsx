@@ -1,17 +1,17 @@
-import {
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type RefObject,
-  useCallback,
-  useRef,
-} from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
+import { AlertTriangle, Archive, Check, Folder, History, Image, Info, Layers, Trash2, Trophy, Upload, X } from 'lucide-react'
 import AnimatedDialog from '../../motion/AnimatedDialog.tsx'
-import AsyncStatusPanel from '../../motion/AsyncStatusPanel.tsx'
-import BusyIndicator from '../../motion/BusyIndicator.tsx'
-import { PuzzleDataBackupFile } from '../../types/index'
+import type { PuzzleDataBackupFile } from '../../types/index'
 
 interface UploadBackupBrowserDialogProps {
   backups: PuzzleDataBackupFile[]
+  initialMode?: 'save' | 'restore'
+  onSave?: () => void
+  onChangeMode?: () => void
+  exporting?: boolean
+  status?: string | null
+  error?: string | null
+  current?: { saves: number; wins: number; motifs: number; collections: number }
   isLoading: boolean
   deletingFileName: string | null
   onClose: () => void
@@ -43,10 +43,10 @@ function formatBackupSize(size: number): string {
   }
 
   if (size < 1024 * 1024) {
-    return `${(size / 1024).toFixed(1)} KB`
+    return `${(size / 1024).toFixed(1).replace('.', ',')} KB`
   }
 
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`
+  return `${(size / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`
 }
 
 function formatBackupMotifsCount(backup: PuzzleDataBackupFile): string {
@@ -55,217 +55,140 @@ function formatBackupMotifsCount(backup: PuzzleDataBackupFile): string {
 }
 
 export default function UploadBackupBrowserDialog({
-  backups,
-  isLoading,
-  deletingFileName,
-  onClose,
-  onDeleteBackup,
-  onSelectBackup,
-  restoreFocusFallbackRef,
-  paletteStyle,
+  backups, initialMode = 'restore', onSave, onChangeMode, exporting, current, error, status,
+  isLoading, deletingFileName, onClose, onDeleteBackup, onSelectBackup, restoreFocusFallbackRef, paletteStyle,
 }: UploadBackupBrowserDialogProps) {
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
-  const primaryActionRef = useRef<HTMLButtonElement>(null)
-  const canClose = !isLoading && deletingFileName === null
-  const initialFocusRef = !isLoading && backups.length > 0 ? primaryActionRef : closeButtonRef
-
-  const handleBackupActionKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
-      return
+  const [mode, setMode] = useState(initialMode)
+  const [selection, setSelection] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const close = useRef<HTMLButtonElement>(null)
+  const save = useRef<HTMLButtonElement>(null)
+  const remove = useRef<HTMLButtonElement>(null)
+  const busy = Boolean(exporting || isLoading || deletingFileName)
+  const saving = mode === 'save'
+  const selected = backups.find(item => item.fileName === selection) ?? backups[0]
+  const limit = backups[0]?.retentionLimit || 3
+  const oldest = backups[backups.length - 1]
+  const keyboardTarget = useRef<HTMLButtonElement>(null)
+  const focusSelection = useRef(false)
+  const focusSave = useRef(false)
+  useLayoutEffect(() => {
+    if (focusSave.current && !busy) {
+      focusSave.current = false
+      save.current?.focus()
     }
-
-    const currentButton = event.currentTarget
-    const action = currentButton.dataset.backupAction
-    const actionRow = currentButton.closest<HTMLElement>('.backup-browser-item-actions')
-    const list = currentButton.closest<HTMLElement>('.backup-browser-list')
-
-    if (!action || !actionRow || !list) {
-      return
+    if (focusSelection.current && !busy) {
+      focusSelection.current = false
+      const target = selected ? keyboardTarget.current : close.current
+      target?.focus()
     }
+  })
 
-    const siblingButtons = Array.from(
-      actionRow.querySelectorAll<HTMLButtonElement>('button:not([disabled])')
-    )
-    const sameActionButtons = Array.from(
-      list.querySelectorAll<HTMLButtonElement>(`button[data-backup-action="${action}"]:not([disabled])`)
-    )
-    const siblingIndex = siblingButtons.indexOf(currentButton)
-    const actionIndex = sameActionButtons.indexOf(currentButton)
-
-    const focusSiblingAtIndex = (nextIndex: number) => {
-      const targetButton = siblingButtons[nextIndex]
-      if (!targetButton) {
-        return
-      }
-
-      targetButton.focus({ preventScroll: true })
-      targetButton.scrollIntoView({
-        block: 'nearest',
-        inline: 'nearest',
-        behavior: 'auto',
-      })
+  const cancel = () => {
+    if (!confirmDelete) return onClose()
+    setConfirmDelete(false)
+    requestAnimationFrame(() => remove.current?.focus())
+  }
+  const navigate = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next: Record<string, number> = {
+      ArrowLeft: index - 1, ArrowUp: index - 1, ArrowRight: index + 1, ArrowDown: index + 1,
+      Home: 0, End: backups.length - 1,
     }
-
-    const focusSameActionAtIndex = (nextIndex: number) => {
-      const targetButton = sameActionButtons[nextIndex]
-      if (!targetButton) {
-        return
-      }
-
-      targetButton.focus({ preventScroll: true })
-      targetButton.scrollIntoView({
-        block: 'nearest',
-        inline: 'nearest',
-        behavior: 'auto',
-      })
-    }
-
-    switch (event.key) {
-      case 'ArrowLeft':
-        if (siblingIndex > 0) {
-          event.preventDefault()
-          focusSiblingAtIndex(siblingIndex - 1)
-        }
-        return
-      case 'ArrowRight':
-        if (siblingIndex >= 0 && siblingIndex < siblingButtons.length - 1) {
-          event.preventDefault()
-          focusSiblingAtIndex(siblingIndex + 1)
-        }
-        return
-      case 'ArrowUp':
-        if (actionIndex > 0) {
-          event.preventDefault()
-          focusSameActionAtIndex(actionIndex - 1)
-        }
-        return
-      case 'ArrowDown':
-        if (actionIndex >= 0 && actionIndex < sameActionButtons.length - 1) {
-          event.preventDefault()
-          focusSameActionAtIndex(actionIndex + 1)
-        }
-        return
-      case 'Home':
-        if (sameActionButtons.length > 0) {
-          event.preventDefault()
-          focusSameActionAtIndex(0)
-        }
-        return
-      case 'End':
-        if (sameActionButtons.length > 0) {
-          event.preventDefault()
-          focusSameActionAtIndex(sameActionButtons.length - 1)
-        }
-        return
-    }
-  }, [])
+    const target = next[event.key]
+    if (!backups[target] || event.altKey || event.ctrlKey || event.metaKey) return
+    event.preventDefault()
+    focusSelection.current = true
+    setSelection(backups[target].fileName)
+  }
 
   return (
-    <AnimatedDialog
-      overlayClassName="backup-browser-overlay"
-      dialogClassName="backup-browser-dialog"
-      titleId="backup-browser-title"
-      descriptionId="backup-browser-description"
-      onClose={canClose ? onClose : undefined}
-      closeOnEscape={canClose}
-      trapFocus
-      restoreFocus
-      restoreFocusFallbackRef={restoreFocusFallbackRef}
-      lockScroll
-      overlayStyle={paletteStyle}
-      initialFocusRef={initialFocusRef}
-    >
-      <div className="backup-browser-header">
-        <span className="upload-kicker">Backup-Ordner</span>
-        <h3 id="backup-browser-title">Backup importieren</h3>
-        <p id="backup-browser-description">
-          Hier werden nur die bereits vorhandenen Backup-Dateien der App angezeigt. Wähle ein Backup
-          aus, das du importieren möchtest.
-        </p>
-      </div>
-
-      <div className="backup-browser-list" role="list" aria-busy={isLoading}>
-        {isLoading ? (
-          <AsyncStatusPanel
-            compact
-            className="backup-browser-empty"
-            title="Verfügbare Backups werden geladen"
-            detail="Der lokale Backup-Ordner wird eingelesen."
-          />
-        ) : backups.length === 0 ? (
-          <div className="backup-browser-empty">
-            Im Backup-Ordner wurden noch keine importierbaren Backup-Dateien gefunden.
+    <AnimatedDialog overlayClassName="backup-browser-overlay" dialogClassName="backup-picker"
+      titleId="backup-browser-title" descriptionId="backup-browser-description"
+      onClose={busy ? undefined : cancel} closeOnEscape={!busy} trapFocus restoreFocus
+      restoreFocusFallbackRef={restoreFocusFallbackRef} lockScroll overlayStyle={paletteStyle}
+      initialFocusRef={saving ? save : selected ? keyboardTarget : close}>
+      <header>
+        <h3 id="backup-browser-title">Backups</h3>
+        <div className="backup-modes" role="group" aria-label="Backup-Aktion">
+          <button type="button" aria-pressed={saving} disabled={busy || confirmDelete || !onSave}
+            onClick={() => { setMode('save'); onChangeMode?.() }}><Upload /> Sichern</button>
+          <button type="button" aria-pressed={!saving} disabled={busy || confirmDelete}
+            onClick={() => { setMode('restore'); onChangeMode?.() }}><History /> Wiederherstellen</button>
+        </div>
+        <button ref={close} type="button" aria-label="Schließen" disabled={busy} onClick={onClose}><X /></button>
+      </header>
+      <section>
+        <h4 id="backup-browser-description">{saving ? 'Aktuellen Stand sichern' :
+          confirmDelete ? 'Dieses Backup wirklich löschen?' : 'Welchen Stand möchtest du wiederherstellen?'}</h4>
+        {saving && current ? (
+          <div className="backup-current">
+            <span><Folder />{current.saves} {current.saves === 1 ? 'Spielstand' : 'Spielstände'}</span>
+            <span><Trophy />{current.wins} {current.wins === 1 ? 'Sieg' : 'Siege'}</span>
+            <span><Image />{current.motifs} {current.motifs === 1 ? 'Motiv' : 'Motive'}</span>
+            <span><Layers />{current.collections} {current.collections === 1 ? 'Sammlung' : 'Sammlungen'}</span>
+            <p>Bilddaten, Tags und Kategorien werden mitgesichert.</p>
           </div>
+        ) : isLoading ? <p role="status">Lade Backups …</p> : selected ? (
+          <div className="backup-cards" role="group" aria-label="Lokale Backups">
+            {backups.map((item, index) => {
+              const active = selected.fileName === item.fileName
+              const stamp = formatBackupTimestamp(item.exportedAt ?? item.modifiedAt)
+              const [date, time] = stamp.split(', ')
+              return (
+                <button key={item.fileName} type="button" ref={active ? keyboardTarget : undefined}
+                  aria-pressed={active} disabled={busy || confirmDelete}
+                  onClick={() => setSelection(item.fileName)} onKeyDown={event => navigate(event, index)}
+                  data-app-tooltip={item.fileName + ' · Zuletzt gespeichert am ' + formatBackupTimestamp(item.modifiedAt)}>
+                  <span className="backup-badge">
+                    {index === 0 ? <small>Neuestes Backup</small> : item === oldest ? <small>Ältestes Backup</small> : null}
+                    {active && <Check aria-hidden="true" />}
+                  </span>
+                  <strong>{date}</strong>
+                  <span className="backup-time">{time && time + ' · '}{formatBackupSize(item.size)}</span>
+                  <span><Folder />{item.savedGamesCount} {item.savedGamesCount === 1 ? 'Spielstand' : 'Spielstände'}</span>
+                  <span><Trophy />{item.totalSolved} {item.totalSolved === 1 ? 'Sieg' : 'Siege'}</span>
+                  <span><Image />{formatBackupMotifsCount(item)}</span>
+                </button>
+              )
+            })}
+          </div>
+        ) : <p>Keine lokalen Backups vorhanden. Unter „Sichern“ kannst du das erste Backup erstellen.</p>}
+        {confirmDelete && selected ? (
+          <p role="alert" className="backup-warning"><AlertTriangle />{selected.fileName} wird endgültig gelöscht. Dein aktueller Spielstand bleibt erhalten.</p>
         ) : (
-          backups.map((backup) => (
-            <article key={backup.fileName} className="backup-browser-item" role="listitem">
-              <div className="backup-browser-item-copy">
-                <div className="backup-browser-item-header">
-                  <strong className="backup-browser-file-name">{backup.fileName}</strong>
-                </div>
-                <p className="backup-browser-item-text">
-                  Exportiert: {formatBackupTimestamp(backup.exportedAt)}
-                  <br />
-                  Zuletzt gespeichert: {formatBackupTimestamp(backup.modifiedAt)}
-                </p>
-                <div className="dashboard-inline-chips backup-browser-chips">
-                  <span className="saved-game-chip">{backup.savedGamesCount} Spielstände</span>
-                  <span className="saved-game-chip">{backup.totalSolved} Siege</span>
-                  <span className="saved-game-chip">{formatBackupMotifsCount(backup)}</span>
-                  <span className="saved-game-chip">{formatBackupSize(backup.size)}</span>
-                </div>
-              </div>
-
-              <div className="backup-browser-item-actions">
-                <button
-                  type="button"
-                  className="secondary"
-                  data-backup-action="delete"
-                  onClick={() => {
-                    onDeleteBackup(backup)
-                  }}
-                  onKeyDown={handleBackupActionKeyDown}
-                  disabled={isLoading || deletingFileName !== null}
-                  data-app-tooltip="Backup-Datei aus dem lokalen Backup-Ordner löschen."
-                  data-app-tooltip-position="top"
-                >
-                  {deletingFileName === backup.fileName ? <BusyIndicator label="Lösche ..." /> : 'Löschen'}
-                </button>
-                <button
-                  type="button"
-                  data-backup-action="select"
-                  data-page-primary-focus={!isLoading && backups[0]?.fileName === backup.fileName ? 'true' : undefined}
-                  ref={backups[0]?.fileName === backup.fileName ? primaryActionRef : undefined}
-                  onClick={() => {
-                    onSelectBackup(backup)
-                  }}
-                  onKeyDown={handleBackupActionKeyDown}
-                  disabled={isLoading || deletingFileName !== null}
-                  data-app-tooltip="Dieses Backup für den Import auswählen."
-                  data-app-tooltip-position="top"
-                >
-                  Auswählen
-                </button>
-              </div>
-            </article>
-          ))
+          <>
+            {!status && <p><Info />{oldest && backups.length >= limit
+              ? `Bei einem neuen Backup entfällt die älteste Sicherung vom ${formatBackupTimestamp(oldest.exportedAt ?? oldest.modifiedAt)}.`
+              : `${backups.length} von ${limit} lokalen Backups vorhanden.`}</p>}
+            {saving && !status && <p><Archive />Bei unveränderten Daten bleibt die vorhandene Sicherung erhalten.</p>}
+            {!saving && selected && <p className="backup-warning"><AlertTriangle />Die Wiederherstellung ersetzt deine aktuellen Daten.</p>}
+            {error ? <p role="alert">{error}</p> : status && <p role="status">{status}</p>}
+          </>
         )}
-      </div>
-
-      <div className="backup-browser-actions">
-        <button
-          ref={closeButtonRef}
-          type="button"
-          className="secondary"
-          data-page-primary-focus={!isLoading && backups.length === 0 ? 'true' : undefined}
-          onClick={onClose}
-          disabled={!canClose}
-          data-app-tooltip="Backup-Auswahl schließen."
-          data-app-tooltip-position="top"
-        >
-          Schließen
-        </button>
-      </div>
+      </section>
+      <footer>
+        {!saving && selected && !confirmDelete && (
+          <button type="button" className="backup-trash" ref={remove} disabled={busy}
+            onClick={() => setConfirmDelete(true)}><Trash2 />{deletingFileName ? 'Lösche …' : 'Backup löschen'}</button>
+        )}
+        <button type="button" disabled={busy} className="backup-cancel" onClick={cancel}
+          autoFocus={confirmDelete} key={String(confirmDelete)}>Abbrechen</button>
+        {saving ? (
+          <button ref={save} type="button" className="backup-primary" disabled={busy} onClick={() => { focusSave.current = true; onSave?.() }}>
+            {exporting ? 'Sichere …' : 'Backup erstellen'}
+          </button>
+        ) : selected && (confirmDelete ? (
+          <button type="button" className="backup-trash" disabled={busy} onClick={() => {
+            setConfirmDelete(false)
+            focusSelection.current = true
+            onDeleteBackup(selected)
+          }}>Endgültig löschen</button>
+        ) : (
+          <button type="button" className="backup-primary" disabled={busy} onClick={() => onSelectBackup(selected)}>
+            {formatBackupTimestamp(selected.exportedAt ?? selected.modifiedAt).split(', ')[0]} prüfen
+          </button>
+        ))}
+      </footer>
     </AnimatedDialog>
   )
 }

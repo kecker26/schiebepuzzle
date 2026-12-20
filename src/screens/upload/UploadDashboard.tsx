@@ -1,3 +1,4 @@
+import type { SaveTitleActions } from '../../app/useSaveTitles.ts'
 import {
   PuzzleCompletionRecord,
   PuzzleDifficultyStats,
@@ -8,7 +9,6 @@ import {
 } from '../../types/index'
 import { motion } from 'motion/react'
 import {
-  startTransition,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
@@ -16,17 +16,18 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Info } from 'lucide-react'
-import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
+import { CalendarDays, Clock, Info } from 'lucide-react'
 import { isEditableTarget } from '../../app/keyboardShortcutUtils.ts'
 import UploadScreenIcon, { type UploadScreenIconName } from '../../components/UploadScreenIcon.tsx'
+import StartScreenBrand from '../../components/StartScreenBrand.tsx'
+import { getTopUiLayerElement } from '../../motion/uiLayerStack.ts'
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
 import AnimatedSwapPane from '../../motion/AnimatedSwapPane.tsx'
 import AnimatedWorkspaceWindow from '../../motion/AnimatedWorkspaceWindow.tsx'
 import SpringNumber from '../../motion/SpringNumber.tsx'
 import { getStaggerContainerVariants, getStaggerItemVariants } from '../../motion/variants.ts'
 import { useReducedMotionPreference } from '../../motion/useReducedMotionPreference.ts'
-import { DIFFICULTY_OPTIONS, formatDifficultyLabel, formatPuzzleSize } from '../../utils/puzzleDifficulty.ts'
+import { DIFFICULTY_OPTIONS, formatDifficultyLabel } from '../../utils/puzzleDifficulty.ts'
 import UploadGalleryPanel from './UploadGalleryPanel.tsx'
 import UploadCollectionsPanel from './UploadCollectionsPanel.tsx'
 import { getTagCollectionImageRemovals } from './galleryTagCollectionSync.ts'
@@ -45,15 +46,17 @@ import {
   formatDuration,
   formatTime,
   getLatestGalleryEntry,
-  getLatestSavedGame,
 } from './uploadUtils.ts'
 import type { GalleryReplayRequestHandler } from './galleryReplayRequest.ts'
 
 interface UploadDashboardProps {
+  onHome?: () => void
+  workspaceToolbarRef?: (host: HTMLDivElement | null) => void
   activeWindow: Exclude<UploadWorkspaceWindow, 'start'>
   galleryResetRequestId?: number | null
   commandRequest?: UploadCommandRequest | null
   paletteStyle?: CSSProperties
+  saveTitles?: SaveTitleActions
   savedGames: SavedGameSummary[]
   savedGamesCount: number
   loadingSaveId: string | null
@@ -121,10 +124,13 @@ function getDashboardMetricIconName(label: string): UploadScreenIconName {
 }
 
 export default function UploadDashboard({
+  onHome,
+  workspaceToolbarRef,
   activeWindow,
   galleryResetRequestId = null,
   commandRequest,
   paletteStyle,
+  saveTitles,
   savedGames,
   savedGamesCount,
   loadingSaveId,
@@ -167,7 +173,6 @@ export default function UploadDashboard({
   onDeleteRequest,
   onDeleteAllRequest,
 }: UploadDashboardProps) {
-  const [statsViewReloadKey, setStatsViewReloadKey] = useState(0)
   const [statsVisualView, setStatsVisualView] = useState<VisualStatsView>('overview')
   const [requestedGalleryTagFilterLabel, setRequestedGalleryTagFilterLabel] = useState<string | null>(null)
   const [consumedGalleryCommandRequestId, setConsumedGalleryCommandRequestId] = useState<number | null>(null)
@@ -179,7 +184,6 @@ export default function UploadDashboard({
   const savedGamesPrimaryActionRef = useRef<HTMLButtonElement>(null)
   const galleryPrimaryFilterRef = useRef<HTMLSelectElement>(null)
   const collectionsPrimaryActionRef = useRef<HTMLButtonElement>(null)
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
   const statsPrimaryActionRef = useRef<HTMLButtonElement>(null)
   const standardDifficultyStats: Array<{
     option: DifficultyOption
@@ -191,7 +195,6 @@ export default function UploadDashboard({
     ) ?? null,
   }))
 
-  const latestSavedGame = getLatestSavedGame(savedGames)
   const galleryEntries = gallery?.entries ?? []
   const galleryEntriesCount = gallery?.totalEntries ?? galleryEntries.length
   const galleryCardCount = countUniqueGalleryEntries(galleryEntries)
@@ -201,12 +204,7 @@ export default function UploadDashboard({
   const galleryProfiledCount = galleryEntries.filter((entry) => entry.hasDetailedProfile).length
   const collectionsCount = collections.length
   const collectedImageCount = collections.reduce((sum, collection) => sum + collection.imageIds.length, 0)
-  const savedGamesTotalTime = savedGames.reduce((sum, save) => sum + save.elapsedTime, 0)
-  const savedGamesTotalMoves = savedGames.reduce((sum, save) => sum + save.moves, 0)
-  const savedGamesDifficultySpread = new Set(savedGames.map((save) => `${save.config.rows}x${save.config.cols}`)).size
-  const latestSavedLabel = latestSavedGame ? formatDate(latestSavedGame.updatedAt) : 'Noch kein Spielstand'
   const statsUpdatedLabel = stats?.lastUpdatedAt ? formatDate(stats.lastUpdatedAt) : 'Noch keine Statistikdaten'
-  const latestGalleryLabel = latestGalleryEntry ? formatDate(latestGalleryEntry.completedAt) : 'Noch kein Galerie-Eintrag'
   const isStatsWindow = activeWindow === 'stats'
   const isGalleryWindow = activeWindow === 'gallery'
   const isCollectionsWindow = activeWindow === 'collections'
@@ -259,6 +257,7 @@ export default function UploadDashboard({
   const resetWorkspaceScrollPosition = useCallback((behavior: ScrollBehavior = 'auto') => {
     const overlay = document.querySelector('.workspace-window-overlay')
     const shell = document.querySelector('.workspace-window-shell')
+    shell?.querySelector<HTMLElement>('.stats-visual-panel-swap')?.scrollTo({ top: 0, left: 0, behavior })
 
     if (overlay instanceof HTMLElement) {
       overlay.scrollTo({ top: 0, left: 0, behavior })
@@ -268,14 +267,6 @@ export default function UploadDashboard({
       shell.scrollTo({ top: 0, left: 0, behavior })
     }
   }, [])
-
-  const handleReloadStatsView = () => {
-    resetWorkspaceScrollPosition(shouldReduceMotion ? 'auto' : 'smooth')
-
-    startTransition(() => {
-      setStatsViewReloadKey((current) => current + 1)
-    })
-  }
 
   const handleScrollToWorkspaceStart = useCallback(() => {
     resetWorkspaceScrollPosition(shouldReduceMotion ? 'auto' : 'smooth')
@@ -371,6 +362,12 @@ export default function UploadDashboard({
       return
     }
 
+    if (target instanceof HTMLElement && target.closest('.stats-footer')) {
+      event.preventDefault()
+      startNavButtonRef.current?.focus()
+      return
+    }
+
     const targetSummaryButton =
       target instanceof HTMLElement
         ? target.closest<HTMLButtonElement>('.stats-report-section-summary')
@@ -391,7 +388,7 @@ export default function UploadDashboard({
     const lastSection =
       lastSummaryButton.closest<HTMLElement>('.stats-report-section, .stats-report-section-collapsible')
       ?? lastSummaryButton
-    const overlay = lastSection.closest<HTMLElement>('.workspace-window-overlay')
+    const overlay = lastSection.closest<HTMLElement>('.stats-visual-panel-swap, .workspace-window-overlay')
 
     event.preventDefault()
     lastSummaryButton.focus({ preventScroll: true })
@@ -490,7 +487,8 @@ export default function UploadDashboard({
       }
 
       const firstNavButton = startNavButtonRef.current
-      if (!firstNavButton?.isConnected) {
+      const layer = getTopUiLayerElement()
+      if (!firstNavButton?.isConnected || (layer && !layer.contains(firstNavButton))) {
         return
       }
 
@@ -582,10 +580,13 @@ export default function UploadDashboard({
   const workspaceSideNav = (
     <UploadWorkspaceSideNav
       activeWindow={activeWindow}
+      onFocusCurrent={() => (isCollectionsWindow ? collectionsPrimaryActionRef : isGalleryWindow ? galleryPrimaryFilterRef : isStatsWindow ? statsPrimaryActionRef : savedGamesPrimaryActionRef).current?.focus()}
       savedGamesCount={savedGamesCount}
       statsTotalSolved={stats?.totalSolved ?? 0}
       galleryCardCount={galleryCardCount}
+      gallerySolveCount={galleryEntriesCount}
       collectionsCount={collectionsCount}
+      collectedImageCount={collectedImageCount}
       startNavButtonRef={startNavButtonRef}
       savedGamesNavButtonRef={savedGamesNavButtonRef}
       statsNavButtonRef={statsNavButtonRef}
@@ -597,31 +598,10 @@ export default function UploadDashboard({
     />
   )
 
-  let title = 'Spielstände'
-  let copy = 'Offene Partien fortsetzen oder nicht mehr benötigte Spielstände löschen.'
-  let kicker = 'Fortsetzen'
-
-  if (isStatsWindow) {
-    title = 'Statistik'
-    copy = 'Siege, Rekorde und Verläufe vergleichen.'
-    kicker = 'Auswertung'
-  }
-
-  if (isGalleryWindow) {
-    title = 'Galerie'
-    copy = 'Gelöste Motive, Laufdaten und Medaillen durchsuchen.'
-    kicker = 'Rückblick'
-  }
-
-  if (isCollectionsWindow) {
-    title = 'Sammlungen'
-    copy = 'Gelöste Motive in eigenen Gruppen organisieren und erneut spielen.'
-    kicker = 'Favoriten'
-  }
 
   return (
     <AnimatedWorkspaceWindow
-      overlayClassName="workspace-window-overlay"
+      overlayClassName={`workspace-window-overlay saves-screen${isStatsWindow ? ' stats-screen' : ''}${isGalleryWindow ? ' gallery-screen' : ''}`}
       shellClassName={workspaceShellClassName}
       titleId="workspace-window-title"
       descriptionId="workspace-window-copy"
@@ -650,45 +630,18 @@ export default function UploadDashboard({
           exit="exit"
           onKeyDownCapture={handleStatsWindowKeyDownCapture}
         >
-          <motion.header className="workspace-window-header" variants={staggerItemVariants}>
-            <div className="workspace-window-heading">
-              <span className="upload-kicker">{kicker}</span>
-              <h2 id="workspace-window-title" className="workspace-window-title">
-                {title}
-              </h2>
-              <p id="workspace-window-copy" className="workspace-window-copy">
-                {copy}
-              </p>
-            </div>
+          <div className="saves-topbar">
+            <StartScreenBrand onHome={onHome} />
+            <div ref={workspaceToolbarRef} />
+          </div>
+          {workspaceSideNav}
 
-            <div className="workspace-window-header-actions">
-              <div className="workspace-window-status-row" aria-label="Fensterstatus">
-                {isStatsWindow ? (
-                  <>
-                    <span className="workspace-window-status">{stats?.totalSolved ?? 0} Siege</span>
-                    <span className="workspace-window-status">Aktualisiert {statsUpdatedLabel}</span>
-                  </>
-                ) : isGalleryWindow ? (
-                  <>
-                    <span className="workspace-window-status">{galleryCardCount} Motive</span>
-                    <span className="workspace-window-status">{formatGallerySolveCount(galleryEntriesCount)}</span>
-                    <span className="workspace-window-status">Letzter Sieg {latestGalleryLabel}</span>
-                  </>
-                ) : isCollectionsWindow ? (
-                  <>
-                    <span className="workspace-window-status">{collectionsCount} Sammlungen</span>
-                    <span className="workspace-window-status">{collectedImageCount} Motive</span>
-                  </>
-                ) : (
-                  <>
-                    <span className="workspace-window-status">{savedGamesCount} Spielstände</span>
-                    <span className="workspace-window-status">Neuester Stand {latestSavedLabel}</span>
-                  </>
-                )}
-              </div>
-
-              <div className="workspace-window-header-buttons" onKeyDown={handleDirectionalFocusNavigation}>
-                {isStatsWindow && (
+          {isStatsWindow ? (
+            <UploadStatsReport
+              footer={
+                <footer className="stats-footer">
+                  <span><CalendarDays aria-hidden="true" />{stats?.activeDays ?? 0} {stats?.activeDays === 1 ? 'aktiver Tag' : 'aktive Tage'}</span>
+                  <span><Clock aria-hidden="true" />{formatDuration(stats?.totalTime ?? 0)} Spielzeit</span>
                   <AnimatedButton
                     className="secondary workspace-window-reset"
                     onClick={onRequestStatsReset}
@@ -701,43 +654,18 @@ export default function UploadDashboard({
                     <UploadScreenIcon name="trash" />
                     Statistik löschen
                   </AnimatedButton>
-                )}
-                {isGalleryWindow && (
-                  <AnimatedButton
-                    className="secondary workspace-window-reset"
-                    onClick={onRequestGalleryReset}
-                    disabled={!hasGalleryEntries || isLoadingGallery}
-                    busy={isResettingGallery}
-                    busyLabel="Lösche Galerie ..."
-                    data-app-tooltip="Galerie gelöster Motive löschen. Spielstände bleiben separat."
-                    data-app-tooltip-position="top"
-                  >
-                    <UploadScreenIcon name="trash" />
-                    Galerie löschen
-                  </AnimatedButton>
-                )}
-                <AnimatedButton
-                  ref={closeButtonRef}
-                  className="secondary workspace-window-close"
-                  onClick={handleReturnToStart}
-                  data-app-tooltip="Fenster schließen und zur Auswahl zurückkehren."
-                  data-app-tooltip-position="top"
-                >
-                  <UploadScreenIcon name="x" />
-                  Schließen
-                </AnimatedButton>
-              </div>
-            </div>
-          </motion.header>
-
-          {isStatsWindow ? (
-            <motion.div
-              key={`stats-view-${statsViewReloadKey}`}
-              className="workspace-window-body workspace-window-body-stats"
-              variants={staggerItemVariants}
-            >
-              <div className="workspace-window-layout workspace-window-layout-stats">
-                <motion.div className="workspace-window-main" variants={staggerItemVariants}>
+                </footer>
+              }
+              summary={
+                <>
+                  <div className="stats-balance">
+                    <span>Aktualisiert {statsUpdatedLabel}</span>
+                    <span>{stats?.totalMoves ?? 0} Netto-Züge</span>
+                    <span>Streak {stats?.currentStreak ?? 0}</span>
+                    {latestCompletion && (
+                      <span>Zuletzt gelöst am {formatDate(latestCompletion.completedAt)} · {formatDifficultyLabel(latestCompletion.config)}</span>
+                    )}
+                  </div>
                   <motion.div className="stats-compact-kpis" variants={staggerContainerVariants}>
                     {topStats.map((item) => (
                       <motion.div
@@ -771,285 +699,121 @@ export default function UploadDashboard({
                       </motion.div>
                     ))}
                   </motion.div>
-
-                  <motion.div variants={staggerItemVariants}>
-                    <UploadStatsReport
-                      primaryFocusRef={statsPrimaryActionRef}
-                      isLoadingStats={isLoadingStats}
-                      stats={stats}
-                      gallery={gallery}
-                      latestCompletion={latestCompletion}
-                      favoriteDifficulty={favoriteDifficulty}
-                      fastestDifficulty={fastestDifficulty}
-                      completionHistory={completionHistory}
-                      filteredHistory={filteredHistory}
-                      historyFilter={historyFilter}
-                      historyFilterOptions={historyFilterOptions}
-                      standardDifficultyStats={standardDifficultyStats}
-                      onHistoryFilterChange={onHistoryFilterChange}
-                      onReloadView={handleReloadStatsView}
-                      onBackToStart={handleReturnToStart}
-                      activeVisualView={statsVisualView}
-                      onActiveVisualViewChange={setStatsVisualView}
-                      collections={collections}
-                      isLoadingCollections={isLoadingCollections}
-                      onReplayGalleryEntry={onReplayGalleryEntry}
-                      onOpenGalleryTagFilter={handleOpenGalleryTagFilter}
-                      onFetchRandomImage={onFetchRandomImage}
-                      onEditGalleryEntryTags={handleEditGalleryEntryTags}
-                      onRetryGalleryTagging={onRetryGalleryTagging}
-                      onCreateCollection={onCreateImageCollection}
-                      onAddCollectionImages={onAddImageCollectionImages}
-                    />
-                  </motion.div>
-                </motion.div>
-
-                <motion.aside className="workspace-window-aside" variants={staggerContainerVariants}>
-                  {workspaceSideNav}
-
-                  <motion.article className="workspace-window-card" variants={staggerItemVariants}>
-                    <span className="saved-games-kicker">Überblick</span>
-                    <strong className="workspace-window-card-title">Deine Bilanz</strong>
-                    <p className="workspace-window-card-copy">
-                      {stats && stats.totalSolved > 0
-                        ? `${stats.totalSolved} Siege mit ${formatDuration(stats.totalTime)} Gesamtspielzeit und ${stats.totalMoves} Netto-Zügen.`
-                        : 'Nach dem ersten Sieg erscheinen hier Gesamtzeit, Züge und Streaks als schnelle Einordnung.'}
-                    </p>
-                    <div className="dashboard-inline-chips">
-                      <span className="saved-game-chip">{stats?.totalSolved ?? 0} Siege</span>
-                      <span className="saved-game-chip">{formatDuration(stats?.totalTime ?? 0)}</span>
-                      <span className="saved-game-chip">{stats?.activeDays ?? 0} Tage</span>
-                    </div>
-                  </motion.article>
-
-                  <motion.article className="workspace-window-card" variants={staggerItemVariants}>
-                    <span className="saved-games-kicker">Zuletzt gelöst</span>
-                    {latestCompletion ? (
-                      <>
-                        <strong className="workspace-window-card-title">{formatDifficultyLabel(latestCompletion.config)}</strong>
-                        <p className="workspace-window-card-copy">
-                          Letzter Sieg am {formatDate(latestCompletion.completedAt)} mit {formatTime(latestCompletion.time)} und {latestCompletion.moves} Netto-Zügen.
-                        </p>
-                        <div className="dashboard-inline-chips">
-                          <span className="saved-game-chip">{formatPuzzleSize(latestCompletion.config)}</span>
-                          <span className="saved-game-chip">{formatTime(latestCompletion.time)}</span>
-                          <span className="saved-game-chip">Streak {stats?.currentStreak ?? 0}</span>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <strong className="workspace-window-card-title">Noch kein Lauf</strong>
-                        <p className="workspace-window-card-copy">
-                          Löse ein Puzzle und der neueste Lauf bleibt hier neben der Navigation sichtbar.
-                        </p>
-                      </>
-                    )}
-                  </motion.article>
-                </motion.aside>
-              </div>
-            </motion.div>
+                </>
+              }
+              primaryFocusRef={statsPrimaryActionRef}
+              isLoadingStats={isLoadingStats}
+              stats={stats}
+              gallery={gallery}
+              latestCompletion={latestCompletion}
+              favoriteDifficulty={favoriteDifficulty}
+              fastestDifficulty={fastestDifficulty}
+              completionHistory={completionHistory}
+              filteredHistory={filteredHistory}
+              historyFilter={historyFilter}
+              historyFilterOptions={historyFilterOptions}
+              standardDifficultyStats={standardDifficultyStats}
+              onHistoryFilterChange={onHistoryFilterChange}
+              onBackToStart={handleReturnToStart}
+              onReloadView={handleScrollToWorkspaceStart}
+              activeVisualView={statsVisualView}
+              onActiveVisualViewChange={setStatsVisualView}
+              collections={collections}
+              isLoadingCollections={isLoadingCollections}
+              onReplayGalleryEntry={onReplayGalleryEntry}
+              onOpenGalleryTagFilter={handleOpenGalleryTagFilter}
+              onFetchRandomImage={onFetchRandomImage}
+              onEditGalleryEntryTags={handleEditGalleryEntryTags}
+              onRetryGalleryTagging={onRetryGalleryTagging}
+              onCreateCollection={onCreateImageCollection}
+              onAddCollectionImages={onAddImageCollectionImages}
+            />
           ) : isGalleryWindow ? (
-            <motion.div className="workspace-window-body workspace-window-body-gallery" variants={staggerItemVariants}>
-              <div className="workspace-window-layout workspace-window-layout-gallery">
-                <motion.div className="workspace-window-main" variants={staggerItemVariants}>
-                  <div className="dashboard-panel workspace-window-panel workspace-window-panel-gallery">
-                    <UploadGalleryPanel
-                      primaryFilterRef={galleryPrimaryFilterRef}
-                      gallery={gallery}
-                      collections={collections}
-                      isLoadingGallery={isLoadingGallery}
-                      isLoadingCollections={isLoadingCollections}
-                      onReplayEntry={onReplayGalleryEntry}
-                      onFetchRandomImage={onFetchRandomImage}
-                      requestedTagFilterLabel={requestedGalleryTagFilterLabel}
-                      resetGalleryViewId={galleryResetRequestId}
-                      requestedMedalFilter={galleryCommandRequest?.medalFilter ?? null}
-                      requestedMedalFilterId={galleryCommandRequest?.medalFilter ? galleryCommandRequest.id : null}
-                      requestedMedalHuntFilter={
-                        galleryCommandRequest?.action === 'open-medal-hunt' ? 'upgradeable' : null
-                      }
-                      requestedMedalHuntFilterId={
-                        galleryCommandRequest?.action === 'open-medal-hunt' ? galleryCommandRequest.id : null
-                      }
-                      onDeleteEntries={onDeleteGalleryEntries}
-                      onUpdateTags={onUpdateGalleryTags}
-                      onEditEntryTags={handleEditGalleryEntryTags}
-                      onRetryTagging={onRetryGalleryTagging}
-                      onCreateCollection={onCreateImageCollection}
-                      onAddCollectionImages={onAddImageCollectionImages}
-                      onBackToStart={handleReturnToStart}
-                      onScrollToStart={handleScrollToWorkspaceStart}
-                      titleId="workspace-window-gallery-title"
-                      panelRole="region"
-                      paletteStyle={paletteStyle}
-                    />
-                  </div>
-                </motion.div>
-
-                <motion.aside className="workspace-window-aside" variants={staggerContainerVariants}>
-                  {workspaceSideNav}
-
-                  <motion.article className="workspace-window-card" variants={staggerItemVariants}>
-                    <span className="saved-games-kicker">Überblick</span>
-                    <strong className="workspace-window-card-title">Gelöste Motive</strong>
-                    <p className="workspace-window-card-copy">
-                      {hasGalleryEntries
-                        ? `${galleryCardCount} Motive aus ${formatGallerySolveCount(galleryEntriesCount)} über ${galleryDifficultySpread} Schwierigkeitsstufen, davon ${galleryCleanCount} sauber und ${galleryProfiledCount} mit vollem Laufprofil.`
-                        : 'Die Galerie füllt sich automatisch nach jedem Sieg und bleibt bewusst getrennt von Statistik und Spielständen löschbar.'}
+            <UploadGalleryPanel
+              primaryFilterRef={galleryPrimaryFilterRef}
+              gallery={gallery}
+              collections={collections}
+              isLoadingGallery={isLoadingGallery}
+              isLoadingCollections={isLoadingCollections}
+              onReplayEntry={onReplayGalleryEntry}
+              onFetchRandomImage={onFetchRandomImage}
+              requestedTagFilterLabel={requestedGalleryTagFilterLabel}
+              resetGalleryViewId={galleryResetRequestId}
+              requestedMedalFilter={galleryCommandRequest?.medalFilter ?? null}
+              requestedMedalFilterId={galleryCommandRequest?.medalFilter ? galleryCommandRequest.id : null}
+              requestedMedalHuntFilter={
+                galleryCommandRequest?.action === 'open-medal-hunt' ? 'upgradeable' : null
+              }
+              requestedMedalHuntFilterId={
+                galleryCommandRequest?.action === 'open-medal-hunt' ? galleryCommandRequest.id : null
+              }
+              onDeleteEntries={onDeleteGalleryEntries}
+              onUpdateTags={onUpdateGalleryTags}
+              onEditEntryTags={handleEditGalleryEntryTags}
+              onRetryTagging={onRetryGalleryTagging}
+              onCreateCollection={onCreateImageCollection}
+              onAddCollectionImages={onAddImageCollectionImages}
+              paletteStyle={paletteStyle}
+              footerActions={
+                <AnimatedButton
+                  className="gallery-reset"
+                  onClick={onRequestGalleryReset}
+                  disabled={!hasGalleryEntries || isLoadingGallery}
+                  busy={isResettingGallery}
+                  busyLabel="Lösche Galerie ..."
+                  data-app-tooltip="Galerie gelöster Motive löschen. Spielstände bleiben separat."
+                  data-app-tooltip-position="top"
+                >
+                  <UploadScreenIcon name="trash" />
+                  Galerie löschen
+                </AnimatedButton>
+              }
+              overview={hasGalleryEntries ? (
+                <>
+                  {galleryCardCount} Motive aus {formatGallerySolveCount(galleryEntriesCount)} über {galleryDifficultySpread} Stufen,
+                  davon {galleryCleanCount} sauber und {galleryProfiledCount} mit vollem Laufprofil.
+                  {latestGalleryEntry && (
+                    <p>Zuletzt gelöst am {formatDate(latestGalleryEntry.completedAt)} · {formatDifficultyLabel(latestGalleryEntry.config)}
+                      {' · '}{formatTime(latestGalleryEntry.time)} · {latestGalleryEntry.moves} Netto-Züge · {latestGalleryEntry.hasDetailedProfile
+                        ? `${latestGalleryEntry.actionMoves} Aktionen` : 'Legacy-Daten'}
                     </p>
-                    <div className="dashboard-inline-chips">
-                      <span className="saved-game-chip">{galleryCardCount} Motive</span>
-                      <span className="saved-game-chip">{formatGallerySolveCount(galleryEntriesCount)}</span>
-                      <span className="saved-game-chip">{galleryDifficultySpread} Stufen</span>
-                      <span className="saved-game-chip">Clean {galleryCleanCount}</span>
-                      <span className="saved-game-chip">Profil {galleryProfiledCount}</span>
-                    </div>
-                  </motion.article>
-
-                  <motion.article className="workspace-window-card" variants={staggerItemVariants}>
-                    <span className="saved-games-kicker">Zuletzt gelöst</span>
-                    {latestGalleryEntry ? (
-                      <>
-                        <strong className="workspace-window-card-title">{formatDifficultyLabel(latestGalleryEntry.config)}</strong>
-                        <p className="workspace-window-card-copy">
-                          Letzter Galerie-Eintrag vom {formatDate(latestGalleryEntry.completedAt)} mit {formatTime(latestGalleryEntry.time)} und {latestGalleryEntry.moves} Netto-Zügen.
-                        </p>
-                        <div className="dashboard-inline-chips">
-                          <span className="saved-game-chip">{formatPuzzleSize(latestGalleryEntry.config)}</span>
-                          <span className="saved-game-chip">{formatTime(latestGalleryEntry.time)}</span>
-                          <span className="saved-game-chip">Netto {latestGalleryEntry.moves}</span>
-                          {latestGalleryEntry.hasDetailedProfile ? (
-                            <span className="saved-game-chip">Aktionen {latestGalleryEntry.actionMoves}</span>
-                          ) : (
-                            <span className="saved-game-chip">Legacy-Daten</span>
-                          )}
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <strong className="workspace-window-card-title">Noch kein Eintrag</strong>
-                        <p className="workspace-window-card-copy">
-                          Sobald du ein Puzzle löst, wird das Motiv hier mit Thumbnail und Laufwerten abgelegt.
-                        </p>
-                      </>
-                    )}
-                  </motion.article>
-                </motion.aside>
-              </div>
-            </motion.div>
+                  )}
+                </>
+              ) : null}
+            />
           ) : isCollectionsWindow ? (
-            <motion.div className="workspace-window-body workspace-window-body-collections" variants={staggerItemVariants}>
-              <div className="workspace-window-layout workspace-window-layout-collections">
-                <motion.div className="workspace-window-main" variants={staggerItemVariants}>
-                  <div className="dashboard-panel workspace-window-panel workspace-window-panel-collections">
-                    <UploadCollectionsPanel
-                      primaryActionRef={collectionsPrimaryActionRef}
-                      collections={collections}
-                      gallery={gallery}
-                      isLoadingCollections={isLoadingCollections}
-                      onReplayEntry={onReplayGalleryEntry}
-                      onTagFilter={handleOpenGalleryTagFilter}
-                      onFetchRandomImage={onFetchRandomImage}
-                      onUpdateCollection={onUpdateImageCollection}
-                      onDeleteCollection={onDeleteImageCollection}
-                      onRemoveCollectionImages={onRemoveImageCollectionImages}
-                      onEditEntryTags={handleEditGalleryEntryTags}
-                      onBackToStart={handleReturnToStart}
-                      onScrollToStart={handleScrollToWorkspaceStart}
-                      titleId="workspace-window-collections-title"
-                      panelRole="region"
-                      paletteStyle={paletteStyle}
-                    />
-                  </div>
-                </motion.div>
-
-                <motion.aside className="workspace-window-aside" variants={staggerContainerVariants}>
-                  {workspaceSideNav}
-
-                  <motion.article className="workspace-window-card" variants={staggerItemVariants}>
-                    <span className="saved-games-kicker">Überblick</span>
-                    <strong className="workspace-window-card-title">Deine Sammlungen</strong>
-                    <p className="workspace-window-card-copy">
-                      {collectionsCount > 0
-                        ? `${collectionsCount} Sammlungen mit ${collectedImageCount} gespeicherten Galerie-Referenzen.`
-                        : 'Sobald du in der Galerie ein Motiv sammelst, erscheint hier deine erste Sammlung.'}
-                    </p>
-                    <div className="dashboard-inline-chips">
-                      <span className="saved-game-chip">{collectionsCount} Sammlungen</span>
-                      <span className="saved-game-chip">{collectedImageCount} Motive</span>
-                    </div>
-                  </motion.article>
-                </motion.aside>
-              </div>
-            </motion.div>
+            <UploadCollectionsPanel
+              primaryActionRef={collectionsPrimaryActionRef}
+              collections={collections}
+              gallery={gallery}
+              isLoadingCollections={isLoadingCollections}
+              onReplayEntry={onReplayGalleryEntry}
+              onTagFilter={handleOpenGalleryTagFilter}
+              onFetchRandomImage={onFetchRandomImage}
+              onUpdateCollection={onUpdateImageCollection}
+              onDeleteCollection={onDeleteImageCollection}
+              onRemoveCollectionImages={onRemoveImageCollectionImages}
+              onEditEntryTags={handleEditGalleryEntryTags}
+              titleId="workspace-window-title"
+              panelRole="region"
+              paletteStyle={paletteStyle}
+            />
           ) : (
-            <motion.div className="workspace-window-body workspace-window-body-saves" variants={staggerItemVariants}>
-              <div className="workspace-window-layout workspace-window-layout-saves">
-                <motion.div className="workspace-window-main" variants={staggerItemVariants}>
-                  <div className="dashboard-panel workspace-window-panel workspace-window-panel-saves">
-                    <UploadSavedGamesPanel
-                      primaryActionRef={savedGamesPrimaryActionRef}
-                      isLoadingSavedGames={isLoadingSavedGames}
-                      savedGames={savedGames}
-                      savedGamesCount={savedGamesCount}
-                      loadingSaveId={loadingSaveId}
-                      deletingSaveId={deletingSaveId}
-                      isDeletingAllSavedGames={isDeletingAllSavedGames}
-                      onLoadSave={onLoadSave}
-                      onDeleteRequest={onDeleteRequest}
-                      onDeleteAllRequest={onDeleteAllRequest}
-                      onBackToStart={handleReturnToStart}
-                      onScrollToStart={handleScrollToWorkspaceStart}
-                      titleId="workspace-window-savedgames-title"
-                      panelRole="region"
-                    />
-                  </div>
-                </motion.div>
-
-                <motion.aside className="workspace-window-aside" variants={staggerContainerVariants}>
-                  {workspaceSideNav}
-
-                  <motion.article className="workspace-window-card" variants={staggerItemVariants}>
-                    <span className="saved-games-kicker">Überblick</span>
-                    <strong className="workspace-window-card-title">Aktive Partien</strong>
-                    <p className="workspace-window-card-copy">
-                      {savedGamesCount > 0
-                        ? `${savedGamesCount} offene Partien mit ${savedGamesTotalMoves} bisher gespielten Zügen und ${formatDuration(savedGamesTotalTime)} Gesamtspielzeit.`
-                        : 'Sobald du ein Puzzle unterbrichst, erscheint es hier sofort als fortsetzbarer Spielstand.'}
-                    </p>
-                    <div className="dashboard-inline-chips">
-                      <span className="saved-game-chip">{savedGamesCount} aktiv</span>
-                      <span className="saved-game-chip">{savedGamesDifficultySpread} Stufen</span>
-                      <span className="saved-game-chip">{formatDuration(savedGamesTotalTime)}</span>
-                    </div>
-                  </motion.article>
-
-                  <motion.article className="workspace-window-card" variants={staggerItemVariants}>
-                    <span className="saved-games-kicker">Zuletzt gesichert</span>
-                    {latestSavedGame ? (
-                      <>
-                        <strong className="workspace-window-card-title">{latestSavedGame.name}</strong>
-                        <p className="workspace-window-card-copy">
-                          Letzte Sicherung am {formatDate(latestSavedGame.updatedAt)}. Die Partie liegt auf {formatDifficultyLabel(latestSavedGame.config)} bei {latestSavedGame.moves} Zügen.
-                        </p>
-                        <div className="dashboard-inline-chips">
-                          <span className="saved-game-chip">{formatPuzzleSize(latestSavedGame.config)}</span>
-                          <span className="saved-game-chip">{latestSavedGame.moves} Züge</span>
-                          <span className="saved-game-chip">{formatTime(latestSavedGame.elapsedTime)}</span>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <strong className="workspace-window-card-title">Noch keine Sicherung</strong>
-                        <p className="workspace-window-card-copy">
-                          Starte ein neues Puzzle, unterbrich es später und du findest es hier mit Vorschau und Fortschritt wieder.
-                        </p>
-                      </>
-                    )}
-                  </motion.article>
-                </motion.aside>
-              </div>
-            </motion.div>
+            <UploadSavedGamesPanel
+              primaryActionRef={savedGamesPrimaryActionRef}
+              isLoadingSavedGames={isLoadingSavedGames}
+              saveTitles={saveTitles}
+              savedGames={savedGames}
+              savedGamesCount={savedGamesCount}
+              loadingSaveId={loadingSaveId}
+              deletingSaveId={deletingSaveId}
+              isDeletingAllSavedGames={isDeletingAllSavedGames}
+              onLoadSave={onLoadSave}
+              onDeleteRequest={onDeleteRequest}
+              onDeleteAllRequest={onDeleteAllRequest}
+              titleId="workspace-window-title"
+              panelRole="region"
+            />
           )}
         </motion.div>
       </AnimatedSwapPane>

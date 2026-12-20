@@ -1,19 +1,13 @@
-import type { AriaRole, CSSProperties, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react'
+import type { AriaRole, CSSProperties, RefObject } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
-import {
-  ensureElementVisible,
-  FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE,
-} from '../../app/focusVisibility.ts'
-import AnimatedButton from '../../motion/AnimatedButton.tsx'
-import AnimatedStateSwap from '../../motion/AnimatedStateSwap.tsx'
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock, ExternalLink, Images, MoveHorizontal, Pencil, Star, Trash2, XCircle } from 'lucide-react'
 import { ImageCollection, SolvedGallery, SolvedGalleryEntry } from '../../types/index'
-import { formatDifficultyLabel } from '../../utils/puzzleDifficulty.ts'
+import { DIFFICULTY_OPTIONS, formatDifficultyLabel } from '../../utils/puzzleDifficulty.ts'
 import UploadConfirmDialog from './UploadConfirmDialog.tsx'
 import UploadScreenIcon from '../../components/UploadScreenIcon.tsx'
 import {
   buildCollectionDisplayEntries,
-  CollectionDisplayEntry,
   formatCollectionImageCount,
 } from './UploadCollectionDisplayUtils.ts'
 import UploadGalleryDetailDialog from './UploadGalleryDetailDialog.tsx'
@@ -23,10 +17,8 @@ import {
   getGalleryMotifKey,
   getSimilarGalleryEntries,
 } from './UploadGalleryDisplayUtils.ts'
-import { formatDate, formatTime } from './uploadUtils.ts'
+import { STATS_DIFFICULTY_COLORS, formatDate, formatTime } from './uploadUtils.ts'
 import type { GalleryReplayRequestHandler } from './galleryReplayRequest.ts'
-import UploadPageNavigation from './UploadPageNavigation.tsx'
-import UploadPanelFooterNavigation from './UploadPanelFooterNavigation.tsx'
 import UploadStateNotice from './UploadStateNotice.tsx'
 import { useUploadImagePalette } from './uploadImagePalette.ts'
 
@@ -44,8 +36,6 @@ interface UploadCollectionsPanelProps {
   onDeleteCollection: (collectionId: string) => Promise<void>
   onRemoveCollectionImages: (collectionId: string, imageIds: string[]) => Promise<void>
   onEditEntryTags?: (entryIds: string[], add?: string[], remove?: string[]) => Promise<void>
-  onBackToStart?: () => void
-  onScrollToStart?: () => void
   titleId?: string
   panelRole?: AriaRole
   primaryActionRef?: RefObject<HTMLButtonElement>
@@ -58,15 +48,7 @@ interface RenameState {
   description: string
 }
 
-type CollectionImageAction = 'preview' | 'details' | 'remove'
-
-interface PendingCollectionImageRemovalFocus {
-  action: CollectionImageAction
-  imageId: string
-  visibleIndex: number
-}
-
-const COLLECTION_MOTIFS_PER_PAGE = 9
+const COLLECTION_MOTIFS_PER_PAGE = 6
 
 export default function UploadCollectionsPanel({
   collections,
@@ -79,15 +61,15 @@ export default function UploadCollectionsPanel({
   onDeleteCollection,
   onRemoveCollectionImages,
   onEditEntryTags,
-  onBackToStart,
-  onScrollToStart,
   titleId = 'workspace-window-collections-title',
   panelRole = 'region',
   primaryActionRef,
   paletteStyle,
 }: UploadCollectionsPanelProps) {
   const panelRef = useRef<HTMLDivElement>(null)
-  const pendingImageRemovalFocusRef = useRef<PendingCollectionImageRemovalFocus | null>(null)
+  const restoreSelectionFocus = useRef(false)
+  const [selectedImageId, setSelectedImageId] = useState<string>()
+  const [selectionIndex, setSelectionIndex] = useState(0)
   const galleryEntries = useMemo(() => gallery?.entries ?? [], [gallery])
   const displayEntries = useMemo(
     () => buildCollectionDisplayEntries(collections, galleryEntries),
@@ -129,14 +111,15 @@ export default function UploadCollectionsPanel({
     const startIndex = (activeCollectionPage - 1) * COLLECTION_MOTIFS_PER_PAGE
     return entries.slice(startIndex, startIndex + COLLECTION_MOTIFS_PER_PAGE)
   }, [activeCollectionPage, selectedDisplayEntry])
-  const collectionsStateKey = isLoadingCollections
-    ? 'loading'
-    : displayEntries.length === 0
-      ? 'empty'
-      : 'content'
-
+  const selectedImage = pagedCollectionEntries.find(item => item.id === selectedImageId)
+    ?? pagedCollectionEntries[Math.min(selectionIndex, pagedCollectionEntries.length - 1)]
+  const album = selectedDisplayEntry?.collection
+  const editedAlbum = displayEntries.find(item => item.collection.id === renamingCollection?.collection.id)
+  const removedAlbum = displayEntries.find(item => item.collection.id === pendingDeleteCollection?.id)
   useEffect(() => {
     setCurrentCollectionPage(1)
+    setSelectedImageId(undefined)
+    setSelectionIndex(0)
   }, [selectedDisplayEntry?.collection.id])
 
   useEffect(() => {
@@ -159,111 +142,26 @@ export default function UploadCollectionsPanel({
     }
   }, [galleryDetailEntries, selectedDetailEntry])
 
-  const focusPanelElement = useCallback((target: HTMLElement | null) => {
-    if (!target) {
-      return
-    }
-
-    target.focus({ preventScroll: true })
-    ensureElementVisible(target)
-  }, [])
-
-  const findCollectionImageActionButton = useCallback((
-    imageId: string,
-    action: CollectionImageAction
-  ): HTMLButtonElement | null => {
-    const panel = panelRef.current
-    if (!panel) {
-      return null
-    }
-
-    return Array.from(
-      panel.querySelectorAll<HTMLButtonElement>(`button[data-collection-image-action="${action}"]:not([disabled])`)
-    ).find((button) => button.dataset.collectionImageId === imageId) ?? null
-  }, [])
-
-  const findCollectionImageFallbackButton = useCallback((imageId: string): HTMLButtonElement | null => {
-    const panel = panelRef.current
-    if (!panel) {
-      return null
-    }
-
-    return Array.from(
-      panel.querySelectorAll<HTMLButtonElement>('button[data-collection-image-id]:not([disabled])')
-    ).find((button) => button.dataset.collectionImageId === imageId) ?? null
-  }, [])
-
-  const findCollectionsFallbackTarget = useCallback((): HTMLElement | null => {
-    const panel = panelRef.current
-    if (!panel) {
-      return null
-    }
-
-    return (
-      panel.querySelector<HTMLElement>('.collection-list-item.is-selected:not([disabled])')
-      ?? panel
-        .closest<HTMLElement>('.workspace-window-shell')
-        ?.querySelector<HTMLElement>('.workspace-window-nav-button[aria-current="page"]')
-      ?? null
-    )
-  }, [])
-
   useEffect(() => {
-    const focusRequest = pendingImageRemovalFocusRef.current
-    if (!focusRequest || busyCollectionId !== null) {
-      return
-    }
-
-    const selectedEntries = selectedDisplayEntry?.entries ?? []
-    const isStillInCollection = selectedEntries.some((entry) => entry.id === focusRequest.imageId)
-
-    if (isStillInCollection) {
-      pendingImageRemovalFocusRef.current = null
-      const frameId = window.requestAnimationFrame(() => {
-        focusPanelElement(
-          findCollectionImageActionButton(focusRequest.imageId, focusRequest.action)
-          ?? findCollectionImageFallbackButton(focusRequest.imageId)
-          ?? findCollectionsFallbackTarget()
-        )
-      })
-
-      return () => {
-        window.cancelAnimationFrame(frameId)
-      }
-    }
-
-    const nextEntry =
-      pagedCollectionEntries[focusRequest.visibleIndex]
-      ?? pagedCollectionEntries[focusRequest.visibleIndex - 1]
-      ?? null
-
-    pendingImageRemovalFocusRef.current = null
-
-    const frameId = window.requestAnimationFrame(() => {
-      if (nextEntry) {
-        focusPanelElement(
-          findCollectionImageActionButton(nextEntry.id, focusRequest.action)
-          ?? findCollectionImageActionButton(nextEntry.id, 'preview')
-          ?? findCollectionImageFallbackButton(nextEntry.id)
-        )
-        return
-      }
-
-      focusPanelElement(findCollectionsFallbackTarget())
+    if (!restoreSelectionFocus.current || busyCollectionId) return
+    const frame = requestAnimationFrame(() => {
+      restoreSelectionFocus.current = false
+      const panel = panelRef.current
+      const target = panel?.querySelector<HTMLButtonElement>('.album-tile[aria-pressed=true]')
+      const fallback = panel?.querySelector<HTMLButtonElement>('.album-list button[aria-current=true]')
+        ?? panel?.closest('.workspace-window-shell')?.querySelector<HTMLButtonElement>('[aria-current=page]')
+      const focusTarget = target ?? fallback
+      focusTarget?.focus()
     })
+    return () => cancelAnimationFrame(frame)
+  }, [busyCollectionId, selectedImage, album])
 
-    return () => {
-      window.cancelAnimationFrame(frameId)
-    }
-  }, [
-    busyCollectionId,
-    findCollectionImageActionButton,
-    findCollectionImageFallbackButton,
-    findCollectionsFallbackTarget,
-    focusPanelElement,
-    pagedCollectionEntries,
-    selectedDisplayEntry?.entries,
-  ])
+  function changePage(page: number) {
+    restoreSelectionFocus.current = true
+    setSelectedImageId(undefined)
+    setSelectionIndex(0)
+    setCurrentCollectionPage(page)
+  }
 
   async function handleRenameSubmit() {
     if (!renamingCollection || !renamingCollection.name.trim()) {
@@ -290,6 +188,7 @@ export default function UploadCollectionsPanel({
     setBusyCollectionId(pendingDeleteCollection.id)
     try {
       await onDeleteCollection(pendingDeleteCollection.id)
+      restoreSelectionFocus.current = true
       setPendingDeleteCollection(null)
       setSelectedCollectionId(null)
     } finally {
@@ -298,17 +197,8 @@ export default function UploadCollectionsPanel({
   }
 
   async function handleRemoveImage(collectionId: string, imageId: string) {
-    const activeElement = document.activeElement
-    pendingImageRemovalFocusRef.current = {
-      imageId,
-      action:
-        activeElement instanceof HTMLButtonElement
-        && activeElement.dataset.collectionImageId === imageId
-        && activeElement.dataset.collectionImageAction
-          ? activeElement.dataset.collectionImageAction as CollectionImageAction
-          : 'remove',
-      visibleIndex: pagedCollectionEntries.findIndex((entry) => entry.id === imageId),
-    }
+    restoreSelectionFocus.current = true
+    setSelectionIndex(Math.max(0, pagedCollectionEntries.findIndex(item => item.id === imageId)))
     setBusyCollectionId(collectionId)
     try {
       await onRemoveCollectionImages(collectionId, [imageId])
@@ -355,86 +245,117 @@ export default function UploadCollectionsPanel({
       <div
         ref={panelRef}
         id="dashboard-panel-collections"
-        className="dashboard-panel-scroll"
+        className="album-browser"
         role={panelRole}
         aria-labelledby={titleId}
       >
-        <div className="dashboard-section-header">
-          <div>
-            <span className="saved-games-kicker">Sammlungen</span>
-            <h3 id={titleId} className="dashboard-section-title">
-              Eigene Motivgruppen
-            </h3>
-          </div>
-          {!isLoadingCollections && collections.length > 0 && (
-            <span className="dashboard-section-note">
-              {collections.length} {collections.length === 1 ? 'Sammlung' : 'Sammlungen'}
-            </span>
-          )}
-        </div>
-
-        <AnimatedStateSwap stateKey={collectionsStateKey} className="dashboard-state-swap">
-          {isLoadingCollections ? (
-            <UploadStateNotice
-              icon={'\u{1F5C2}'}
-              iconName="folder"
-              title="Sammlungen werden geladen ..."
-              detail="Favoriten und Motivgruppen werden aus dem lokalen Speicher vorbereitet."
-              role="status"
-              ariaLive="polite"
-              busy
-            />
-          ) : displayEntries.length === 0 ? (
-            <UploadStateNotice
-              icon={'\u{1F5C2}'}
-              iconName="folder"
-              title="Noch keine Sammlung vorhanden."
-              detail="Füge in der Galerie ein gelöstes Motiv zu einer neuen Sammlung hinzu."
-            />
-          ) : (
-            <div className="collections-workspace-grid">
-              <div className="collections-list" aria-label="Sammlungen" onKeyDown={handleDirectionalFocusNavigation}>
-                {displayEntries.map((entry, index) => (
-                  <CollectionListButton
-                    key={entry.collection.id}
-                    entry={entry}
-                    isSelected={selectedDisplayEntry?.collection.id === entry.collection.id}
-                    buttonRef={index === 0 ? primaryActionRef : undefined}
-                    onSelect={() => setSelectedCollectionId(entry.collection.id)}
-                  />
+        {isLoadingCollections ? (
+          <UploadStateNotice
+            icon={'\u{1F5C2}'}
+            iconName="folder"
+            title="Sammlungen werden geladen ..."
+            detail="Favoriten und Motivgruppen werden aus dem lokalen Speicher vorbereitet."
+            role="status"
+            ariaLive="polite"
+            busy
+          />
+        ) : displayEntries.length === 0 ? (
+          <UploadStateNotice
+            icon={'\u{1F5C2}'}
+            iconName="folder"
+            title="Noch keine Sammlung vorhanden."
+            detail="Füge in der Galerie ein gelöstes Motiv zu einer neuen Sammlung hinzu."
+          />
+        ) : (
+          album && selectedDisplayEntry && (
+            <>
+              <div className="album-list" role="group" aria-label="Sammlungen" onKeyDown={handleDirectionalFocusNavigation}>
+                {displayEntries.map(({ collection, previewEntry, entries }) => (
+                  <button type="button" key={collection.id} aria-current={album.id === collection.id}
+                    ref={album.id === collection.id ? primaryActionRef : undefined}
+                    data-app-tooltip={collection.name} onClick={() => setSelectedCollectionId(collection.id)}>
+                    {previewEntry ? <AlbumImage key={previewEntry.id} entry={previewEntry} thumbnail /> : <UploadScreenIcon name="folderHeart" />}
+                    <span><strong>{collection.name}</strong> <small>{formatCollectionImageCount(entries.length)}</small></span>
+                    <ChevronRight aria-hidden="true" />
+                  </button>
                 ))}
               </div>
-
-              {selectedDisplayEntry ? (
-                <CollectionDetail
-                  entry={selectedDisplayEntry}
-                  activePage={activeCollectionPage}
-                  busyCollectionId={busyCollectionId}
-                  pageCount={collectionPageCount}
-                  pagedEntries={pagedCollectionEntries}
-                  onOpenImageDetails={handleOpenImageDetails}
-                  onPageChange={setCurrentCollectionPage}
-                  onRename={() => setRenamingCollection({
-                    collection: selectedDisplayEntry.collection,
-                    name: selectedDisplayEntry.collection.name,
-                    description: selectedDisplayEntry.collection.description ?? '',
-                  })}
-                  onDelete={() => setPendingDeleteCollection(selectedDisplayEntry.collection)}
-                  onRemoveImage={handleRemoveImage}
-                />
-              ) : null}
-            </div>
-          )}
-        </AnimatedStateSwap>
-        <UploadPanelFooterNavigation onBackToStart={onBackToStart} onScrollToStart={onScrollToStart} />
+              <section className="album-main" aria-label={`Sammlung ${album.name}`}>
+                <header className="album-heading">
+                  <div className="album-copy">
+                    <h3 data-app-tooltip={album.name}><Star aria-hidden="true" />{album.name}</h3>
+                    {album.description && <p tabIndex={0}>{album.description}</p>}
+                    <small data-app-tooltip={formatDate(album.updatedAt)}><CalendarDays aria-hidden="true" />
+                      Aktualisiert am {formatDate(album.updatedAt).split(',')[0]}
+                      {selectedDisplayEntry.missingImageCount > 0 && ` · ${selectedDisplayEntry.missingImageCount} bereinigt`}
+                    </small>
+                  </div>
+                  <div className="album-controls" onKeyDown={handleDirectionalFocusNavigation}>
+                    <button type="button" disabled={!!busyCollectionId} onClick={() => setRenamingCollection({
+                      collection: album, name: album.name, description: album.description ?? '',
+                    })}><Pencil aria-hidden="true" />Bearbeiten</button>
+                    <button type="button" className="album-delete" disabled={!!busyCollectionId}
+                      data-app-tooltip="Sammlung löschen. Die Galerie-Motive bleiben erhalten."
+                      onClick={() => setPendingDeleteCollection(album)}><Trash2 aria-hidden="true" />Löschen</button>
+                  </div>
+                </header>
+                {selectedImage ? (
+                  <div className="album-grid" role="group" aria-label="Motive in dieser Sammlung"
+                    onKeyDown={event => handleDirectionalFocusNavigation(event, { requireCrossAxisOverlap: true })}>
+                    {pagedCollectionEntries.map((item, index) => (
+                      <AlbumTile key={item.id} entry={item} selected={selectedImage.id === item.id}
+                        onSelect={() => { setSelectedImageId(item.id); setSelectionIndex(index) }}
+                        onOpen={() => handleOpenImageDetails(item)} />
+                    ))}
+                  </div>
+                ) : (
+                  <UploadStateNotice iconName="image" icon="Bild" title="Diese Sammlung ist leer."
+                    detail="Füge in der Galerie wieder Motive hinzu oder lösche diese Sammlung." />
+                )}
+              </section>
+              <footer className="album-footer">
+                <nav aria-label="Sammlungsmotivseiten" onKeyDown={handleDirectionalFocusNavigation}>
+                  <button type="button" aria-label="Vorherige Motivseite" disabled={activeCollectionPage === 1 || !!busyCollectionId}
+                    onClick={() => changePage(activeCollectionPage - 1)}><ChevronLeft /></button>
+                  <span aria-live="polite">{activeCollectionPage} / {collectionPageCount}</span>
+                  <button type="button" aria-label="Nächste Motivseite" disabled={activeCollectionPage === collectionPageCount || !!busyCollectionId}
+                    onClick={() => changePage(activeCollectionPage + 1)}><ChevronRight /></button>
+                </nav>
+                {selectedImage && (
+                  <div className="album-selection">
+                    <div className="album-stats" aria-live="polite">
+                      <AlbumLevel entry={selectedImage} />
+                      <span data-app-tooltip={formatDate(selectedImage.completedAt)}><CalendarDays />{formatDate(selectedImage.completedAt).split(',')[0]}</span>
+                      <span><Clock />{formatTime(selectedImage.time)}</span>
+                      <span><MoveHorizontal />{selectedImage.moves} Netto-Züge</span>
+                    </div>
+                    <div className="album-controls" onKeyDown={handleDirectionalFocusNavigation}>
+                      <button className="album-details" type="button" disabled={!!busyCollectionId}
+                        onClick={() => handleOpenImageDetails(selectedImage)}><ExternalLink aria-hidden="true" />Details</button>
+                      <button type="button" disabled={!!busyCollectionId} data-app-tooltip="Motiv aus dieser Sammlung entfernen. Der Galerie-Eintrag bleibt erhalten."
+                        onClick={() => void handleRemoveImage(album.id, selectedImage.id)}><XCircle aria-hidden="true" />Entfernen</button>
+                    </div>
+                  </div>
+                )}
+              </footer>
+            </>
+          )
+        )}
       </div>
 
       {renamingCollection ? (
         <UploadConfirmDialog
           titleId="collection-rename-title"
           title="Sammlung bearbeiten"
+          kind="edit"
           description={
             <div className="collection-edit-form">
+              {editedAlbum && (
+                <div className="album-edit-preview">
+                  {editedAlbum.previewEntry && <AlbumImage entry={editedAlbum.previewEntry} thumbnail />}
+                  <span>{editedAlbum.entries.length === 1 ? '1 Motiv' : `${editedAlbum.entries.length} Motive`}</span>
+                </div>
+              )}
               <label
                 className="collection-dialog-field"
                 data-app-tooltip="Anzeigename der Sammlung."
@@ -480,12 +401,9 @@ export default function UploadCollectionsPanel({
         <UploadConfirmDialog
           titleId="collection-delete-title"
           title="Sammlung löschen?"
-          description={
-            <p>
-              Möchtest du <span className="delete-confirm-name">{pendingDeleteCollection.name}</span> löschen?
-              Die Galerie-Bilder bleiben erhalten.
-            </p>
-          }
+          subject={pendingDeleteCollection.name}
+          detail={removedAlbum?.entries.length === 1 ? '1 Motiv' : `${removedAlbum?.entries.length ?? 0} Motive`}
+          description={<p>Die Galerie-Bilder bleiben erhalten.</p>}
           confirmLabel="Löschen"
           busyLabel="Lösche ..."
           isBusy={busyCollectionId === pendingDeleteCollection.id}
@@ -513,320 +431,45 @@ export default function UploadCollectionsPanel({
   )
 }
 
-function CollectionListButton({
-  entry,
-  isSelected,
-  buttonRef,
-  onSelect,
-}: {
-  entry: CollectionDisplayEntry
-  isSelected: boolean
-  buttonRef?: RefObject<HTMLButtonElement>
+function AlbumImage({ entry, thumbnail }: { entry: SolvedGalleryEntry; thumbnail?: boolean }) {
+  const [failed, setFailed] = useState<string[]>([])
+  const candidates = thumbnail ? [entry.previewImage, entry.sourceImage] : [entry.sourceImage, entry.previewImage]
+  const src = candidates.find(image => image && !failed.includes(image))
+  return src
+    ? <img alt="" src={src} decoding="async" onError={() => setFailed(previous => [...previous, src])} />
+    : <Images aria-hidden="true" />
+}
+
+function AlbumLevel({ entry }: { entry: SolvedGalleryEntry }) {
+  const level = DIFFICULTY_OPTIONS.findIndex(option => option.rows === entry.config.rows && option.cols === entry.config.cols)
+  return <span><i style={{ backgroundColor: STATS_DIFFICULTY_COLORS[level] }} />{formatDifficultyLabel(entry.config).replace('x', '×')}</span>
+}
+
+function AlbumTile({ entry, selected, onSelect, onOpen }: {
+  entry: SolvedGalleryEntry
+  selected: boolean
   onSelect: () => void
+  onOpen: () => void
 }) {
   const { activePalette, paletteStyle } = useUploadImagePalette({
-    paletteSource: entry.previewEntry?.previewImage ?? entry.previewEntry?.sourceImage,
-    storedPalette: entry.previewEntry?.imageTheme ?? null,
+    paletteSource: entry.previewImage ?? entry.sourceImage,
+    storedPalette: entry.imageTheme ?? null,
   })
-
   return (
-    <button
-      ref={buttonRef}
-      type="button"
-      className={`collection-list-item${isSelected ? ' is-selected' : ''}`}
-      style={paletteStyle}
-      data-image-mood={activePalette?.mood}
-      data-image-palette-source={activePalette?.source}
-      onClick={onSelect}
-      aria-current={isSelected ? 'true' : undefined}
-      data-app-tooltip={`Sammlung ${entry.collection.name} öffnen.`}
-      data-app-tooltip-align="start"
-    >
-      <span className="collection-list-preview" aria-hidden="true">
-        {entry.previewEntry?.previewImage ? (
-          <img src={entry.previewEntry.previewImage} alt="" />
-        ) : (
-          <UploadScreenIcon name="folderHeart" className="collection-list-preview-icon" />
-        )}
-        {activePalette ? (
-          <span className="image-card-palette collection-list-palette">
-            <span className="image-card-palette-swatch image-card-palette-swatch-primary" />
-            <span className="image-card-palette-swatch image-card-palette-swatch-accent" />
-            <span className="image-card-palette-swatch image-card-palette-swatch-glow" />
-          </span>
-        ) : null}
-      </span>
-      <span className="collection-list-copy">
-        <strong>{entry.collection.name}</strong>
-        <span>{formatCollectionImageCount(entry.entries.length)}</span>
+    <button className="album-tile" type="button" style={paletteStyle} aria-pressed={selected}
+      data-app-tooltip={`${selected ? 'Details öffnen' : 'Motiv auswählen'} · ${formatDate(entry.completedAt)} · ${formatTime(entry.time)} · ${entry.moves} Netto-Züge`}
+      onClick={selected ? onOpen : onSelect}>
+      <AlbumImage entry={entry} />
+      {selected && <Check className="album-check" aria-hidden="true" />}
+      {activePalette && <span className="image-card-palette" aria-hidden="true">
+        <span className="image-card-palette-swatch image-card-palette-swatch-primary" />
+        <span className="image-card-palette-swatch image-card-palette-swatch-accent" />
+        <span className="image-card-palette-swatch image-card-palette-swatch-glow" />
+      </span>}
+      <span className="album-legend">
+        <AlbumLevel entry={entry} />
+        <span><CalendarDays />{formatDate(entry.completedAt).split(',')[0]}</span>
       </span>
     </button>
-  )
-}
-
-function CollectionDetail({
-  entry,
-  activePage,
-  busyCollectionId,
-  pageCount,
-  pagedEntries,
-  onOpenImageDetails,
-  onPageChange,
-  onRename,
-  onDelete,
-  onRemoveImage,
-}: {
-  entry: CollectionDisplayEntry
-  activePage: number
-  busyCollectionId: string | null
-  pageCount: number
-  pagedEntries: CollectionDisplayEntry['entries']
-  onOpenImageDetails: (galleryEntry: SolvedGalleryEntry) => void
-  onPageChange: (page: number) => void
-  onRename: () => void
-  onDelete: () => void
-  onRemoveImage: (collectionId: string, imageId: string) => Promise<void>
-}) {
-  const isBusy = busyCollectionId === entry.collection.id
-
-  const handleImageActionKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
-      return
-    }
-
-    const currentButton = event.currentTarget
-    const action = currentButton.dataset.collectionImageAction
-    const card = currentButton.closest<HTMLElement>('.collection-image-card')
-    const grid = currentButton.closest<HTMLElement>('.collection-image-grid')
-
-    if (!action || !card || !grid) {
-      return
-    }
-
-    const cardButtons = Array.from(
-      card.querySelectorAll<HTMLButtonElement>('button[data-collection-image-action]:not([disabled])')
-    )
-    const sameActionButtons = Array.from(
-      grid.querySelectorAll<HTMLButtonElement>(`button[data-collection-image-action="${action}"]:not([disabled])`)
-    )
-    const cardIndex = cardButtons.indexOf(currentButton)
-    const actionIndex = sameActionButtons.indexOf(currentButton)
-
-    const focusButton = (button: HTMLButtonElement | undefined) => {
-      if (!button) {
-        return
-      }
-
-      button.focus({ preventScroll: true })
-      const visibleTarget = button.closest<HTMLElement>('.collection-image-card') ?? button
-      ensureElementVisible(visibleTarget)
-    }
-
-    switch (event.key) {
-      case 'ArrowLeft':
-        if (cardIndex > 0) {
-          event.preventDefault()
-          focusButton(cardButtons[cardIndex - 1])
-        }
-        return
-      case 'ArrowRight':
-        if (cardIndex >= 0 && cardIndex < cardButtons.length - 1) {
-          event.preventDefault()
-          focusButton(cardButtons[cardIndex + 1])
-        }
-        return
-      case 'ArrowUp':
-        if (actionIndex > 0) {
-          event.preventDefault()
-          focusButton(sameActionButtons[actionIndex - 1])
-        }
-        return
-      case 'ArrowDown':
-        if (actionIndex >= 0 && actionIndex < sameActionButtons.length - 1) {
-          event.preventDefault()
-          focusButton(sameActionButtons[actionIndex + 1])
-        }
-        return
-      case 'Home':
-        if (sameActionButtons.length > 0) {
-          event.preventDefault()
-          focusButton(sameActionButtons[0])
-        }
-        return
-      case 'End':
-        if (sameActionButtons.length > 0) {
-          event.preventDefault()
-          focusButton(sameActionButtons[sameActionButtons.length - 1])
-        }
-        return
-    }
-  }, [])
-
-  return (
-    <section className="collection-detail" aria-label={`Sammlung ${entry.collection.name}`}>
-      <div className="collection-detail-header">
-        <div>
-          <span className="saved-games-kicker">Sammlung</span>
-          <h4>{entry.collection.name}</h4>
-          {entry.collection.description ? <p>{entry.collection.description}</p> : null}
-        </div>
-        <div className="collection-detail-actions">
-          <AnimatedButton
-            className="secondary"
-            onClick={onRename}
-            disabled={isBusy}
-            data-app-tooltip="Name und Beschreibung der Sammlung bearbeiten."
-            data-app-tooltip-position="top"
-          >
-            <UploadScreenIcon name="pencil" />
-            Bearbeiten
-          </AnimatedButton>
-          <AnimatedButton
-            className="secondary"
-            onClick={onDelete}
-            disabled={isBusy}
-            data-app-tooltip="Sammlung löschen. Die Galerie-Motive bleiben erhalten."
-            data-app-tooltip-position="top"
-          >
-            <UploadScreenIcon name="trash" />
-            Löschen
-          </AnimatedButton>
-        </div>
-      </div>
-
-      <div className="dashboard-inline-chips collection-detail-chips">
-        <span className="saved-game-chip">{formatCollectionImageCount(entry.entries.length)}</span>
-        <span className="saved-game-chip">Aktualisiert {formatDate(entry.collection.updatedAt)}</span>
-        {entry.missingImageCount > 0 ? (
-          <span className="saved-game-chip">{entry.missingImageCount} bereinigt</span>
-        ) : null}
-      </div>
-
-      {entry.entries.length === 0 ? (
-        <UploadStateNotice
-          icon={'\u{1F5BC}'}
-          iconName="image"
-          title="Diese Sammlung ist leer."
-          detail="Füge in der Galerie wieder Motive hinzu oder lösche die Sammlung."
-          className="collection-detail-empty"
-        />
-      ) : (
-        <>
-          <div className="collection-image-grid" aria-label="Motive in dieser Sammlung">
-            {pagedEntries.map((galleryEntry) => (
-              <CollectionImageCard
-                key={galleryEntry.id}
-                collectionId={entry.collection.id}
-                galleryEntry={galleryEntry}
-                isBusy={isBusy}
-                onActionKeyDown={handleImageActionKeyDown}
-                onRemoveImage={onRemoveImage}
-                onOpenDetails={onOpenImageDetails}
-              />
-            ))}
-          </div>
-          <UploadPageNavigation
-            activePage={activePage}
-            ariaLabel={`Sammlungsmotivseiten für ${entry.collection.name}`}
-            isDisabled={isBusy}
-            onPageChange={onPageChange}
-            pageCount={pageCount}
-          />
-        </>
-      )}
-    </section>
-  )
-}
-
-function CollectionImageCard({
-  collectionId,
-  galleryEntry,
-  isBusy,
-  onActionKeyDown,
-  onRemoveImage,
-  onOpenDetails,
-}: {
-  collectionId: string
-  galleryEntry: SolvedGalleryEntry
-  isBusy: boolean
-  onActionKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void
-  onRemoveImage: (collectionId: string, imageId: string) => Promise<void>
-  onOpenDetails: (galleryEntry: SolvedGalleryEntry) => void
-}) {
-  const { activePalette, paletteStyle } = useUploadImagePalette({
-    paletteSource: galleryEntry.previewImage ?? galleryEntry.sourceImage,
-    storedPalette: galleryEntry.imageTheme ?? null,
-  })
-  const difficultyLabel = formatDifficultyLabel(galleryEntry.config)
-
-  return (
-    <article
-      className="collection-image-card"
-      style={paletteStyle}
-      data-image-mood={activePalette?.mood}
-      data-image-palette-source={activePalette?.source}
-    >
-      <button
-        type="button"
-        className="collection-image-preview"
-        data-collection-image-action="preview"
-        data-collection-image-id={galleryEntry.id}
-        {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.collection-image-card' }}
-        onClick={() => onOpenDetails(galleryEntry)}
-          onKeyDown={onActionKeyDown}
-          disabled={isBusy}
-          aria-label={`Details zu ${difficultyLabel} aus Sammlung anzeigen`}
-          data-app-tooltip="Galerie-Details zu diesem Motiv öffnen."
-          data-app-tooltip-align="start"
-        >
-        {galleryEntry.previewImage ? (
-          <img
-            src={galleryEntry.previewImage}
-            alt={`Gelöstes Puzzle ${difficultyLabel} vom ${formatDate(galleryEntry.completedAt)}`}
-          />
-        ) : (
-          <span>Bild</span>
-        )}
-        {activePalette ? (
-          <span className="image-card-palette collection-image-palette" aria-hidden="true">
-            <span className="image-card-palette-swatch image-card-palette-swatch-primary" />
-            <span className="image-card-palette-swatch image-card-palette-swatch-accent" />
-            <span className="image-card-palette-swatch image-card-palette-swatch-glow" />
-          </span>
-        ) : null}
-      </button>
-      <div className="collection-image-card-body">
-        <strong>{difficultyLabel}</strong>
-        <span>{formatDate(galleryEntry.completedAt)}</span>
-        <span>{formatTime(galleryEntry.time)} · {galleryEntry.moves} Netto-Züge</span>
-      </div>
-      <div className="collection-image-actions">
-        <AnimatedButton
-          data-collection-image-action="details"
-          data-collection-image-id={galleryEntry.id}
-          {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.collection-image-card' }}
-          onClick={() => onOpenDetails(galleryEntry)}
-          onKeyDown={onActionKeyDown}
-          disabled={isBusy}
-          data-app-tooltip="Galerie-Details zu diesem Motiv öffnen."
-          data-app-tooltip-position="top"
-        >
-          Details
-        </AnimatedButton>
-        <AnimatedButton
-          className="secondary gallery-card-delete-button"
-          data-collection-image-action="remove"
-          data-collection-image-id={galleryEntry.id}
-          {...{ [FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE]: '.collection-image-card' }}
-          onClick={() => void onRemoveImage(collectionId, galleryEntry.id)}
-          onKeyDown={onActionKeyDown}
-          disabled={isBusy}
-          data-app-tooltip="Motiv aus dieser Sammlung entfernen. Der Galerie-Eintrag bleibt erhalten."
-          data-app-tooltip-position="top"
-        >
-          Entfernen
-        </AnimatedButton>
-      </div>
-    </article>
   )
 }

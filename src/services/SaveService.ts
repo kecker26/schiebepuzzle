@@ -32,6 +32,10 @@ export async function loadSavedGame(id: string): Promise<SavedGameData> {
   return requestJson<SavedGameData>(`/api/saves/${encodeURIComponent(id)}`)
 }
 
+export function getSavedGamePreviewUrl(id: string): string {
+  return `/api/saves/${encodeURIComponent(id)}/preview`
+}
+
 export async function createSavedGame(
   payload: CreateSavePayload,
   options?: SaveRequestOptions

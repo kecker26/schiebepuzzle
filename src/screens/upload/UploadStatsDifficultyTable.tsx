@@ -1,7 +1,5 @@
-import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, useCallback, useMemo, useState } from 'react'
-import AnimatedButton from '../../motion/AnimatedButton.tsx'
+import { type CSSProperties, useMemo, useState } from 'react'
 import { PuzzleCompletionRecord, PuzzleStats } from '../../types/index'
-import { formatPuzzleSize } from '../../utils/puzzleDifficulty.ts'
 import UploadStatsSection from './UploadStatsSection.tsx'
 import {
   DifficultyReportRow,
@@ -28,11 +26,11 @@ type DifficultySortKey =
   | 'averageExtraMoves'
   | 'lastCompletedAt'
 
-const DIFFICULTY_COLUMN_HELP: Partial<Record<DifficultySortKey, string>> = {
-  solveCount: 'Alle abgeschlossenen Siege dieser Stufe. Der Zellhinweis nennt den Anteil ohne Hilfe.',
+const DIFFICULTY_COLUMN_HELP = {
+  solveCount: 'Alle abgeschlossenen Siege dieser Stufe. Darunter steht die Anzahl ohne Hilfe.',
   bestTime: 'Die schnellste bisher gespeicherte Siegzeit dieser Stufe.',
   bestMoves: 'Die niedrigste Zahl an Netto-Zügen, also reine Puzzle-Züge ohne Zusatzaktionen.',
-  medianTime: 'Der mittlere Zeitwert dieser Stufe. Ausreisser zählen dadurch weniger stark als beim Durchschnitt.',
+  medianTime: 'Der mittlere Zeitwert dieser Stufe. Ausreißer zählen dadurch weniger stark als beim Durchschnitt.',
   medianMoves: 'Der mittlere Wert der Netto-Züge dieser Stufe.',
   averageExtraMoves: 'Durchschnittliche Korrekturen (Undos): Gesamtaktionen minus Netto-Züge. Nur mit Laufprofilen berechenbar.',
   lastCompletedAt: 'Der zuletzt gespeicherte Sieg dieser Stufe mit Zeit und Netto-Zügen.',
@@ -79,34 +77,20 @@ function compareDifficulty(left: DifficultyReportRow, right: DifficultyReportRow
     : right.option.cols - left.option.cols
 }
 
-function getSortIndicator(key: DifficultySortKey, activeKey: DifficultySortKey, direction: SortDirection): string {
-  if (key !== activeKey) return '↕'
-  return direction === 'asc' ? '↑' : '↓'
+const SORT_LABELS: Record<DifficultySortKey, string> = {
+  difficulty: 'Stufe',
+  solveCount: 'Siege',
+  bestTime: 'Bestzeit',
+  bestMoves: 'Wenigste Züge',
+  medianTime: 'Medianzeit',
+  medianMoves: 'Median-Züge',
+  averageExtraMoves: 'Korrekturen',
+  lastCompletedAt: 'Letzter Sieg',
 }
 
-function renderHeaderLabel(label: string) {
-  return <span className="stats-table-label-text">{label}</span>
-}
-
-function getHelpHeaderProps(key: DifficultySortKey) {
-  const help = DIFFICULTY_COLUMN_HELP[key]
-
-  return help
-    ? {
-        className: 'has-stats-column-help',
-      }
-    : {}
-}
-
-function renderColumnHelpBadge(key: DifficultySortKey) {
-  const help = DIFFICULTY_COLUMN_HELP[key]
-
-  return help ? (
-    <span className="stats-table-help-badge" aria-hidden="true" title={help}>
-      ?
-    </span>
-  ) : null
-}
+const SORT_OPTIONS = (Object.keys(SORT_LABELS) as DifficultySortKey[]).flatMap(key =>
+  (['asc', 'desc'] as const).map(direction => ({ key, direction, value: key + '-' + direction }))
+)
 
 function sortDifficultyRows(
   rows: DifficultyReportRow[],
@@ -159,8 +143,7 @@ export default function UploadStatsDifficultyTable({
   onBackToStart,
   defaultOpen = true,
 }: UploadStatsDifficultyTableProps) {
-  const [sortKey, setSortKey] = useState<DifficultySortKey>('solveCount')
-  const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
+  const [sort, setSort] = useState(SORT_OPTIONS[0])
 
   const difficultyRows = useMemo(
     () => buildDifficultyReportRows(standardDifficultyStats, completionHistory),
@@ -168,238 +151,102 @@ export default function UploadStatsDifficultyTable({
   )
 
   const sortedRows = useMemo(
-    () => sortDifficultyRows(difficultyRows, sortKey, sortDirection),
-    [difficultyRows, sortDirection, sortKey]
+    () => sortDifficultyRows(difficultyRows, sort.key, sort.direction),
+    [difficultyRows, sort]
   )
   const difficultyColorMap = useMemo(
-    () => buildStatsDifficultyColorMap(difficultyRows),
+    () => buildStatsDifficultyColorMap(difficultyRows, true),
     [difficultyRows]
   )
 
   const solvedDifficultyCount = difficultyRows.filter((row) => row.solveCount > 0).length
 
-  const focusButton = useCallback((button: HTMLButtonElement | undefined) => {
-    if (!button) {
-      return
-    }
-
-    button.focus({ preventScroll: true })
-    button.scrollIntoView({
-      block: 'nearest',
-      inline: 'nearest',
-      behavior: 'auto',
-    })
-  }, [])
-
-  const handleSortButtonKeyDown = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>) => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
-      return
-    }
-
-    const headerRow = event.currentTarget.closest<HTMLTableRowElement>('tr')
-    if (!headerRow) {
-      return
-    }
-
-    const sortButtons = Array.from(
-      headerRow.querySelectorAll<HTMLButtonElement>('.stats-table-sort:not([disabled])')
-    )
-    const currentIndex = sortButtons.indexOf(event.currentTarget)
-    if (currentIndex < 0) {
-      return
-    }
-
-    switch (event.key) {
-      case 'ArrowLeft':
-      case 'ArrowUp':
-        if (currentIndex > 0) {
-          event.preventDefault()
-          focusButton(sortButtons[currentIndex - 1])
-        }
-        return
-      case 'ArrowRight':
-      case 'ArrowDown':
-        if (currentIndex < sortButtons.length - 1) {
-          event.preventDefault()
-          focusButton(sortButtons[currentIndex + 1])
-        }
-        return
-      case 'Home':
-        event.preventDefault()
-        focusButton(sortButtons[0])
-        return
-      case 'End':
-        event.preventDefault()
-        focusButton(sortButtons[sortButtons.length - 1])
-        return
-    }
-  }, [focusButton])
-
-  const handleSort = (nextKey: DifficultySortKey) => {
-    if (nextKey === sortKey) {
-      setSortDirection((current) => (current === 'asc' ? 'desc' : 'asc'))
-      return
-    }
-
-    setSortKey(nextKey)
-    setSortDirection(nextKey === 'difficulty' ? 'asc' : 'desc')
-  }
+  const totalWins = stats?.totalSolved ?? difficultyRows.reduce((total, row) => total + row.solveCount, 0)
 
   return (
     <UploadStatsSection
       id="stats-report-difficulties"
-      className="stats-report-section-table"
       kicker="Detailtabelle"
       title="Sortierbarer Vergleich je Schwierigkeit"
-      copy="Jede Spalte lässt sich sortieren. Die Tabelle konzentriert sich auf Siege, typische Werte, Rekorde und den letzten Abschluss je Stufe."
-      summaryMeta={
-        <>
-          <span className="stats-report-summary-pill">
-            {solvedDifficultyCount} von {difficultyRows.length} gelöst
-          </span>
-          <span className="stats-report-summary-pill">
-            {stats?.totalSolved ?? 0} Siege gesamt
-          </span>
-        </>
+      copy="Die Balken zeigen den Anteil an allen Siegen. Zeit und Nettozüge werden getrennt verglichen. Datenqualität bezeichnet den Anteil der Siege mit Laufprofil."
+      summaryMeta={<span>{solvedDifficultyCount} von {difficultyRows.length} Stufen gelöst</span>}
+      actions={
+        <label className="raw-sort">
+          <span>Sortieren nach</span>
+          <select aria-label="Stufen sortieren" value={sort.value}
+            onChange={event => setSort(SORT_OPTIONS[event.currentTarget.selectedIndex])}>
+            {SORT_OPTIONS.map(({ key, direction, value }) => (
+              <option key={value} value={value}
+                aria-label={`${SORT_LABELS[key]} ${direction === 'asc' ? 'aufsteigend' : 'absteigend'}`}>
+                {SORT_LABELS[key]} {direction === 'asc' ? '↑' : '↓'}
+              </option>
+            ))}
+          </select>
+        </label>
       }
+      raw
       collapsible
       defaultOpen={defaultOpen}
       onReloadView={onReloadView}
       onBackToStart={onBackToStart}
     >
-      <div className="stats-table-shell">
-        <table className="stats-data-table stats-detail-table">
-          <thead>
-            <tr>
-              <th scope="col" aria-sort={sortKey === 'difficulty' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                <AnimatedButton className="stats-table-sort" interaction="chip" data-app-tooltip="Nach Schwierigkeitsstufe sortieren." data-app-tooltip-position="top" onClick={() => handleSort('difficulty')} onKeyDown={handleSortButtonKeyDown}>
-                  {renderHeaderLabel('Stufe')}
-                  <span className="stats-table-sort-indicator" aria-hidden="true">
-                    {getSortIndicator('difficulty', sortKey, sortDirection)}
-                  </span>
-                </AnimatedButton>
-              </th>
-              <th scope="col" aria-sort={sortKey === 'solveCount' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'} {...getHelpHeaderProps('solveCount')}>
-                <AnimatedButton className="stats-table-sort" interaction="chip" data-app-tooltip="Nach Anzahl der Siege sortieren." data-app-tooltip-position="top" onClick={() => handleSort('solveCount')} onKeyDown={handleSortButtonKeyDown}>
-                  {renderHeaderLabel('Siege')}
-                  <span className="stats-table-sort-indicator" aria-hidden="true">
-                    {getSortIndicator('solveCount', sortKey, sortDirection)}
-                  </span>
-                </AnimatedButton>
-                {renderColumnHelpBadge('solveCount')}
-              </th>
-              <th scope="col" aria-sort={sortKey === 'bestTime' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'} {...getHelpHeaderProps('bestTime')}>
-                <AnimatedButton className="stats-table-sort" interaction="chip" data-app-tooltip="Nach schnellstem Sieg dieser Stufe sortieren." data-app-tooltip-position="top" onClick={() => handleSort('bestTime')} onKeyDown={handleSortButtonKeyDown}>
-                  {renderHeaderLabel('Bestzeit')}
-                  <span className="stats-table-sort-indicator" aria-hidden="true">
-                    {getSortIndicator('bestTime', sortKey, sortDirection)}
-                  </span>
-                </AnimatedButton>
-                {renderColumnHelpBadge('bestTime')}
-              </th>
-              <th scope="col" aria-sort={sortKey === 'bestMoves' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'} {...getHelpHeaderProps('bestMoves')}>
-                <AnimatedButton className="stats-table-sort" interaction="chip" data-app-tooltip="Nach wenigsten Netto-Zügen sortieren." data-app-tooltip-position="top" onClick={() => handleSort('bestMoves')} onKeyDown={handleSortButtonKeyDown}>
-                  {renderHeaderLabel('Wenigste Züge')}
-                  <span className="stats-table-sort-indicator" aria-hidden="true">
-                    {getSortIndicator('bestMoves', sortKey, sortDirection)}
-                  </span>
-                </AnimatedButton>
-                {renderColumnHelpBadge('bestMoves')}
-              </th>
-              <th scope="col" aria-sort={sortKey === 'medianTime' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'} {...getHelpHeaderProps('medianTime')}>
-                <AnimatedButton className="stats-table-sort" interaction="chip" data-app-tooltip="Nach Median-Zeit je Schwierigkeit sortieren." data-app-tooltip-position="top" onClick={() => handleSort('medianTime')} onKeyDown={handleSortButtonKeyDown}>
-                  {renderHeaderLabel('Medianzeit')}
-                  <span className="stats-table-sort-indicator" aria-hidden="true">
-                    {getSortIndicator('medianTime', sortKey, sortDirection)}
-                  </span>
-                </AnimatedButton>
-                {renderColumnHelpBadge('medianTime')}
-              </th>
-              <th scope="col" aria-sort={sortKey === 'medianMoves' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'} {...getHelpHeaderProps('medianMoves')}>
-                <AnimatedButton className="stats-table-sort" interaction="chip" data-app-tooltip="Nach Median der Netto-Züge sortieren." data-app-tooltip-position="top" onClick={() => handleSort('medianMoves')} onKeyDown={handleSortButtonKeyDown}>
-                  {renderHeaderLabel('Median-Züge')}
-                  <span className="stats-table-sort-indicator" aria-hidden="true">
-                    {getSortIndicator('medianMoves', sortKey, sortDirection)}
-                  </span>
-                </AnimatedButton>
-                {renderColumnHelpBadge('medianMoves')}
-              </th>
-              <th scope="col" aria-sort={sortKey === 'averageExtraMoves' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'} {...getHelpHeaderProps('averageExtraMoves')}>
-                <AnimatedButton className="stats-table-sort" interaction="chip" data-app-tooltip="Nach durchschnittlichen Korrekturen sortieren." data-app-tooltip-position="top" onClick={() => handleSort('averageExtraMoves')} onKeyDown={handleSortButtonKeyDown}>
-                  {renderHeaderLabel('Korrekturen')}
-                  <span className="stats-table-sort-indicator" aria-hidden="true">
-                    {getSortIndicator('averageExtraMoves', sortKey, sortDirection)}
-                  </span>
-                </AnimatedButton>
-                {renderColumnHelpBadge('averageExtraMoves')}
-              </th>
-              <th scope="col" aria-sort={sortKey === 'lastCompletedAt' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'} {...getHelpHeaderProps('lastCompletedAt')}>
-                <AnimatedButton className="stats-table-sort" interaction="chip" data-app-tooltip="Nach letztem Sieg sortieren." data-app-tooltip-position="top" onClick={() => handleSort('lastCompletedAt')} onKeyDown={handleSortButtonKeyDown}>
-                  {renderHeaderLabel('Letzter Sieg')}
-                  <span className="stats-table-sort-indicator" aria-hidden="true">
-                    {getSortIndicator('lastCompletedAt', sortKey, sortDirection)}
-                  </span>
-                </AnimatedButton>
-                {renderColumnHelpBadge('lastCompletedAt')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {sortedRows.map((row) => {
-              const difficultyColor = difficultyColorMap.get(getStatsDifficultyKey(row.option))
-              const rowClassName = [
-                row.solveCount === 0 ? 'is-muted' : '',
-                difficultyColor ? 'has-difficulty-color' : '',
-              ].filter(Boolean).join(' ')
-              const rowStyle = difficultyColor
-                ? ({ '--stats-difficulty-color': difficultyColor } as CSSProperties)
-                : undefined
-
-              return (
-                <tr key={row.option.key} className={rowClassName} style={rowStyle}>
-                  <th scope="row" className="stats-data-row-title">
-                    <span className="stats-difficulty-label-chip">
-                      <span className="stats-difficulty-label-text">{row.option.label}</span>
-                      <span className="stats-difficulty-label-size">{formatPuzzleSize({ rows: row.option.rows, cols: row.option.cols })}</span>
-                    </span>
-                  </th>
-                  <td>
-                    <span className="stats-data-cell-main">{row.solveCount}</span>
-                    <span className="stats-data-cell-copy">
-                      {row.solveCount > 0 ? `${row.cleanSolveCount} ohne Hilfe` : 'noch keine Siege'}
-                    </span>
-                  </td>
-                  <td className="is-positive">
-                    <span className="stats-data-cell-main">{formatOptionalDuration(row.bestTime)}</span>
-                  </td>
-                  <td className="is-positive">
-                    <span className="stats-data-cell-main">{formatOptionalMoves(row.bestMoves)}</span>
-                  </td>
-                  <td>
-                    <span className="stats-data-cell-main">{formatOptionalDuration(row.medianTime)}</span>
-                  </td>
-                  <td>
-                    <span className="stats-data-cell-main">{formatOptionalMoves(row.medianMoves)}</span>
-                  </td>
-                  <td>
-                    <span className="stats-data-cell-main">{formatExtraMoves(row.averageExtraMoves)}</span>
-                    <span className="stats-data-cell-copy">
-                      {row.profiledSolveCount > 0 ? `${formatPercent(row.profileCoverage)} Datenqualität` : 'kein Laufprofil'}
-                    </span>
-                  </td>
-                  <td>
-                    <span className="stats-data-cell-main">{row.lastCompletedAt ? formatDate(row.lastCompletedAt) : '--'}</span>
-                    <span className="stats-data-cell-copy">
-                      {row.lastCompletedAt
-                        ? `${formatOptionalDuration(row.lastTime)} / ${formatOptionalMoves(row.lastMoves)}`
-                        : 'noch kein Abschluss'}
-                    </span>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+      <div className="raw-scroll raw-levels" tabIndex={0} role="region" aria-label="Stufenprofile">
+        {sortedRows.map(row => {
+          const key = getStatsDifficultyKey(row.option)
+          const lastDate = row.lastCompletedAt ? formatDate(row.lastCompletedAt) : null
+          const share = totalWins ? Math.min(100, row.solveCount / totalWins * 100) : 0
+          return (
+            <article key={key} data-unplayed={row.solveCount === 0} style={{ '--level-color': difficultyColorMap.get(key) } as CSSProperties}>
+              <h3>{row.option.label} <span>{row.option.rows}×{row.option.cols}</span></h3>
+              <div className="raw-wins">
+                <div title={DIFFICULTY_COLUMN_HELP.solveCount}>
+                  <strong>{row.solveCount} {row.solveCount === 1 ? 'Sieg' : 'Siege'}</strong>
+                  <span>{row.solveCount > 0 ? `${row.cleanSolveCount} ohne Hilfe` : 'noch keine Siege'}</span>
+                </div>
+                <div>
+                  <b>{row.profiledSolveCount > 0 ? formatPercent(row.profileCoverage) : '–'}</b>
+                  <span>{row.profiledSolveCount > 0 ? 'Datenqualität' : 'kein Laufprofil'}</span>
+                </div>
+              </div>
+              <div className="raw-share" title={`${row.solveCount} von ${totalWins} Siegen`}>
+                <span style={{ width: `${share}%` }} />
+              </div>
+              <table aria-label={`Werte für ${row.option.label}`}>
+                <thead><tr><td /><th scope="col">Zeit</th><th scope="col">Züge</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Bestwert</th>
+                    <td title={DIFFICULTY_COLUMN_HELP.bestTime}>{formatOptionalDuration(row.bestTime)}</td>
+                    <td title={DIFFICULTY_COLUMN_HELP.bestMoves}>{formatOptionalMoves(row.bestMoves)}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Median</th>
+                    <td title={DIFFICULTY_COLUMN_HELP.medianTime}>{formatOptionalDuration(row.medianTime)}</td>
+                    <td title={DIFFICULTY_COLUMN_HELP.medianMoves}>{formatOptionalMoves(row.medianMoves)}</td>
+                  </tr>
+                  <tr title={DIFFICULTY_COLUMN_HELP.lastCompletedAt}>
+                    <th scope="row">
+                      <span>Letzter Sieg</span>
+                      <small data-app-tooltip={lastDate ?? undefined}>
+                        {lastDate ? (
+                          <time dateTime={row.lastCompletedAt ?? undefined}>
+                            {lastDate.slice(0, 6)}<span className="raw-date-rest">{lastDate.slice(6)}</span>
+                          </time>
+                        ) : <span aria-label="noch kein Abschluss">–</span>}
+                      </small>
+                    </th>
+                    <td>{formatOptionalDuration(row.lastTime)}</td>
+                    <td>{formatOptionalMoves(row.lastMoves)}</td>
+                  </tr>
+                  <tr title={DIFFICULTY_COLUMN_HELP.averageExtraMoves}>
+                    <th scope="row" colSpan={2}>Korrekturen</th>
+                    <td>{formatExtraMoves(row.averageExtraMoves)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </article>
+          )
+        })}
       </div>
     </UploadStatsSection>
   )

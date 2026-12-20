@@ -18,6 +18,7 @@ const DEFAULT_MUSIC_VOLUME = 0.58
 const MUSIC_VOLUME_CHANGE_EPSILON = 0.001
 const MUSIC_VOLUME_SYNC_EPSILON = 0.015
 const MUSIC_FADE_IN_MS = 700
+const MUSIC_START_TIMEOUT_MS = 8000
 const PLAYBACK_CONFIRMATION_ATTEMPTS = 10
 const PLAYBACK_CONFIRMATION_DELAY_MS = 220
 const PLAYBACK_CONFIRMATION_REQUIRED_SAMPLES = 2
@@ -104,6 +105,8 @@ function wait(delayMs: number): Promise<void> {
 
 export default class MusicPlaybackController {
   private musicElement: HTMLAudioElement | null = null
+  private pendingAudio: HTMLAudioElement | null = null
+  private failedCandidate: MusicTrackDescriptor | null = null
   private currentTrack: MusicTrackDescriptor | null = null
   private isActivated = false
   private musicMuted = readStoredMusicMuted()
@@ -327,6 +330,9 @@ export default class MusicPlaybackController {
     }
 
     const requestToken = ++this.requestSequence
+    if (this.pendingAudio) this.disposeAudioElement(this.pendingAudio)
+    const failed = this.failedCandidate
+    this.failedCandidate = null
     if (!background) {
       this.foregroundRequestCount += 1
     }
@@ -354,8 +360,8 @@ export default class MusicPlaybackController {
         styleId: this.selectedMusicStyle,
         excludeTrackIds: Array.from(new Set(excludeTrackIds)),
         allowFallback,
-        failedProvider,
-        failedTrackId,
+        failedProvider: failedProvider ?? failed?.provider,
+        failedTrackId: failedTrackId ?? failed?.id,
         failureReason,
       })
 
@@ -372,6 +378,9 @@ export default class MusicPlaybackController {
       }
 
       const startedPlayback = await this.playTrack(response.track, requestToken)
+      if (!startedPlayback && !response.track.isFallback && requestToken === this.requestSequence) {
+        this.failedCandidate = response.track
+      }
       if (!startedPlayback && allowFallback && !background) {
         return this.playEmergencyFallback(requestToken)
       }
@@ -431,6 +440,7 @@ export default class MusicPlaybackController {
   private async playTrack(track: MusicTrackDescriptor, requestToken: number): Promise<boolean> {
     const previousAudio = this.musicElement
     const candidateAudio = this.createMusicElement()
+    this.pendingAudio = candidateAudio
     const hadPreviousPlayback =
       previousAudio !== null &&
       !previousAudio.paused &&
@@ -439,7 +449,7 @@ export default class MusicPlaybackController {
 
     try {
       candidateAudio.preload = 'auto'
-      candidateAudio.crossOrigin = 'anonymous'
+      // Reine Medienwiedergabe. Jamendo liefert Streams ohne CORS-Freigabe.
       candidateAudio.defaultMuted = false
       candidateAudio.muted = false
       candidateAudio.src = track.audioUrl
@@ -447,7 +457,17 @@ export default class MusicPlaybackController {
       candidateAudio.volume = hadPreviousPlayback ? 0 : this.getTargetMusicVolume()
       candidateAudio.load()
 
-      await candidateAudio.play()
+      let timeout: number | undefined
+      try {
+        await Promise.race([
+          candidateAudio.play(),
+          new Promise<never>((_, reject) => {
+            timeout = window.setTimeout(() => reject(new Error('Musikstart dauert zu lange')), MUSIC_START_TIMEOUT_MS)
+          }),
+        ])
+      } finally {
+        window.clearTimeout(timeout)
+      }
       const playbackConfirmed = await this.waitForPlaybackConfirmation(candidateAudio, requestToken)
       if (!playbackConfirmed) {
         this.disposeAudioElement(candidateAudio)
@@ -459,6 +479,7 @@ export default class MusicPlaybackController {
         return false
       }
 
+      this.pendingAudio = null
       this.musicElement = candidateAudio
       this.currentTrack = track
       this.playbackSequence += 1
@@ -603,6 +624,7 @@ export default class MusicPlaybackController {
   }
 
   private disposeAudioElement(audio: HTMLAudioElement): void {
+    if (this.pendingAudio === audio) this.pendingAudio = null
     this.detachAudioListeners(audio)
     try {
       audio.pause()
@@ -610,11 +632,12 @@ export default class MusicPlaybackController {
       // Ignore pause failures on disposed elements.
     }
 
-    audio.src = ''
+    audio.removeAttribute('src')
     audio.load()
   }
 
   private stopCurrentMusic({ clearAttribution }: { clearAttribution: boolean }): void {
+    if (this.pendingAudio) this.disposeAudioElement(this.pendingAudio)
     this.requestSequence += 1
     this.playbackSequence += 1
     this.stopWatchdog()
@@ -978,7 +1001,8 @@ export default class MusicPlaybackController {
       this.musicFadeResolver = resolve
       const startedAt = performance.now()
       const animate = (timestamp: number) => {
-        const progress = Math.min(1, (timestamp - startedAt) / durationMs)
+        // Der erste Frame kann vor dem Aufruf von performance.now() begonnen haben.
+        const progress = Math.max(0, Math.min(1, (timestamp - startedAt) / durationMs))
         audio.volume = startVolume + (targetVolume - startVolume) * progress
 
         if (progress < 1) {

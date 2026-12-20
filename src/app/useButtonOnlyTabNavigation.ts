@@ -3,7 +3,7 @@ import { getTopUiLayerElement } from '../motion/uiLayerStack.ts'
 import { ensureElementVisible } from './focusVisibility.ts'
 
 const ACTIONABLE_SELECTOR = [
-  'button:not([disabled])',
+  'button:not([disabled]):not([tabindex="-1"])',
   'select:not([disabled])',
   'textarea:not([disabled])',
   'input:not([disabled]):not([type="hidden"]):not([type="file"])',

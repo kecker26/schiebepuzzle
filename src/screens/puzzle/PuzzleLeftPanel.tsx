@@ -1,6 +1,9 @@
 import { AnimatePresence } from 'motion/react'
 import type { ChangeEvent, RefObject } from 'react'
-import { LockKeyhole, Medal, Trophy } from 'lucide-react'
+import {
+  ChartNoAxesColumn, ChevronDown, Eye, Grid2X2, LayoutGrid, Lightbulb, LockKeyhole,
+  Medal, Play, Puzzle, Redo2, Settings2, SquareDashed, Trophy, Undo2,
+} from 'lucide-react'
 import PuzzleScreenIcon from '../../components/PuzzleScreenIcon.tsx'
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
 import AnimatedReveal from '../../motion/AnimatedReveal.tsx'
@@ -23,7 +26,7 @@ import {
   formatChallengeMedalLabel,
   getChallengeGoldTargets,
 } from '../../utils/galleryChallenge.ts'
-import { formatDifficultyLabel } from '../../utils/puzzleDifficulty.ts'
+import { formatDifficultyLabel, formatPuzzleSize } from '../../utils/puzzleDifficulty.ts'
 import {
   formatElapsedTime,
   getProgressStatusLabel,
@@ -39,6 +42,7 @@ interface PuzzleLeftPanelProps {
   config: { rows: number; cols: number }
   moveCount: number
   actionMoves: number
+  boardCaption?: string
   optimalMoveSummary: string
   isImprovingStartSolution?: boolean
   challengeTarget?: GalleryChallengeTarget | null
@@ -141,7 +145,7 @@ const HEATMAP_MODE_OPTIONS: Array<{
   {
     value: 'classic',
     label: 'Farbflächen',
-    description: 'Faerbt falsch platzierte Kacheln entsprechend ihrer Entfernung zum Ziel. X+ zeigt rechts, Y+ zeigt oben.',
+    description: 'Färbt falsch platzierte Kacheln entsprechend ihrer Entfernung zum Ziel. X+ zeigt rechts, Y+ zeigt oben.',
   },
   {
     value: 'arrows',
@@ -218,6 +222,7 @@ export default function PuzzleLeftPanel({
   config,
   moveCount,
   actionMoves,
+  boardCaption,
   optimalMoveSummary,
   isImprovingStartSolution = false,
   challengeTarget,
@@ -329,247 +334,257 @@ export default function PuzzleLeftPanel({
             : 'Keine Medaille mehr erreichbar; Lauf wird Übung.'
           : 'Keine Medaille mehr erreichbar; Lauf wird Übung.'
   const challengeAccessibilityLabel = areGameAidsLocked
-    ? `${MEDAL_RUN_LOCK_MESSAGE} Beste noch erreichbare Medaille: ${challengeForecastLabel}.`
+    ? effectiveChallengeMode === 'qualification'
+      ? `${MEDAL_RUN_LOCK_MESSAGE} Qualifikation für eine echte Vorlage.`
+      : `${MEDAL_RUN_LOCK_MESSAGE} Beste noch erreichbare Medaille: ${challengeForecastLabel}.`
     : `Geschätzter Vergleich. Spielhilfen sind erlaubt; mit Hilfe zählt der Lauf als unterstützt. Prognose: ${challengeForecastLabel}.`
 
   return (
-    <AnimatedStaggerGroup
-      as="aside"
-      className="puzzle-top-controls puzzle-side-panel puzzle-side-panel-left"
-      aria-label="Werkzeuge, Rundenstatus und Hilfen"
-      level="medium"
-    >
-      <AnimatedReveal className="puzzle-header" level="medium">
-        <div className="puzzle-brand">
-          <span className="puzzle-kicker">Aktive Runde</span>
-          <div className="puzzle-title-row">
-            <h2>Schiebepuzzle</h2>
-            <span className="puzzle-difficulty-pill">{difficultyLabel}</span>
-            <button
-              type="button"
-              className="puzzle-help-trigger"
-              ref={actionButtonRefs.helpTrigger}
-              onClick={onOpenHelp}
-              aria-label="Hilfe und Tastenkürzel anzeigen"
-              aria-keyshortcuts="F1"
-              data-puzzle-allow-hotkeys="true"
-              data-app-tooltip="Kontextbezogene Hilfe und alle Puzzle-Shortcuts anzeigen."
-              data-app-tooltip-align="start"
-            >
-              ?
-            </button>
-          </div>
-          <p className="puzzle-subtitle">
-            {progressMetrics
-              ? `${progressStatusLabel}. Noch ${remainingCorrectableTiles} Kacheln offen.`
-              : `${difficultyLabel} mit ${playableTileCount} Kacheln.`}
-          </p>
-          <div className="puzzle-header-shortcuts" aria-label="Wichtige Tastaturbefehle">
-            <span className="puzzle-header-shortcut">
-              <span className="puzzle-header-shortcut-key" aria-hidden="true">P</span>
-              <span className="puzzle-header-shortcut-copy">Pause</span>
-            </span>
-            <span className="puzzle-header-shortcut">
-              <span className="puzzle-header-shortcut-key" aria-hidden="true">B</span>
-              <span className="puzzle-header-shortcut-copy">Brettfokus</span>
-            </span>
-            <span className="puzzle-header-shortcut">
-              <span className="puzzle-header-shortcut-key" aria-hidden="true">Pfeile / WASD</span>
-              <span className="puzzle-header-shortcut-copy">Bewegen</span>
-            </span>
-            <span className="puzzle-header-shortcut">
-              <span className="puzzle-header-shortcut-key" aria-hidden="true">F1 / ?</span>
-              <span className="puzzle-header-shortcut-copy">Hilfe</span>
-            </span>
-          </div>
-          {challengeTarget && (
-            <div
-              className={`puzzle-challenge-badge is-${challengeForecast?.medal ?? 'none'}`}
-              aria-label={challengeAccessibilityLabel}
-            >
-              <span className="puzzle-challenge-badge-label">
-                <Trophy aria-hidden="true" size={14} strokeWidth={2.3} />
-                {challengeModeLabel}
-              </span>
-              <AnimatedStateSwap
-                stateKey={challengeForecast?.medal ?? 'none'}
-                className="puzzle-challenge-forecast-swap"
-              >
-                <span className="puzzle-challenge-badge-status">
-                  <Medal aria-hidden="true" size={18} strokeWidth={2.4} />
-                  {effectiveChallengeMode === 'qualification'
-                      ? 'Vorlage möglich'
-                    : effectiveChallengeMode === 'soft'
-                      ? `Prognose: ${challengeForecastLabel}`
-                      : `Beste noch erreichbar: ${challengeForecastLabel}`}
-                </span>
-              </AnimatedStateSwap>
-              <span className={`puzzle-challenge-badge-detail${challengeForecast?.movesReached ? ' is-positive' : ' is-negative'}`}>
-                Netto-Züge: {challengeMovesBudgetLabel}
-              </span>
-              <span className={`puzzle-challenge-badge-detail${challengeForecast?.timeReached ? ' is-positive' : ' is-negative'}`}>
-                Zeit: {challengeTimeBudgetLabel}
-              </span>
-              {challengeGoldTargets && challengeForecast?.medal !== 'diamond' ? (
-                <span className="puzzle-challenge-badge-detail is-muted">
-                  Gold: höchstens {formatElapsedTime(challengeGoldTargets.time)} und {challengeGoldTargets.moves} Züge
-                </span>
-              ) : null}
-              <span className={`puzzle-challenge-badge-detail${challengeForecast?.isClean ? ' is-positive' : ' is-negative'}`}>
-                {challengeModeCopy}
-              </span>
-              {challengeForecast?.goldAvailable && !challengeForecast.diamondAvailable ? (
-                <span className="puzzle-challenge-badge-detail is-muted">
-                  Diamant braucht Zeit und Züge mindestens 40 % unter der Vorlage.
-                </span>
-              ) : null}
-              <span className="puzzle-challenge-badge-detail is-muted">
-                Aktionen: {actionMoves} / {challengeTarget.actionMoves}
-              </span>
-            </div>
-          )}
-        </div>
+    <>
+      <header className="puzzle-gamebar">
+        <h2><Puzzle aria-hidden="true" />Schiebepuzzle</h2>
+        <AnimatedButton
+          className="secondary puzzle-back"
+          ref={actionButtonRefs.quit}
+          onClick={onQuit}
+          aria-keyshortcuts="Escape"
+          data-puzzle-allow-hotkeys="true"
+          data-app-tooltip="Runde abbrechen und zur Auswahl zurückkehren."
+        >
+          <LayoutGrid aria-hidden="true" /> Zur Auswahl
+        </AnimatedButton>
+      </header>
 
-        <div className="puzzle-stats" aria-label="Aktuelle Spielstatistik">
-            <div className="puzzle-stat-card">
-            <div className="puzzle-stat-head">
-              <span className="puzzle-stat-icon-shell" aria-hidden="true">
-                <PuzzleScreenIcon name="route" className="puzzle-stat-icon" />
+      <AnimatedStaggerGroup as="aside" className="round-panel" aria-label="Rundenstatus und Spielzüge">
+        <details className="round-info" onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget) && window.matchMedia('(max-width: 900px), (max-height: 560px)').matches) {
+            event.currentTarget.open = false
+          }
+        }}>
+          <summary data-tab-actionable="true" aria-label={`${difficultyLabel} – Rundendetails`} data-app-tooltip="Rundenstatus, Zielvergleich und Hinweisdetails anzeigen.">
+            <Grid2X2 aria-hidden="true" />
+            <span className="round-difficulty">{difficultyLabel}</span>
+            <span className="round-size">{formatPuzzleSize(config)}</span>
+            <ChevronDown aria-hidden="true" />
+          </summary>
+          <div className="round-info-body" tabIndex={0} data-tab-actionable="true">
+            <p className="puzzle-subtitle">
+              {progressMetrics
+                ? `${progressStatusLabel}. Noch ${remainingCorrectableTiles} Kacheln offen.`
+                : `${difficultyLabel} mit ${playableTileCount} Kacheln.`}
+            </p>
+            <div className="puzzle-header-shortcuts" aria-label="Wichtige Tastaturbefehle">
+              <span className="puzzle-header-shortcut">
+                <span className="puzzle-header-shortcut-key" aria-hidden="true">P</span>
+                <span className="puzzle-header-shortcut-copy">Pause</span>
               </span>
-              <span className="puzzle-stat-label">Deine Züge</span>
+              <span className="puzzle-header-shortcut">
+                <span className="puzzle-header-shortcut-key" aria-hidden="true">B</span>
+                <span className="puzzle-header-shortcut-copy">Brettfokus</span>
+              </span>
+              <span className="puzzle-header-shortcut">
+                <span className="puzzle-header-shortcut-key" aria-hidden="true">Pfeile / WASD</span>
+                <span className="puzzle-header-shortcut-copy">Bewegen</span>
+              </span>
+              <span className="puzzle-header-shortcut">
+                <span className="puzzle-header-shortcut-key" aria-hidden="true">F1 / ?</span>
+                <span className="puzzle-header-shortcut-copy">Hilfe</span>
+              </span>
             </div>
-            <strong className="puzzle-stat-value">
-              <SpringNumber value={moveCount} />
-            </strong>
+            {challengeTarget && (
+              <div
+                className={`puzzle-challenge-badge is-${challengeForecast?.medal ?? 'none'}`}
+                aria-label={challengeAccessibilityLabel}
+              >
+                <span className="puzzle-challenge-badge-label">
+                  <Trophy aria-hidden="true" size={14} strokeWidth={2.3} />
+                  {challengeModeLabel}
+                </span>
+                <AnimatedStateSwap
+                  stateKey={challengeForecast?.medal ?? 'none'}
+                  className="puzzle-challenge-forecast-swap"
+                >
+                  <span className="puzzle-challenge-badge-status">
+                    <Medal aria-hidden="true" size={18} strokeWidth={2.4} />
+                    {effectiveChallengeMode === 'qualification'
+                      ? 'Vorlage möglich'
+                      : effectiveChallengeMode === 'soft'
+                        ? `Prognose: ${challengeForecastLabel}`
+                        : `Beste noch erreichbar: ${challengeForecastLabel}`}
+                  </span>
+                </AnimatedStateSwap>
+                <span className={`puzzle-challenge-badge-detail${challengeForecast?.movesReached ? ' is-positive' : ' is-negative'}`}>
+                  Netto-Züge: {challengeMovesBudgetLabel}
+                </span>
+                <span className={`puzzle-challenge-badge-detail${challengeForecast?.timeReached ? ' is-positive' : ' is-negative'}`}>
+                  Zeit: {challengeTimeBudgetLabel}
+                </span>
+                {challengeGoldTargets && challengeForecast?.medal !== 'diamond' ? (
+                  <span className="puzzle-challenge-badge-detail is-muted">
+                    Gold: höchstens {formatElapsedTime(challengeGoldTargets.time)} und {challengeGoldTargets.moves} Züge
+                  </span>
+                ) : null}
+                <span className={`puzzle-challenge-badge-detail${challengeForecast?.isClean ? ' is-positive' : ' is-negative'}`}>
+                  {challengeModeCopy}
+                </span>
+                {challengeForecast?.goldAvailable && !challengeForecast.diamondAvailable ? (
+                  <span className="puzzle-challenge-badge-detail is-muted">
+                    Diamant braucht Zeit und Züge mindestens 40 % unter der Vorlage.
+                  </span>
+                ) : null}
+                <span className="puzzle-challenge-badge-detail is-muted">
+                  Aktionen: {actionMoves} / {challengeTarget.actionMoves}
+                </span>
+              </div>
+            )}
             <span className="puzzle-stat-detail" data-app-tooltip="Deine Netto-Züge im Vergleich zum berechneten Optimalweg." data-app-tooltip-align="start">
               {isImprovingStartSolution ? <BusyIndicator /> : null}
               {optimalMoveSummary}
             </span>
-          </div>
-          <div className="puzzle-stat-card" data-app-tooltip="Laufzeit dieser Runde. Sie wird beim Sieg in Statistik und Galerie gespeichert." data-app-tooltip-align="start">
-            <div className="puzzle-stat-head">
-              <span className="puzzle-stat-icon-shell" aria-hidden="true">
-                <PuzzleScreenIcon name="timer" className="puzzle-stat-icon" />
-              </span>
-              <span className="puzzle-stat-label">Zeit</span>
+            <AnimatePresence initial={false}>
+              {progressMetrics && (
+                <AnimatedReveal
+                  key="puzzle-progress"
+                  className="puzzle-progress-panel"
+                  interaction="surface"
+                  level="medium"
+                  aria-live="polite"
+                >
+                  <div className="puzzle-progress-copy">
+                    <div className="puzzle-progress-topline">
+                      <span className="puzzle-panel-kicker">
+                        <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
+                          <PuzzleScreenIcon name="crosshair" className="puzzle-panel-kicker-icon" />
+                        </span>
+                        <span className="puzzle-progress-kicker">Lösungsnähe</span>
+                      </span>
+                      <span className="puzzle-progress-state">{progressStatusLabel}</span>
+                    </div>
+                    <div className="puzzle-progress-values">
+                      <strong className="puzzle-progress-value">{progressMetrics.progressPercent}%</strong>
+                      <span className="puzzle-progress-detail">
+                        {progressMetrics.correctTiles} von {progressMetrics.totalTiles} Kacheln korrekt
+                      </span>
+                    </div>
+                  </div>
+                  <div className="puzzle-progress-track-wrap">
+                    <div className="puzzle-progress-track" aria-hidden="true">
+                      <div
+                        className="puzzle-progress-fill"
+                        style={{ width: `${progressMetrics.progressPercent}%` }}
+                      />
+                    </div>
+                    <div className="puzzle-progress-scale" aria-hidden="true">
+                      <span>Start</span>
+                      <span>Mitte</span>
+                      <span>Ziel</span>
+                    </div>
+                  </div>
+                </AnimatedReveal>
+              )}
+            </AnimatePresence>
+            {boardCaption && <p>{boardCaption}</p>}
+            <div className="round-hint-details">
+              <div className="puzzle-hint-header">
+                <span className="puzzle-panel-kicker">
+                  <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
+                    <PuzzleScreenIcon name="lightbulb" className="puzzle-panel-kicker-icon" />
+                  </span>
+                  <span className="puzzle-hint-kicker">Nächster Hinweis</span>
+                </span>
+                {hintPreview && (
+                  <span
+                    className="puzzle-hint-details"
+                    data-app-tooltip={`${hintPreview.sourceLabel}. Sicherheit ${hintPreview.confidenceLabel}.`}
+                    data-app-tooltip-align="start"
+                  >
+                    Hinweisdetails
+                  </span>
+                )}
+              </div>
+
+              {hintPreview ? (
+                <>
+                  <div className="puzzle-hint-direction-row">
+                    <span className="puzzle-hint-arrow" aria-hidden="true">
+                      <HintDirectionIcon direction={hintPreview.direction} />
+                    </span>
+                    <div className="puzzle-hint-copy">
+                      <strong>{hintPreview.actionLabel}</strong>
+                      <span>{hintPreview.description}</span>
+                      <span className="puzzle-hint-strategy-label">{hintPreview.strategyLabel}</span>
+                    </div>
+                  </div>
+                  {hintPreview.objectiveLabel && (
+                    <div className="puzzle-hint-objective">
+                      <span className="puzzle-hint-objective-kicker">Teilziel</span>
+                      <strong>{hintPreview.objectiveLabel}</strong>
+                      {hintPreview.objectiveDetail && <span>{hintPreview.objectiveDetail}</span>}
+                    </div>
+                  )}
+                  <div className="puzzle-hint-position-card">
+                    <HintPositionGrid config={config} hintPreview={hintPreview} />
+                    <div className="puzzle-hint-position-copy">
+                      <span><strong>Aktuell:</strong> {hintPreview.currentPositionLabel}</span>
+                      <span><strong>Ziel:</strong> {hintPreview.targetPositionLabel}</span>
+                      <span>
+                        <strong>Entfernung:</strong>{' '}
+                        {hintPreview.distance} {hintPreview.distance === 1 ? 'Feld' : 'Felder'}
+                      </span>
+                    </div>
+                  </div>
+                </>
+              ) : isComputingSuggestion ? (
+                <div className="puzzle-hint-empty puzzle-hint-empty--computing" aria-live="polite">
+                  <span className="puzzle-hint-spinner" aria-hidden="true" />
+                  <span>Berechne den nächsten Zug ...</span>
+                </div>
+              ) : (
+                <p className="puzzle-hint-empty">
+                  <span>Markiert die beste Kachel direkt auf dem Brett. Nutze den Hinweis, wenn du kurz festhängst.</span>
+                </p>
+              )}
             </div>
-            <strong className="puzzle-stat-value">
-              <SpringNumber value={elapsedTime} formatter={(value) => formatElapsedTime(Math.round(value))} />
-            </strong>
-            <span className="puzzle-stat-detail">Aktuelle Runde</span>
+            <button type="button" className="secondary" ref={actionButtonRefs.helpTrigger} onClick={onOpenHelp}>
+              Hilfe und Tastenkürzel
+            </button>
+          </div>
+        </details>
+
+        <div className="round-numbers" aria-label="Aktuelle Spielstatistik">
+          <div>
+            <span><PuzzleScreenIcon name="timer" /> Zeit</span>
+            <strong><SpringNumber value={elapsedTime} formatter={(value) => formatElapsedTime(Math.round(value))} /></strong>
+          </div>
+          <div>
+            <span><PuzzleScreenIcon name="route" /> Züge</span>
+            <strong><SpringNumber value={moveCount} /></strong>
           </div>
         </div>
-      </AnimatedReveal>
-
-      <div className="puzzle-primary-stack">
-        <AnimatePresence initial={false}>
-          {progressMetrics && (
-            <AnimatedReveal
-              key="puzzle-progress"
-              className="puzzle-progress-panel"
-              interaction="surface"
-              level="medium"
-              aria-live="polite"
-            >
-              <div className="puzzle-progress-copy">
-                <div className="puzzle-progress-topline">
-                  <span className="puzzle-panel-kicker">
-                    <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
-                      <PuzzleScreenIcon name="crosshair" className="puzzle-panel-kicker-icon" />
-                    </span>
-                    <span className="puzzle-progress-kicker">Lösungsnähe</span>
-                  </span>
-                  <span className="puzzle-progress-state">{progressStatusLabel}</span>
-                </div>
-                <div className="puzzle-progress-values">
-                  <strong className="puzzle-progress-value">{progressMetrics.progressPercent}%</strong>
-                  <span className="puzzle-progress-detail">
-                    {progressMetrics.correctTiles} von {progressMetrics.totalTiles} Kacheln korrekt
-                  </span>
-                </div>
-              </div>
-              <div className="puzzle-progress-track-wrap">
-                <div className="puzzle-progress-track" aria-hidden="true">
-                  <div
-                    className="puzzle-progress-fill"
-                    style={{ width: `${progressMetrics.progressPercent}%` }}
-                  />
-                </div>
-                <div className="puzzle-progress-scale" aria-hidden="true">
-                  <span>Start</span>
-                  <span>Mitte</span>
-                  <span>Ziel</span>
-                </div>
-              </div>
-            </AnimatedReveal>
-          )}
-        </AnimatePresence>
-
-        <AnimatedReveal
-          className={`puzzle-hint-panel${hintPreview ? ' is-active' : ''}${isComputingSuggestion ? ' is-computing' : ''}${areGameAidsLocked ? ' is-game-aids-locked' : ''}`}
-          interaction="surface"
-          level="medium"
-        >
-          <div className="puzzle-hint-header">
-            <span className="puzzle-panel-kicker">
-              <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
-                <PuzzleScreenIcon name="lightbulb" className="puzzle-panel-kicker-icon" />
-              </span>
-              <span className="puzzle-hint-kicker">Nächster Hinweis</span>
-            </span>
-            {hintPreview && (
-              <span
-                className="puzzle-hint-details"
-                data-app-tooltip={`${hintPreview.sourceLabel}. Sicherheit ${hintPreview.confidenceLabel}.`}
-                data-app-tooltip-align="start"
-              >
-                Hinweisdetails
-              </span>
-            )}
+        {challengeTarget && (
+          <div className="round-budget" aria-label={challengeAccessibilityLabel}>
+            <span>{effectiveChallengeMode === 'soft' ? 'Schätzung' : challengeModeLabel}{effectiveChallengeMode !== 'qualification' && <> · {challengeForecastLabel}</>}</span>
+            <span>Ziel {formatElapsedTime(challengeTarget.time)} · {challengeTarget.moves} Züge</span>
           </div>
-
-          {hintPreview ? (
-            <>
-              <div className="puzzle-hint-direction-row">
-                <span className="puzzle-hint-arrow" aria-hidden="true">
-                  <HintDirectionIcon direction={hintPreview.direction} />
-                </span>
-                <div className="puzzle-hint-copy">
-                  <strong>{hintPreview.actionLabel}</strong>
-                  <span>{hintPreview.description}</span>
-                  <span className="puzzle-hint-strategy-label">{hintPreview.strategyLabel}</span>
-                </div>
-              </div>
-              {hintPreview.objectiveLabel && (
-                <div className="puzzle-hint-objective">
-                  <span className="puzzle-hint-objective-kicker">Teilziel</span>
-                  <strong>{hintPreview.objectiveLabel}</strong>
-                  {hintPreview.objectiveDetail && <span>{hintPreview.objectiveDetail}</span>}
-                </div>
-              )}
-              <div className="puzzle-hint-position-card">
-                <HintPositionGrid config={config} hintPreview={hintPreview} />
-                <div className="puzzle-hint-position-copy">
-                  <span><strong>Aktuell:</strong> {hintPreview.currentPositionLabel}</span>
-                  <span><strong>Ziel:</strong> {hintPreview.targetPositionLabel}</span>
-                  <span>
-                    <strong>Entfernung:</strong>{' '}
-                    {hintPreview.distance} {hintPreview.distance === 1 ? 'Feld' : 'Felder'}
-                  </span>
-                </div>
-              </div>
-            </>
-          ) : isComputingSuggestion ? (
-            <div className="puzzle-hint-empty puzzle-hint-empty--computing" aria-live="polite">
-              <span className="puzzle-hint-spinner" aria-hidden="true" />
-              <span>Berechne den nächsten Zug ...</span>
-            </div>
-          ) : (
-            <p className="puzzle-hint-empty">
-              <span>Markiert die beste Kachel direkt auf dem Brett. Nutze den Hinweis, wenn du kurz festhängst.</span>
-            </p>
-          )}
-
+        )}
+        {!isPaused ? (
+          <AnimatedButton
+            ref={actionButtonRefs.pause}
+            onClick={onTogglePause}
+            className="secondary puzzle-pause-toggle"
+            aria-keyshortcuts="P"
+            data-puzzle-allow-hotkeys="true"
+            data-app-tooltip="Timer anhalten und Brett verdecken."
+            data-app-tooltip-position="top"
+            reveal
+            revealLevel="subtle"
+          >
+            <PuzzleScreenIcon name="pause" />
+            <span className="puzzle-button-label">Pause</span>
+            <span className="puzzle-button-hotkey" aria-hidden="true">P</span>
+          </AnimatedButton>
+        ) : null}
+        <div className={`round-hint puzzle-hint-panel${areGameAidsLocked ? ' is-game-aids-locked' : ''}`}>
           <AnimatedStaggerGroup className="puzzle-hint-actions" level="subtle">
             <AnimatedButton
               ref={actionButtonRefs.hint}
@@ -586,6 +601,7 @@ export default function PuzzleLeftPanel({
               reveal
               revealLevel="subtle"
             >
+              <Lightbulb aria-hidden="true" />
               <span className="puzzle-button-label">
                 {isComputingSuggestion
                   ? 'Suche Hinweis ...'
@@ -610,6 +626,7 @@ export default function PuzzleLeftPanel({
               reveal
               revealLevel="subtle"
             >
+              <Play aria-hidden="true" />
               <span className="puzzle-button-label">
                 {isComputingSuggestion
                   ? 'Berechne Zug ...'
@@ -620,108 +637,20 @@ export default function PuzzleLeftPanel({
               <span className="puzzle-button-hotkey" aria-hidden="true">Enter</span>
             </AnimatedButton>
           </AnimatedStaggerGroup>
-        </AnimatedReveal>
-      </div>
-
-      {areGameAidsLocked ? (
-        <AnimatedReveal
-          className="puzzle-medal-run-lock-note"
-          interaction="surface"
-          level="subtle"
-          role="status"
-        >
-          <LockKeyhole aria-hidden="true" size={15} strokeWidth={2.4} />
-          <span>{MEDAL_RUN_LOCK_MESSAGE}</span>
-        </AnimatedReveal>
-      ) : null}
-
-      <AnimatedReveal
-        className={`puzzle-tools-shell${areGameAidsLocked ? ' is-game-aids-locked' : ''}`}
-        interaction="surface"
-        level="subtle"
-      >
-        <div className="puzzle-tools-shell-header">
-          <span className="puzzle-tools-shell-kicker">Werkzeuge</span>
-          <p className="puzzle-tools-shell-copy">Vorschau, Overlays und Verlauf für die aktuelle Runde.</p>
+          {hintPreview && !isPaused && <span role="status">{hintPreview.actionLabel}</span>}
         </div>
-        <AnimatedStaggerGroup className="puzzle-tools" level="subtle">
-          <AnimatedButton
-            ref={actionButtonRefs.preview}
-            className="secondary puzzle-tool-toggle"
-            onClick={onTogglePreview}
-            disabled={isPaused || areGameAidsLocked}
-            aria-keyshortcuts="Space"
-            data-puzzle-allow-hotkeys="true"
-            data-app-tooltip={areGameAidsLocked
-              ? 'Im Zielmodus gesperrt.'
-              : isPreviewVisible
-                ? 'Referenzbild rechts ausblenden.'
-                : 'Referenzbild rechts anzeigen.'}
-            data-app-tooltip-align="start"
-            reveal
-            revealLevel="subtle"
+        {areGameAidsLocked ? (
+          <AnimatedReveal
+            className="puzzle-medal-run-lock-note"
+            interaction="surface"
+            level="subtle"
+            role="status"
           >
-            <span className="puzzle-button-label">{isPreviewVisible ? 'Vorschau aus' : 'Vorschau ein'}</span>
-            <span className="puzzle-button-hotkey" aria-hidden="true">Leertaste</span>
-          </AnimatedButton>
-          <AnimatedButton
-            ref={actionButtonRefs.ghostPreview}
-            className={'secondary puzzle-tool-overlay-toggle' + (isGhostPreviewVisible ? ' is-active' : '')}
-            onClick={onToggleGhostPreview}
-            disabled={!canUseBoardTools}
-            aria-pressed={isGhostPreviewVisible}
-            aria-keyshortcuts="G"
-            data-puzzle-allow-hotkeys="true"
-            data-app-tooltip={areGameAidsLocked
-              ? 'Im Zielmodus gesperrt.'
-              : isGhostPreviewVisible
-                ? 'Geisterbild vom Brett ausblenden.'
-                : 'Zielbild transparent über das Brett legen.'}
-            data-app-tooltip-align="start"
-            reveal
-            revealLevel="subtle"
-          >
-            <span className="puzzle-button-label">{isGhostPreviewVisible ? 'Geisterbild aus' : 'Geisterbild ein'}</span>
-            <span className="puzzle-button-hotkey" aria-hidden="true">G</span>
-          </AnimatedButton>
-          <AnimatedButton
-            ref={actionButtonRefs.heatmap}
-            className={'secondary puzzle-tool-overlay-toggle' + (isHeatmapOverlayVisible ? ' is-active' : '')}
-            onClick={onToggleHeatmapOverlay}
-            disabled={!canUseBoardTools}
-            aria-pressed={isHeatmapOverlayVisible}
-            aria-keyshortcuts="M"
-            data-puzzle-allow-hotkeys="true"
-            data-app-tooltip={areGameAidsLocked
-              ? 'Im Zielmodus gesperrt.'
-              : isHeatmapOverlayVisible
-                ? 'Zugpotenzial und Heatmap ausblenden.'
-                : 'Bewegliche Kacheln nach ihrem Zugpotenzial bewerten.'}
-            data-app-tooltip-align="start"
-            reveal
-            revealLevel="subtle"
-          >
-            <span className="puzzle-button-label">{isHeatmapOverlayVisible ? 'Heatmap aus' : 'Heatmap ein'}</span>
-            <span className="puzzle-button-hotkey" aria-hidden="true">M</span>
-          </AnimatedButton>
-          <AnimatedButton
-            ref={actionButtonRefs.tileNumbers}
-            className={'secondary puzzle-tool-overlay-toggle' + (areTileNumbersVisible ? ' is-active' : '')}
-            onClick={onShowTileNumbers}
-            disabled={!canUseBoardTools}
-            aria-pressed={areTileNumbersVisible}
-            aria-keyshortcuts="N"
-            data-puzzle-allow-hotkeys="true"
-            data-app-tooltip={areGameAidsLocked
-              ? 'Im Zielmodus gesperrt.'
-              : 'Kachelnummern kurz einblenden, um Positionen schneller abzugleichen.'}
-            data-app-tooltip-align="end"
-            reveal
-            revealLevel="subtle"
-          >
-            <span className="puzzle-button-label">{areTileNumbersVisible ? 'Nummern an' : 'Nummern 5s'}</span>
-            <span className="puzzle-button-hotkey" aria-hidden="true">N</span>
-          </AnimatedButton>
+            <LockKeyhole aria-hidden="true" size={15} strokeWidth={2.4} />
+            <span>{MEDAL_RUN_LOCK_MESSAGE}</span>
+          </AnimatedReveal>
+        ) : null}
+        <AnimatedStaggerGroup className="round-history" level="subtle">
           <AnimatedButton
             ref={actionButtonRefs.undo}
             className="secondary puzzle-tool-secondary"
@@ -734,6 +663,7 @@ export default function PuzzleLeftPanel({
             reveal
             revealLevel="subtle"
           >
+            <Undo2 aria-hidden="true" />
             <span className="puzzle-button-label">Zug zurück</span>
             <span className="puzzle-button-hotkey" aria-hidden="true">Strg+Z</span>
           </AnimatedButton>
@@ -749,297 +679,370 @@ export default function PuzzleLeftPanel({
             reveal
             revealLevel="subtle"
           >
+            <Redo2 aria-hidden="true" />
             <span className="puzzle-button-label">Zug vor</span>
             <span className="puzzle-button-hotkey" aria-hidden="true">Strg+Y</span>
           </AnimatedButton>
         </AnimatedStaggerGroup>
-      </AnimatedReveal>
+      </AnimatedStaggerGroup>
 
-      <AnimatePresence initial={false}>
-        {isGhostPreviewVisible && (
-          <AnimatedReveal
-            key="puzzle-ghost-slider"
-            className="puzzle-ghost-slider"
-            interaction="surface"
-            level="medium"
-            aria-live="polite"
-            data-app-tooltip={`${activeGhostPreviewMode.sliderLabel}: ${ghostPreviewWeight}% gegenüber Puzzle ${100 - ghostPreviewWeight}%.`}
-            data-app-tooltip-align="start"
-          >
-            <div className="puzzle-ghost-slider-header">
-              <span className="puzzle-panel-kicker">
-                <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
-                  <PuzzleScreenIcon name="layers" className="puzzle-panel-kicker-icon" />
-                </span>
-                <span className="puzzle-ghost-slider-kicker">Geisteransicht</span>
-              </span>
-              <strong>{activeGhostPreviewMode.sliderLabel} {ghostPreviewWeight}%</strong>
-            </div>
-            <div className="puzzle-ghost-mode-selector" role="group" aria-label="Darstellung der Geisteransicht">
-              {GHOST_PREVIEW_MODE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={`puzzle-ghost-mode-button${ghostPreviewMode === option.value ? ' is-active' : ''}`}
-                  onClick={() => onGhostPreviewModeChange(option.value)}
-                  aria-pressed={ghostPreviewMode === option.value}
-                  data-app-tooltip={option.description}
-                  data-app-tooltip-position="top"
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <div className="puzzle-ghost-mode-selector puzzle-ghost-mode-selector--two" role="group" aria-label="Bereich der Geisteransicht">
-              <button
-                type="button"
-                className={`puzzle-ghost-mode-button${ghostPreviewScope === 'misplaced' ? ' is-active' : ''}`}
-                onClick={() => onGhostPreviewScopeChange('misplaced')}
-                aria-pressed={ghostPreviewScope === 'misplaced'}
-                data-app-tooltip="Zeigt das Zielbild auf allen noch falsch platzierten Kacheln."
-              >
-                Falsche Kacheln
-              </button>
-              <button
-                type="button"
-                className={`puzzle-ghost-mode-button${ghostPreviewScope === 'focus' ? ' is-active' : ''}`}
-                onClick={() => onGhostPreviewScopeChange('focus')}
-                aria-pressed={ghostPreviewScope === 'focus'}
-                data-app-tooltip="Zeigt das Zielbild gezielt auf der Kachel unter Mauszeiger oder Referenzfokus."
-              >
-                Fokus-Kachel
-              </button>
-            </div>
-            <div className="puzzle-ghost-mode-selector puzzle-ghost-mode-selector--two" role="group" aria-label="Verhalten der Geisteransicht">
-              <button
-                type="button"
-                className={`puzzle-ghost-mode-button${ghostPreviewMotion === 'pulse' ? ' is-active' : ''}`}
-                onClick={() => onGhostPreviewMotionChange(ghostPreviewMotion === 'pulse' ? 'static' : 'pulse')}
-                aria-pressed={ghostPreviewMotion === 'pulse'}
-                data-app-tooltip="Lässt das Zielbild sanft pulsieren. Bei reduzierter Bewegung bleibt es statisch."
-              >
-                Pulsieren
-              </button>
-              <button
-                type="button"
-                className={`puzzle-ghost-mode-button${isGhostPreviewProgressive ? ' is-active' : ''}`}
-                onClick={onToggleGhostPreviewProgressive}
-                aria-pressed={isGhostPreviewProgressive}
-                data-app-tooltip="Schwächt das Geisterbild mit dem höchsten erreichten Spielfortschritt ab."
-              >
-                Progressiv
-              </button>
-            </div>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              step="1"
-              value={ghostPreviewWeight}
-              onChange={onGhostPreviewWeightChange}
-              className="puzzle-ghost-slider-input"
-              aria-label={`Gewichtung von ${activeGhostPreviewMode.sliderLabel} in der Geisteransicht`}
-            />
-            <div className="puzzle-ghost-slider-scale" aria-hidden="true">
-              <span>Puzzle {100 - ghostPreviewWeight}%</span>
-              <span>{activeGhostPreviewMode.sliderLabel} {ghostPreviewWeight}%</span>
-            </div>
-            <p className="puzzle-ghost-mode-copy">{activeGhostPreviewMode.description}</p>
-            <p className="puzzle-ghost-mode-copy">
-              Diese Runde: {ghostUsageCount} Aktivierungen, {Math.round(ghostUsageDurationMs / 1000)}s sichtbar.
-              Shift+G wechselt die Darstellung, + / - ändert die Stärke.
-            </p>
-          </AnimatedReveal>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence initial={false}>
-        {isHeatmapOverlayVisible && (
-          <AnimatedReveal
-            key="puzzle-heatmap-controls"
-            className="puzzle-ghost-slider puzzle-heatmap-controls"
-            interaction="surface"
-            level="medium"
-            aria-live="polite"
-            data-app-tooltip={`Heatmap-Intensität: ${heatmapIntensity}%.`}
-            data-app-tooltip-align="start"
-          >
-            <div className="puzzle-ghost-slider-header">
-              <span className="puzzle-panel-kicker">
-                <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
-                  <PuzzleScreenIcon name="activity" className="puzzle-panel-kicker-icon" />
-                </span>
-                <span className="puzzle-ghost-slider-kicker">Heatmap</span>
-              </span>
-              <strong>{activeHeatmapMode.label} {heatmapIntensity}%</strong>
-            </div>
-            <div className="puzzle-ghost-mode-selector" role="group" aria-label="Darstellung der Heatmap">
-              {HEATMAP_MODE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  className={`puzzle-ghost-mode-button${heatmapMode === option.value ? ' is-active' : ''}`}
-                  onClick={() => onHeatmapModeChange(option.value)}
-                  aria-pressed={heatmapMode === option.value}
-                  data-app-tooltip={option.description}
-                  data-app-tooltip-position="top"
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <input
-              type="range"
-              min="25"
-              max="100"
-              step="1"
-              value={heatmapIntensity}
-              onChange={onHeatmapIntensityChange}
-              className="puzzle-ghost-slider-input"
-              aria-label="Intensität der Heatmap"
-            />
-            <div className="puzzle-ghost-slider-scale" aria-hidden="true">
-              <span>Dezent</span>
-              <span>Intensiv</span>
-            </div>
-            <button
-              type="button"
-              className={`puzzle-heatmap-distance-toggle${areHeatmapDistancesVisible ? ' is-active' : ''}`}
-              onClick={onToggleHeatmapDistances}
-              aria-pressed={areHeatmapDistancesVisible}
-            >
-              X/Y-Distanzen {areHeatmapDistancesVisible ? 'ausblenden' : 'anzeigen'}
-            </button>
-            {heatmapMovePotential?.bestMove && (
-              <div className={`puzzle-heatmap-potential-card is-${heatmapMovePotential.bestMove.tone}`}>
-                <span className="puzzle-heatmap-potential-rank" aria-hidden="true">1</span>
-                <div className="puzzle-heatmap-potential-copy">
-                  <span className="puzzle-heatmap-potential-kicker">Beste Option</span>
-                  <strong>
-                    {heatmapMovePotential.bestMove.tileLabel} {heatmapMovePotential.bestMove.directionLabel}
-                  </strong>
-                  <span>
-                    {heatmapMovePotential.bestMove.distanceChange > 0
-                      ? `Gesamtdistanz -${heatmapMovePotential.bestMove.distanceChange}`
-                      : heatmapMovePotential.bestMove.distanceChange < 0
-                        ? `Vorbereitender Zug · Gesamtdistanz +${Math.abs(heatmapMovePotential.bestMove.distanceChange)}`
-                        : 'Vorbereitender Zug · Gesamtdistanz bleibt gleich'}
-                    {heatmapMovePotential.bestMove.worksOnFocus ? ' · arbeitet am Fokus' : ''}
-                  </span>
-                </div>
-                <div className="puzzle-heatmap-potential-legend" aria-label="Bewertung beweglicher Kacheln">
-                  <span><i className="is-positive" /> verbessert</span>
-                  <span><i className="is-neutral" /> vorbereitet</span>
-                  <span><i className="is-negative" /> verschlechtert</span>
-                </div>
-              </div>
-            )}
-            <button
-              type="button"
-              className={`puzzle-heatmap-path-toggle${isHeatmapTargetPathVisible ? ' is-active' : ''}`}
-              onClick={onToggleHeatmapTargetPath}
-              aria-pressed={isHeatmapTargetPathVisible}
-              disabled={!heatmapTargetPath || heatmapTargetPath.steps.length < 2}
-            >
-              Zielpfad {isHeatmapTargetPathVisible ? 'ausblenden' : 'anzeigen'}
-            </button>
-            {isHeatmapTargetPathVisible && heatmapTargetPath && (
-              <div className="puzzle-heatmap-path-card">
-                <span className="puzzle-heatmap-potential-kicker">Warum dieser Zug?</span>
-                <strong>{heatmapTargetPath.objective?.label ?? 'Nächste Zugfolge vorbereiten'}</strong>
-                {heatmapPathProgress && (
-                  <div
-                    className={
-                      `puzzle-heatmap-path-progress is-${heatmapPathProgress.status}`
-                      + (heatmapPathProgress.completedSteps > 0 ? ' has-progress' : '')
-                    }
-                    role="status"
-                  >
-                    <span>
-                      {heatmapPathProgress.status === 'recalculating'
-                        ? 'Neue Route'
-                        : `Schritt ${Math.min(heatmapPathProgress.completedSteps + 1, heatmapPathProgress.totalSteps)} von ${heatmapPathProgress.totalSteps}`}
-                    </span>
-                    <strong>
-                      {heatmapPathProgress.completedSteps > 0 && heatmapPathProgress.status !== 'recalculating' ? '✓ ' : ''}
-                      {heatmapPathProgress.message}
-                    </strong>
-                    <i>
-                      <b style={{ width: `${Math.round((heatmapPathProgress.completedSteps / Math.max(1, heatmapPathProgress.totalSteps)) * 100)}%` }} />
-                    </i>
-                  </div>
-                )}
-                <span>
-                  {heatmapTargetPath.objective?.detail
-                    ?? `Die nächsten ${heatmapTargetPath.steps.length} Solver-Züge sind am Brett nummeriert.`}
-                </span>
-                {isHeatmapPathDeviationVisible && (
-                  <div className="puzzle-heatmap-path-warning" role="alert">
-                    <strong>Pfad verlassen</strong>
-                    <span>Neue Route wird berechnet.</span>
-                  </div>
-                )}
-                <ol>
-                  {heatmapTargetPath.steps.map((step) => (
-                    <li key={`${step.step}-${step.tileId}`}>
-                      <b>{step.step}</b>
-                      <span className="puzzle-heatmap-path-step-copy">
-                        <strong>{step.compactTileLabel} {step.directionSymbol}</strong>
-                        <small className={`is-${step.reasonTone}`}>{step.reasonLabel}</small>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-            {heatmapMovePotential && !heatmapMovePotential.bestMove && (
-              <div className="puzzle-heatmap-potential-card is-loading" role="status">
-                <span className="puzzle-heatmap-potential-rank" aria-hidden="true">...</span>
-                <div className="puzzle-heatmap-potential-copy">
-                  <span className="puzzle-heatmap-potential-kicker">Beste Option</span>
-                  <strong>Wird mit dem Hinweis abgeglichen</strong>
-                  <span>Die lokale Zugbewertung ist bereits am Brett sichtbar.</span>
-                </div>
-              </div>
-            )}
-            <p className="puzzle-ghost-mode-copy">{activeHeatmapMode.description}</p>
-          </AnimatedReveal>
-        )}
-      </AnimatePresence>
-
-      <AnimatedReveal className="puzzle-side-footer" level="subtle">
-        {!isPaused ? (
+      <section
+        className={`round-views puzzle-tools-shell${areGameAidsLocked ? ' is-game-aids-locked' : ''}`}
+        aria-label="Ansicht und Hilfen"
+      >
+        <AnimatedStaggerGroup className="round-view-actions" level="subtle">
           <AnimatedButton
-            ref={actionButtonRefs.pause}
-            onClick={onTogglePause}
-            className="secondary puzzle-pause-toggle"
-            aria-keyshortcuts="P"
+            ref={actionButtonRefs.preview}
+            aria-label={isPreviewVisible ? 'Vorschau aus' : 'Vorschau ein'}
+            aria-pressed={isPreviewVisible}
+            className="secondary puzzle-tool-toggle"
+            onClick={onTogglePreview}
+            disabled={isPaused || areGameAidsLocked}
+            aria-keyshortcuts="Space"
             data-puzzle-allow-hotkeys="true"
-            data-app-tooltip="Timer anhalten und Brett verdecken."
-            data-app-tooltip-position="top"
+            data-app-tooltip={areGameAidsLocked
+              ? 'Im Zielmodus gesperrt.'
+              : isPreviewVisible
+                ? 'Referenzbild rechts ausblenden.'
+                : 'Referenzbild rechts anzeigen.'}
+            data-app-tooltip-align="start"
             reveal
             revealLevel="subtle"
           >
-            <PuzzleScreenIcon name="pause" />
-            <span className="puzzle-button-label">Pause</span>
-            <span className="puzzle-button-hotkey" aria-hidden="true">P</span>
+            <Eye aria-hidden="true" />
+            <span className="puzzle-button-label">Vorschau</span>
+            <span className="puzzle-button-hotkey" aria-hidden="true">Leertaste</span>
           </AnimatedButton>
-        ) : null}
-        <AnimatedButton
-          ref={actionButtonRefs.quit}
-          onClick={onQuit}
-          className="puzzle-tool-primary quit-btn"
-          aria-keyshortcuts="Escape"
-          data-puzzle-allow-hotkeys="true"
-          data-app-tooltip="Runde abbrechen und zur Auswahl zurückkehren."
-          data-app-tooltip-position="top"
-          reveal
-          revealLevel="subtle"
-        >
-          <span className="puzzle-button-label">Abbrechen</span>
-          <span className="puzzle-button-hotkey" aria-hidden="true">Esc</span>
-        </AnimatedButton>
-      </AnimatedReveal>
-    </AnimatedStaggerGroup>
+          <AnimatedButton
+            ref={actionButtonRefs.ghostPreview}
+            aria-label={isGhostPreviewVisible ? 'Geisterbild aus' : 'Geisterbild ein'}
+            className={'secondary puzzle-tool-overlay-toggle' + (isGhostPreviewVisible ? ' is-active' : '')}
+            onClick={onToggleGhostPreview}
+            disabled={!canUseBoardTools}
+            aria-pressed={isGhostPreviewVisible}
+            aria-keyshortcuts="G"
+            data-puzzle-allow-hotkeys="true"
+            data-app-tooltip={areGameAidsLocked
+              ? 'Im Zielmodus gesperrt.'
+              : isGhostPreviewVisible
+                ? 'Geisterbild vom Brett ausblenden.'
+                : 'Zielbild transparent über das Brett legen.'}
+            data-app-tooltip-align="start"
+            reveal
+            revealLevel="subtle"
+          >
+            <SquareDashed aria-hidden="true" />
+            <span className="puzzle-button-label">Geisterbild</span>
+            <span className="puzzle-button-hotkey" aria-hidden="true">G</span>
+          </AnimatedButton>
+          <AnimatedButton
+            ref={actionButtonRefs.heatmap}
+            aria-label={isHeatmapOverlayVisible ? 'Heatmap aus' : 'Heatmap ein'}
+            className={'secondary puzzle-tool-overlay-toggle' + (isHeatmapOverlayVisible ? ' is-active' : '')}
+            onClick={onToggleHeatmapOverlay}
+            disabled={!canUseBoardTools}
+            aria-pressed={isHeatmapOverlayVisible}
+            aria-keyshortcuts="M"
+            data-puzzle-allow-hotkeys="true"
+            data-app-tooltip={areGameAidsLocked
+              ? 'Im Zielmodus gesperrt.'
+              : isHeatmapOverlayVisible
+                ? 'Zugpotenzial und Heatmap ausblenden.'
+                : 'Bewegliche Kacheln nach ihrem Zugpotenzial bewerten.'}
+            data-app-tooltip-align="start"
+            reveal
+            revealLevel="subtle"
+          >
+            <ChartNoAxesColumn aria-hidden="true" />
+            <span className="puzzle-button-label">Heatmap</span>
+            <span className="puzzle-button-hotkey" aria-hidden="true">M</span>
+          </AnimatedButton>
+          <AnimatedButton
+            ref={actionButtonRefs.tileNumbers}
+            aria-label={areTileNumbersVisible ? 'Nummern an' : 'Nummern 5s'}
+            className={'secondary puzzle-tool-overlay-toggle' + (areTileNumbersVisible ? ' is-active' : '')}
+            onClick={onShowTileNumbers}
+            disabled={!canUseBoardTools}
+            aria-pressed={areTileNumbersVisible}
+            aria-keyshortcuts="N"
+            data-puzzle-allow-hotkeys="true"
+            data-app-tooltip={areGameAidsLocked
+              ? 'Im Zielmodus gesperrt.'
+              : 'Kachelnummern kurz einblenden, um Positionen schneller abzugleichen.'}
+            data-app-tooltip-align="end"
+            reveal
+            revealLevel="subtle"
+          >
+            <Grid2X2 aria-hidden="true" />
+            <span className="puzzle-button-label">Nummern</span>
+            <span className="puzzle-button-hotkey" aria-hidden="true">N</span>
+          </AnimatedButton>
+        </AnimatedStaggerGroup>
+        {(isGhostPreviewVisible || isHeatmapOverlayVisible) && canUseBoardTools && (
+          <details className="round-options">
+            <summary data-tab-actionable="true"><Settings2 aria-hidden="true" /> Darstellung anpassen <ChevronDown aria-hidden="true" /></summary>
+            <div className="round-options-body">
+              <AnimatePresence initial={false}>
+                {isGhostPreviewVisible && (
+                  <AnimatedReveal
+                    key="puzzle-ghost-slider"
+                    className="puzzle-ghost-slider"
+                    interaction="surface"
+                    level="medium"
+                    aria-live="polite"
+                    data-app-tooltip={`${activeGhostPreviewMode.sliderLabel}: ${ghostPreviewWeight}% gegenüber Puzzle ${100 - ghostPreviewWeight}%.`}
+                    data-app-tooltip-align="start"
+                  >
+                    <div className="puzzle-ghost-slider-header">
+                      <span className="puzzle-panel-kicker">
+                        <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
+                          <PuzzleScreenIcon name="layers" className="puzzle-panel-kicker-icon" />
+                        </span>
+                        <span className="puzzle-ghost-slider-kicker">Geisteransicht</span>
+                      </span>
+                      <strong>{activeGhostPreviewMode.sliderLabel} {ghostPreviewWeight}%</strong>
+                    </div>
+                    <div className="puzzle-ghost-mode-selector" role="group" aria-label="Darstellung der Geisteransicht">
+                      {GHOST_PREVIEW_MODE_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          className={`puzzle-ghost-mode-button${ghostPreviewMode === option.value ? ' is-active' : ''}`}
+                          onClick={() => onGhostPreviewModeChange(option.value)}
+                          aria-pressed={ghostPreviewMode === option.value}
+                          data-app-tooltip={option.description}
+                          data-app-tooltip-position="top"
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="puzzle-ghost-mode-selector puzzle-ghost-mode-selector--two" role="group" aria-label="Bereich der Geisteransicht">
+                      <button
+                        type="button"
+                        className={`puzzle-ghost-mode-button${ghostPreviewScope === 'misplaced' ? ' is-active' : ''}`}
+                        onClick={() => onGhostPreviewScopeChange('misplaced')}
+                        aria-pressed={ghostPreviewScope === 'misplaced'}
+                        data-app-tooltip="Zeigt das Zielbild auf allen noch falsch platzierten Kacheln."
+                      >
+                        Falsche Kacheln
+                      </button>
+                      <button
+                        type="button"
+                        className={`puzzle-ghost-mode-button${ghostPreviewScope === 'focus' ? ' is-active' : ''}`}
+                        onClick={() => onGhostPreviewScopeChange('focus')}
+                        aria-pressed={ghostPreviewScope === 'focus'}
+                        data-app-tooltip="Zeigt das Zielbild gezielt auf der Kachel unter Mauszeiger oder Referenzfokus."
+                      >
+                        Fokus-Kachel
+                      </button>
+                    </div>
+                    <div className="puzzle-ghost-mode-selector puzzle-ghost-mode-selector--two" role="group" aria-label="Verhalten der Geisteransicht">
+                      <button
+                        type="button"
+                        className={`puzzle-ghost-mode-button${ghostPreviewMotion === 'pulse' ? ' is-active' : ''}`}
+                        onClick={() => onGhostPreviewMotionChange(ghostPreviewMotion === 'pulse' ? 'static' : 'pulse')}
+                        aria-pressed={ghostPreviewMotion === 'pulse'}
+                        data-app-tooltip="Lässt das Zielbild sanft pulsieren. Bei reduzierter Bewegung bleibt es statisch."
+                      >
+                        Pulsieren
+                      </button>
+                      <button
+                        type="button"
+                        className={`puzzle-ghost-mode-button${isGhostPreviewProgressive ? ' is-active' : ''}`}
+                        onClick={onToggleGhostPreviewProgressive}
+                        aria-pressed={isGhostPreviewProgressive}
+                        data-app-tooltip="Schwächt das Geisterbild mit dem höchsten erreichten Spielfortschritt ab."
+                      >
+                        Progressiv
+                      </button>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value={ghostPreviewWeight}
+                      onChange={onGhostPreviewWeightChange}
+                      className="puzzle-ghost-slider-input"
+                      aria-label={`Gewichtung von ${activeGhostPreviewMode.sliderLabel} in der Geisteransicht`}
+                    />
+                    <div className="puzzle-ghost-slider-scale" aria-hidden="true">
+                      <span>Puzzle {100 - ghostPreviewWeight}%</span>
+                      <span>{activeGhostPreviewMode.sliderLabel} {ghostPreviewWeight}%</span>
+                    </div>
+                    <details>
+                      <summary>Darstellung und Nutzung</summary>
+                      <p className="puzzle-ghost-mode-copy">{activeGhostPreviewMode.description}</p>
+                      <p className="puzzle-ghost-mode-copy">
+                        Diese Runde: {ghostUsageCount} Aktivierungen, {Math.round(ghostUsageDurationMs / 1000)}s sichtbar.
+                        Shift+G wechselt die Darstellung, + / - ändert die Stärke.
+                      </p>
+                    </details>
+                  </AnimatedReveal>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence initial={false}>
+                {isHeatmapOverlayVisible && (
+                  <AnimatedReveal
+                    key="puzzle-heatmap-controls"
+                    className="puzzle-ghost-slider puzzle-heatmap-controls"
+                    interaction="surface"
+                    level="medium"
+                    aria-live="polite"
+                    data-app-tooltip={`Heatmap-Intensität: ${heatmapIntensity}%.`}
+                    data-app-tooltip-align="start"
+                  >
+                    <div className="puzzle-ghost-slider-header">
+                      <span className="puzzle-panel-kicker">
+                        <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
+                          <PuzzleScreenIcon name="activity" className="puzzle-panel-kicker-icon" />
+                        </span>
+                        <span className="puzzle-ghost-slider-kicker">Heatmap</span>
+                      </span>
+                      <strong>{activeHeatmapMode.label} {heatmapIntensity}%</strong>
+                    </div>
+                    <div className="puzzle-ghost-mode-selector" role="group" aria-label="Darstellung der Heatmap">
+                      {HEATMAP_MODE_OPTIONS.map((option) => (
+                        <button
+                          key={option.value}
+                          type="button"
+                          className={`puzzle-ghost-mode-button${heatmapMode === option.value ? ' is-active' : ''}`}
+                          onClick={() => onHeatmapModeChange(option.value)}
+                          aria-pressed={heatmapMode === option.value}
+                          data-app-tooltip={option.description}
+                          data-app-tooltip-position="top"
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="range"
+                      min="25"
+                      max="100"
+                      step="1"
+                      value={heatmapIntensity}
+                      onChange={onHeatmapIntensityChange}
+                      className="puzzle-ghost-slider-input"
+                      aria-label="Intensität der Heatmap"
+                    />
+                    <div className="puzzle-ghost-slider-scale" aria-hidden="true">
+                      <span>Dezent</span>
+                      <span>Intensiv</span>
+                    </div>
+                    <button
+                      type="button"
+                      className={`puzzle-heatmap-distance-toggle${areHeatmapDistancesVisible ? ' is-active' : ''}`}
+                      onClick={onToggleHeatmapDistances}
+                      aria-pressed={areHeatmapDistancesVisible}
+                    >
+                      X/Y-Distanzen {areHeatmapDistancesVisible ? 'ausblenden' : 'anzeigen'}
+                    </button>
+                    {heatmapMovePotential?.bestMove && (
+                      <div className={`puzzle-heatmap-potential-card is-${heatmapMovePotential.bestMove.tone}`}>
+                        <span className="puzzle-heatmap-potential-rank" aria-hidden="true">1</span>
+                        <div className="puzzle-heatmap-potential-copy">
+                          <span className="puzzle-heatmap-potential-kicker">Beste Option</span>
+                          <strong>
+                            {heatmapMovePotential.bestMove.tileLabel} {heatmapMovePotential.bestMove.directionLabel}
+                          </strong>
+                          <span>
+                            {heatmapMovePotential.bestMove.distanceChange > 0
+                              ? `Gesamtdistanz -${heatmapMovePotential.bestMove.distanceChange}`
+                              : heatmapMovePotential.bestMove.distanceChange < 0
+                                ? `Vorbereitender Zug · Gesamtdistanz +${Math.abs(heatmapMovePotential.bestMove.distanceChange)}`
+                                : 'Vorbereitender Zug · Gesamtdistanz bleibt gleich'}
+                            {heatmapMovePotential.bestMove.worksOnFocus ? ' · arbeitet am Fokus' : ''}
+                          </span>
+                        </div>
+                        <div className="puzzle-heatmap-potential-legend" aria-label="Bewertung beweglicher Kacheln">
+                          <span><i className="is-positive" /> verbessert</span>
+                          <span><i className="is-neutral" /> vorbereitet</span>
+                          <span><i className="is-negative" /> verschlechtert</span>
+                        </div>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className={`puzzle-heatmap-path-toggle${isHeatmapTargetPathVisible ? ' is-active' : ''}`}
+                      onClick={onToggleHeatmapTargetPath}
+                      aria-pressed={isHeatmapTargetPathVisible}
+                      disabled={!heatmapTargetPath || heatmapTargetPath.steps.length < 2}
+                    >
+                      Zielpfad {isHeatmapTargetPathVisible ? 'ausblenden' : 'anzeigen'}
+                    </button>
+                    {isHeatmapTargetPathVisible && heatmapTargetPath && (
+                      <div className="puzzle-heatmap-path-card">
+                        <span className="puzzle-heatmap-potential-kicker">Warum dieser Zug?</span>
+                        <strong>{heatmapTargetPath.objective?.label ?? 'Nächste Zugfolge vorbereiten'}</strong>
+                        {heatmapPathProgress && (
+                          <div
+                            className={
+                              `puzzle-heatmap-path-progress is-${heatmapPathProgress.status}`
+                              + (heatmapPathProgress.completedSteps > 0 ? ' has-progress' : '')
+                            }
+                            role="status"
+                          >
+                            <span>
+                              {heatmapPathProgress.status === 'recalculating'
+                                ? 'Neue Route'
+                                : `Schritt ${Math.min(heatmapPathProgress.completedSteps + 1, heatmapPathProgress.totalSteps)} von ${heatmapPathProgress.totalSteps}`}
+                            </span>
+                            <strong>
+                              {heatmapPathProgress.completedSteps > 0 && heatmapPathProgress.status !== 'recalculating' ? '✓ ' : ''}
+                              {heatmapPathProgress.message}
+                            </strong>
+                            <i>
+                              <b style={{ width: `${Math.round((heatmapPathProgress.completedSteps / Math.max(1, heatmapPathProgress.totalSteps)) * 100)}%` }} />
+                            </i>
+                          </div>
+                        )}
+                        <span>
+                          {heatmapTargetPath.objective?.detail
+                            ?? `Die nächsten ${heatmapTargetPath.steps.length} Solver-Züge sind am Brett nummeriert.`}
+                        </span>
+                        {isHeatmapPathDeviationVisible && (
+                          <div className="puzzle-heatmap-path-warning" role="alert">
+                            <strong>Pfad verlassen</strong>
+                            <span>Neue Route wird berechnet.</span>
+                          </div>
+                        )}
+                        <ol>
+                          {heatmapTargetPath.steps.map((step) => (
+                            <li key={`${step.step}-${step.tileId}`}>
+                              <b>{step.step}</b>
+                              <span className="puzzle-heatmap-path-step-copy">
+                                <strong>{step.compactTileLabel} {step.directionSymbol}</strong>
+                                <small className={`is-${step.reasonTone}`}>{step.reasonLabel}</small>
+                              </span>
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    )}
+                    {heatmapMovePotential && !heatmapMovePotential.bestMove && (
+                      <div className="puzzle-heatmap-potential-card is-loading" role="status">
+                        <span className="puzzle-heatmap-potential-rank" aria-hidden="true">...</span>
+                        <div className="puzzle-heatmap-potential-copy">
+                          <span className="puzzle-heatmap-potential-kicker">Beste Option</span>
+                          <strong>Wird mit dem Hinweis abgeglichen</strong>
+                          <span>Die lokale Zugbewertung ist bereits am Brett sichtbar.</span>
+                        </div>
+                      </div>
+                    )}
+                    <details>
+                      <summary>Darstellung erklären</summary>
+                      <p className="puzzle-ghost-mode-copy">{activeHeatmapMode.description}</p>
+                    </details>
+                  </AnimatedReveal>
+                )}
+              </AnimatePresence>
+            </div>
+          </details>
+        )}
+      </section>
+    </>
   )
 }

@@ -1,8 +1,8 @@
 import { createRef } from 'react'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import PuzzleLeftPanel from '../screens/puzzle/PuzzleLeftPanel.tsx'
-import { MEDAL_RUN_LOCK_MESSAGE } from '../screens/puzzle/puzzleScreenUtils.ts'
+import { isKeyboardShortcutBlockedTarget, MEDAL_RUN_LOCK_MESSAGE } from '../screens/puzzle/puzzleScreenUtils.ts'
 
 type PuzzleLeftPanelProps = Parameters<typeof PuzzleLeftPanel>[0]
 
@@ -93,6 +93,37 @@ function renderPuzzleLeftPanel(overrides: Partial<PuzzleLeftPanelProps> = {}) {
     />
   )
 }
+
+describe('puzzle round controls', () => {
+  it('keeps main actions outside the disclosures and reserves navigation keys for the open details', () => {
+    const onTogglePause = vi.fn()
+    const onSuggestedMove = vi.fn()
+    renderPuzzleLeftPanel({
+      challengeMode: 'soft',
+      progressMetrics: { correctTiles: 1, totalTiles: 8, heuristicScore: 5, progressPercent: 13 },
+      isHeatmapOverlayVisible: true,
+      onTogglePause,
+      onSuggestedMove,
+    })
+    for (const name of ['Pause', 'Hinweis zeigen', 'Zug spielen', 'Zug zurück', 'Zug vor', 'Heatmap aus']) {
+      const button = screen.getByRole('button', { name }) as HTMLButtonElement
+      expect(button.disabled).toBe(false)
+      expect(button.closest('details')).toBeNull()
+    }
+    const summary = screen.getByLabelText('Leicht 3x3 – Rundendetails')
+    fireEvent.click(summary)
+    const details = summary.closest('details')!
+    expect(details.open).toBe(true)
+    expect(isKeyboardShortcutBlockedTarget(details.querySelector('[tabindex="0"]'))).toBe(true)
+    const canvas = document.createElement('canvas')
+    canvas.dataset.tabActionable = 'true'
+    expect(isKeyboardShortcutBlockedTarget(canvas)).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Zug spielen' }))
+    expect(onTogglePause).toHaveBeenCalledOnce()
+    expect(onSuggestedMove).toHaveBeenCalledOnce()
+  })
+})
 
 describe('puzzle medal run controls', () => {
   it('places the lock notice between hint and tools and greys out every game aid', () => {

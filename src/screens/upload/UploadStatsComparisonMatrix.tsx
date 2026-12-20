@@ -1,3 +1,4 @@
+import { ClipboardList } from 'lucide-react'
 import type { CSSProperties, RefObject } from 'react'
 import { PuzzleCompletionRecord, PuzzleDifficultyStats, PuzzleStats } from '../../types/index'
 import { formatDifficultyLabel, formatPuzzleSize } from '../../utils/puzzleDifficulty.ts'
@@ -65,7 +66,7 @@ export default function UploadStatsComparisonMatrix({
   summaryButtonRef,
 }: UploadStatsComparisonMatrixProps) {
   const difficultyRows = buildDifficultyReportRows(standardDifficultyStats, completionHistory)
-  const difficultyColorMap = buildStatsDifficultyColorMap(difficultyRows)
+  const difficultyColorMap = buildStatsDifficultyColorMap(difficultyRows, true)
   const profiledHistory = completionHistory.filter((entry) => entry.hasDetailedProfile)
   const totalCleanRate = stats && stats.totalSolved > 0
     ? Math.round((stats.cleanSolvedCount / stats.totalSolved) * 100)
@@ -209,19 +210,19 @@ export default function UploadStatsComparisonMatrix({
   return (
     <UploadStatsSection
       id="stats-report-comparison"
-      className="stats-report-section-table"
+      raw
       kicker="Expertenansicht"
       title="Erweiterte Vergleichsmatrix"
       copy="Die Matrix stellt Gesamtwert, Schwierigkeit und Extremwerte direkt nebeneinander. Sie ist als Prüf- und Vergleichsansicht gedacht, wenn du alle Kennzahlen in einer Pivot-Tabelle sehen möchtest."
       summaryMeta={
         <>
-          <span className="stats-report-summary-pill">
+          <span className="raw-matrix-info">
             {latestCompletion ? `Zuletzt ${formatDifficultyLabel(latestCompletion.config)}` : 'Noch kein Sieg'}
           </span>
-          <span className="stats-report-summary-pill">
+          <span className="raw-matrix-info">
             {favoriteDifficulty ? `Favorit ${formatDifficultyLabel(favoriteDifficulty.config)}` : 'Kein Favorit'}
           </span>
-          <span className="stats-report-summary-pill">
+          <span className="raw-matrix-info">
             {fastestDifficulty ? `Schnellster Schnitt ${formatDifficultyLabel(fastestDifficulty.config)}` : 'Noch kein Schnitt'}
           </span>
         </>
@@ -233,19 +234,19 @@ export default function UploadStatsComparisonMatrix({
       summaryButtonRef={summaryButtonRef}
     >
       {completionHistory.length === 0 ? (
-        <div className="stats-empty-state dashboard-empty-state">
-          <span className="empty-icon" aria-hidden="true">&#128221;</span>
+        <div className="raw-empty" role="status">
+          <ClipboardList aria-hidden="true" />
           <p>Noch keine Statistikwerte vorhanden.</p>
           <p className="empty-hint">
             Nach dem ersten Sieg füllt sich diese Matrix automatisch mit Gesamtwerten und Kennzahlen pro Schwierigkeit.
           </p>
         </div>
       ) : (
-        <div className="stats-table-shell stats-table-shell-matrix">
-          <table className="stats-data-table stats-matrix-table">
+        <div className="raw-scroll" tabIndex={0} role="region" aria-label="Kennzahlen nach Stufe">
+          <table className="raw-table raw-matrix">
             <thead>
               <tr>
-                <th scope="col" className="stats-matrix-header-cell stats-matrix-header-cell-metric">
+                <th scope="col" className="raw-matrix-header-cell raw-matrix-header-cell-metric">
                   Kennzahl
                 </th>
                 {matrixColumns.map((column) => {
@@ -257,18 +258,18 @@ export default function UploadStatsComparisonMatrix({
                     <th
                       key={column.id}
                       scope="col"
-                      className={`stats-matrix-header-cell${column.difficultyColor ? ' has-difficulty-color' : ''}`}
+                      className={`raw-matrix-header-cell${column.difficultyColor ? ' has-difficulty-color' : ''}`}
                       style={columnStyle}
                     >
                       {column.difficultyColor ? (
-                        <span className="stats-difficulty-label-chip">
-                          <span className="stats-difficulty-label-text">{column.label}</span>
-                          <span className="stats-difficulty-label-size">{column.description}</span>
+                        <span className="raw-stamp">
+                          <span className="raw-level-name">{column.label}</span>
+                          <span className="raw-level-size">{column.description}</span>
                         </span>
                       ) : (
                         <>
-                          <span className="stats-matrix-column-title">{column.label}</span>
-                          <span className="stats-matrix-column-copy">{column.description}</span>
+                          <span className="raw-matrix-column-title">{column.label}</span>
+                          <span className="raw-matrix-column-copy">{column.description}</span>
                         </>
                       )}
                     </th>
@@ -279,9 +280,9 @@ export default function UploadStatsComparisonMatrix({
             <tbody>
               {matrixRows.map((row) => (
                 <tr key={row.id}>
-                  <th scope="row" className="stats-matrix-row-heading">
-                    <span className="stats-matrix-row-title">{row.label}</span>
-                    <span className="stats-matrix-row-copy">{row.copy}</span>
+                  <th scope="row" className="raw-matrix-row-heading" data-app-tooltip={row.copy}>
+                    <span className="raw-matrix-row-title">{row.label}</span>
+                    <span className="raw-matrix-row-copy">{row.copy}</span>
                   </th>
                   {matrixColumns.map((column) => {
                     const value = row.renderValue(column)
@@ -292,10 +293,10 @@ export default function UploadStatsComparisonMatrix({
                     return (
                       <td
                         key={`${row.id}-${column.id}`}
-                        className={`stats-matrix-cell${column.difficultyColor ? ' has-difficulty-color' : ''}${row.tone === 'positive' ? ' is-positive' : row.tone === 'negative' ? ' is-negative' : ''}`}
+                        className={`raw-matrix-cell${column.difficultyColor ? ' has-difficulty-color' : ''}${row.tone === 'positive' ? ' is-positive' : row.tone === 'negative' ? ' is-negative' : ''}`}
                         style={columnStyle}
                       >
-                        <span className="stats-matrix-value">{value}</span>
+                        <span className="raw-matrix-value">{value}</span>
                       </td>
                     )
                   })}

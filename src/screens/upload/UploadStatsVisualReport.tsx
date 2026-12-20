@@ -1,11 +1,14 @@
-import { type CSSProperties, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
-  ArrowUp,
+  ArrowLeft,
+  ChartColumn,
+  ChevronDown,
   Download,
-  Home,
   Info,
   LayoutDashboard,
+  LayoutGrid,
+  List,
   LineChart as LineChartIcon,
   Medal,
   Table2,
@@ -28,6 +31,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import UploadStatsOverview from './UploadStatsOverview.tsx'
 import CursorTooltipPortal from '../../components/CursorTooltipPortal.tsx'
 import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
@@ -45,7 +49,7 @@ import {
   SolvedGallery,
   SolvedGalleryEntry,
 } from '../../types/index'
-import { formatChallengeMedalLabel, getChallengeMedalEmoji, getChallengeMedalRank } from '../../utils/galleryChallenge.ts'
+import { formatChallengeMedalLabel, getChallengeMedalEmoji } from '../../utils/galleryChallenge.ts'
 import { formatDifficultyLabel, formatPuzzleSize } from '../../utils/puzzleDifficulty.ts'
 import UploadStatsComparisonMatrix from './UploadStatsComparisonMatrix.tsx'
 import UploadStatsDifficultyTable from './UploadStatsDifficultyTable.tsx'
@@ -58,13 +62,12 @@ import {
   type GalleryDisplayEntry,
   getSimilarGalleryEntries,
 } from './UploadGalleryDisplayUtils.ts'
-import UploadPageNavigation from './UploadPageNavigation.tsx'
+import UploadStatsMedals, { type MedalSelection } from './UploadStatsMedals.tsx'
 import type { GalleryReplayRequestHandler } from './galleryReplayRequest.ts'
 import {
   buildGroupedMotifCards,
   buildMedalDistribution,
   MEDAL_STATS_COLORS,
-  MEDAL_STATS_ORDER,
 } from './UploadMedalStatsUtils.ts'
 import {
   DifficultyReportRow,
@@ -81,6 +84,7 @@ import {
   formatOptionalMoves,
   formatPercent,
   formatTime,
+  formatSeriesTimeDelta,
   getCompletionExtraMoves,
   getStatsDifficultyKey,
 } from './uploadUtils.ts'
@@ -92,22 +96,6 @@ type TrendMetric = 'actions' | 'time'
 type HistoryRange = 'recent12' | 'recent30' | 'all'
 
 type RawStatsView = 'difficulties' | 'history' | 'matrix'
-
-type MedalFilter = ChallengeMedal | 'all'
-
-type MedalSort = 'recent' | 'best'
-
-const MEDAL_MOTIFS_PER_PAGE = 5
-
-function formatSeriesTimeDelta(delta: number): string {
-  if (delta === 0) return 'Gleich'
-  return `${formatTime(Math.abs(delta))} ${delta < 0 ? 'schneller' : 'langsamer'}`
-}
-
-function formatSeriesMovesDelta(delta: number): string {
-  if (delta === 0) return 'Gleich'
-  return `${Math.abs(delta)} Züge ${delta < 0 ? 'weniger' : 'mehr'}`
-}
 
 interface AssistanceSummary {
   totalSolved: number
@@ -135,6 +123,8 @@ interface UploadStatsVisualReportProps {
   onBackToStart: () => void
   activeView: VisualStatsView
   onActiveViewChange: (view: VisualStatsView) => void
+  footer?: ReactNode
+  summary?: ReactNode
   primaryFocusRef?: RefObject<HTMLButtonElement>
   collections?: ImageCollection[]
   isLoadingCollections?: boolean
@@ -209,8 +199,6 @@ interface TrendPoint {
   difficultyKey: string
   date: string
   dayKey: string
-  dayRunNumber: number
-  dayRunCount: number
   label: string
   difficulty: string
   actions: number | null
@@ -259,9 +247,11 @@ interface TrendReferenceStats {
   worst: number | null
 }
 
-interface TrendReferenceDisplay {
-  shouldMerge: boolean
-}
+const TREND_REFERENCES = [
+  { id: 'best', label: 'Bestwert', color: 'var(--start-accent)' },
+  { id: 'median', label: 'Median', color: 'var(--start-muted)' },
+  { id: 'worst', label: 'Höchstwert', color: '#cf8827' },
+] as const
 
 interface SolveTimeHistogramBreakdown {
   key: string
@@ -324,7 +314,7 @@ const VISUAL_STATS_VIEWS: Array<{
   description: string
   icon: typeof LayoutDashboard
 }> = [
-  { id: 'overview', label: 'Dashboard', description: 'KPI-Karten, Laufarten und aktuelle Bestwerte anzeigen.', icon: LayoutDashboard },
+  { id: 'overview', label: 'Dashboard', description: 'Stufen vergleichen und weitere Auswertungen öffnen.', icon: LayoutDashboard },
   { id: 'history', label: 'Verlauf & Trends', description: 'Zeit und Aktionen als Verlauf und Verteilung vergleichen.', icon: LineChartIcon },
   { id: 'medals', label: 'Medaillen-Aufstiege', description: 'Challenge-Medaillen und echte Aufstiege pro Motiv anzeigen.', icon: Medal },
   { id: 'raw', label: 'Rohdaten & Details', description: 'Tabellen, Rohdatenansichten und Exporte öffnen.', icon: Table2 },
@@ -353,12 +343,10 @@ const HISTORY_RANGES: Array<{
 }> = [
   { id: 'recent12', label: 'Letzte 12' },
   { id: 'recent30', label: 'Letzte 30' },
-  { id: 'all', label: 'Alle' },
+  { id: 'all', label: 'Alle Läufe' },
 ]
 
 const TREND_MOVING_AVERAGE_WINDOW = 5
-const TREND_CHART_HEIGHT = 340
-const TREND_REFERENCE_LABEL_COLLISION_DISTANCE = 24
 const TREND_MEDAL_MATCH_WINDOW_MS = 60_000
 const HISTOGRAM_CORE_BUCKET_STEP = 15
 const HISTOGRAM_CORE_SHARE = 0.7
@@ -368,21 +356,25 @@ const ACTION_HISTOGRAM_TAIL_STEP_FACTORS = [2, 2, 4, 4, 10, 10, 20, 20, 50, 50, 
 const HISTOGRAM_GAP_POSITION_STEP = 0.5
 
 const RAW_STATS_VIEWS: Array<{
+  icon: typeof Table2
   id: RawStatsView
   label: string
   description: string
 }> = [
   {
+    icon: Table2,
     id: 'difficulties',
     label: 'Stufen-Tabelle',
     description: 'Sortierbare Aggregatwerte je Schwierigkeit.',
   },
   {
+    icon: List,
     id: 'history',
     label: 'Einzellauf-Tabelle',
     description: 'Jeder gespeicherte Sieg als filterbare Tabelle.',
   },
   {
+    icon: LayoutGrid,
     id: 'matrix',
     label: 'Vergleichsmatrix',
     description: 'Pivot-Ansicht für Gesamtwerte, Stufen und Extremwerte.',
@@ -1047,27 +1039,14 @@ function buildTrendPoints(
   entries: PuzzleCompletionRecord[],
   medalsByCompletionId: Map<string, ChallengeMedal> = new Map()
 ): TrendPoint[] {
-  const dayKeys = entries.map((entry) => getLocalDateKey(entry.completedAt))
-  const dayTotals = dayKeys.reduce<Map<string, number>>((totals, dayKey) => {
-    totals.set(dayKey, (totals.get(dayKey) ?? 0) + 1)
-    return totals
-  }, new Map())
-  const dayCounters = new Map<string, number>()
-
   return entries.map((entry, index) => {
     const corrections = entry.hasDetailedProfile ? getCompletionExtraMoves(entry) : null
-    const dayKey = dayKeys[index] ?? getLocalDateKey(entry.completedAt)
-    const dayRunNumber = (dayCounters.get(dayKey) ?? 0) + 1
-    dayCounters.set(dayKey, dayRunNumber)
-
     return {
       id: entry.id,
       index: index + 1,
       difficultyKey: getCompletionDifficultyKey(entry),
       date: entry.completedAt,
-      dayKey,
-      dayRunNumber,
-      dayRunCount: dayTotals.get(dayKey) ?? 1,
+      dayKey: getLocalDateKey(entry.completedAt),
       label: formatShortDate(entry.completedAt),
       difficulty: formatDifficultyLabel(entry.config),
       actions: entry.hasDetailedProfile ? entry.actionMoves : null,
@@ -1405,7 +1384,7 @@ function getHistogramChartLayout(bucketCount: number): {
 }
 
 function getTrendTicks(points: Array<{ index: number }>): number[] {
-  const maximumTicks = 8
+  const maximumTicks = 10
   if (points.length <= maximumTicks) return points.map((point) => point.index)
 
   const lastIndex = points.length - 1
@@ -1428,13 +1407,6 @@ function getTrendAxisDomain(points: Array<{ index: number }>): [number, number] 
   ]
 }
 
-function getTrendAxisLabel(point: TrendPoint | undefined, totalPoints: number): string {
-  if (!point) return ''
-  if (totalPoints <= 3) return `Lauf ${point.index}`
-  if (point.dayRunCount <= 1) return point.label
-  return point.dayRunNumber === 1 ? point.label : `#${point.dayRunNumber}`
-}
-
 function getTrendAxisSummary(points: TrendPoint[]): string {
   if (points.length === 0) return ''
 
@@ -1448,23 +1420,10 @@ function getTrendAxisSummary(points: TrendPoint[]): string {
     return `X-Achse: ${points.length} Einzelläufe am ${dateLabel}, als Lauf 1-${points.length} gezeigt.`
   }
 
-  return `X-Achse: ${points.length} Einzelläufe über ${dayCount} Tage; Wiederholungen am selben Tag erscheinen als #2, #3 ...`
+  return `X-Achse: ${points.length} Einzelläufe über ${dayCount} Tage in zeitlicher Reihenfolge.`
 }
 
-function getTrendReferenceStats(
-  points: TrendPoint[],
-  metric: TrendMetric,
-  seriesKey: string | null
-): TrendReferenceStats {
-  if (!seriesKey) {
-    return { best: null, median: null, worst: null }
-  }
-
-  const values = points
-    .filter((point) => point.difficultyKey === seriesKey)
-    .map((point) => getTrendMetricValue(point, metric))
-    .filter((value): value is number => value !== null)
-
+function getTrendReferenceStats(values: number[]): TrendReferenceStats {
   if (values.length === 0) {
     return { best: null, median: null, worst: null }
   }
@@ -1474,56 +1433,6 @@ function getTrendReferenceStats(
     median: calculateMedian(values),
     worst: Math.max(...values),
   }
-}
-
-function getTrendReferenceDisplay(
-  stats: TrendReferenceStats,
-  visibleValues: number[]
-): TrendReferenceDisplay {
-  if (stats.best === null || stats.median === null) {
-    return { shouldMerge: false }
-  }
-
-  const domainMinimum = Math.min(...visibleValues, stats.best, stats.median, stats.worst ?? stats.median)
-  const domainMaximum = Math.max(...visibleValues, stats.best, stats.median, stats.worst ?? stats.median)
-  const domainRange = domainMaximum - domainMinimum
-  const renderedDistance = domainRange === 0
-    ? 0
-    : Math.abs(stats.best - stats.median) / domainRange * TREND_CHART_HEIGHT
-  const shouldMerge = renderedDistance <= TREND_REFERENCE_LABEL_COLLISION_DISTANCE
-
-  return { shouldMerge }
-}
-
-function formatMergedTrendReferenceLabel(
-  stats: TrendReferenceStats,
-  formatter: (value: unknown) => string
-): string {
-  if (stats.best === null || stats.median === null) return ''
-
-  if (stats.best === stats.median) {
-    const label = stats.worst === stats.best
-      ? 'Bestwert, Median & Höchstwert'
-      : 'Bestwert & Median'
-
-    return `${label} ${formatter(stats.best)}`
-  }
-
-  return `Bestwert ${formatter(stats.best)} / Median ${formatter(stats.median)}`
-}
-
-function formatMedianTrendReferenceLabel(
-  stats: TrendReferenceStats,
-  formatter: (value: unknown) => string
-): string {
-  if (stats.median === null) return ''
-
-  const label = stats.worst === stats.median ? 'Median & Höchstwert' : 'Median'
-  return `${label} ${formatter(stats.median)}`
-}
-
-function shouldRenderSeparateWorstTrendReference(stats: TrendReferenceStats): boolean {
-  return stats.worst !== null && stats.worst !== stats.best && stats.worst !== stats.median
 }
 
 function getTrendValueFormatter(metric: TrendMetric): (value: unknown) => string {
@@ -1552,27 +1461,17 @@ function formatTrendDelta(fromValue: number | null, toValue: number | null, metr
   return `${Math.abs(delta)} Aktionen ${delta < 0 ? 'weniger' : 'mehr'}`
 }
 
-function getTrendDomain(values: number[], referenceStats: TrendReferenceStats): [number | string, number | string] {
-  const referenceValues = [referenceStats.best, referenceStats.median, referenceStats.worst]
-    .filter((value): value is number => value !== null)
-  const domainValues = [...values, ...referenceValues]
+function getTrendAxis({ best, worst }: TrendReferenceStats) {
+  if (best === null || worst === null) return { domain: [0, 1], ticks: [0, 1] }
 
-  if (domainValues.length === 0) return ['auto', 'auto']
-
-  const minimum = Math.min(...domainValues)
-  const maximum = Math.max(...domainValues)
-
-  if (minimum === maximum) {
-    const padding = Math.max(1, Math.ceil(maximum * 0.12))
-    return [Math.max(0, minimum - padding), maximum + padding]
-  }
-
-  const padding = Math.max(1, Math.ceil((maximum - minimum) * 0.12))
-
-  return [
-    Math.max(0, Math.floor(minimum - padding)),
-    Math.ceil(maximum + padding),
-  ]
+  // Round outwards to keep the extreme points clear of the chart edges.
+  const targetStep = Math.max(1, (worst - best) / 4)
+  const scale = 10 ** Math.floor(Math.log10(targetStep))
+  const step = ([1, 2, 5].find(factor => factor * scale >= targetStep) ?? 10) * scale
+  const start = Math.max(0, Math.floor((best - 1) / step) * step)
+  const end = Math.ceil((worst + 1) / step) * step
+  const ticks = Array.from({ length: 1 + (end - start) / step }, (_, i) => start + i * step)
+  return { domain: [start, end], ticks }
 }
 
 function buildKpiCards(
@@ -1851,7 +1750,7 @@ function renderTrendDot({ cx, cy, r, stroke, payload }: TrendDotProps) {
 
   const medal = payload?.source.challengeMedal ?? null
   const parsedRadius = typeof r === 'number' ? r : typeof r === 'string' ? Number.parseFloat(r) : null
-  const pointRadius = parsedRadius && Number.isFinite(parsedRadius) ? parsedRadius : 4
+  const pointRadius = parsedRadius && Number.isFinite(parsedRadius) ? Math.max(4, parsedRadius) : 4
   const dotColor = stroke ?? 'currentColor'
 
   return (
@@ -2050,6 +1949,8 @@ export default function UploadStatsVisualReport({
   onBackToStart,
   activeView,
   onActiveViewChange,
+  footer,
+  summary,
   primaryFocusRef,
   collections = [],
   isLoadingCollections = false,
@@ -2062,22 +1963,30 @@ export default function UploadStatsVisualReport({
   onAddCollectionImages = async () => undefined,
 }: UploadStatsVisualReportProps) {
   const shouldReduceMotion = useReducedMotionPreference()
+  const [selectedLevel, setSelectedLevel] = useState<string | null>(() =>
+    latestCompletion ? getStatsDifficultyKey(latestCompletion.config) : null
+  )
+  const [showAnalysis, setShowAnalysis] = useState(false)
+  const analysisBackRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (showAnalysis) analysisBackRef.current?.focus()
+  }, [showAnalysis])
   const reportRef = useRef<HTMLElement>(null)
   const [trendMetric, setTrendMetric] = useState<TrendMetric>('actions')
   const [trendRange, setTrendRange] = useState<HistoryRange>('all')
   const [histogramMetric, setHistogramMetric] = useState<TrendMetric>('time')
   const [histogramRange, setHistogramRange] = useState<HistoryRange>('all')
-  const [showMovingAverage, setShowMovingAverage] = useState(false)
-  const [medalFilter, setMedalFilter] = useState<MedalFilter>('all')
-  const [medalSort, setMedalSort] = useState<MedalSort>('recent')
-  const [medalPage, setMedalPage] = useState(1)
-  const [selectedMedalSeries, setSelectedMedalSeries] = useState<Record<string, string>>({})
+  const [showHistogram, setShowHistogram] = useState(false)
+  const [showMovingAverage, setShowMovingAverage] = useState(true)
+  const [referenceLines, setReferenceLines] = useState<Array<keyof TrendReferenceStats>>([])
+  const [medalSelection, setMedalSelection] = useState<MedalSelection>({
+    filter: 'all', sort: 'recent', page: 1, motifKey: null, series: {},
+  })
   const [selectedMedalDetail, setSelectedMedalDetail] = useState<GalleryDisplayEntry | null>(null)
   const [collectingMedalEntry, setCollectingMedalEntry] = useState<GalleryDisplayEntry | null>(null)
   const [isSavingMedalCollection, setIsSavingMedalCollection] = useState(false)
   const [retryingMedalTagEntryId, setRetryingMedalTagEntryId] = useState<string | null>(null)
   const [isEditingMedalTags, setIsEditingMedalTags] = useState(false)
-  const medalCardsRef = useRef<HTMLDivElement>(null)
   const [focusedTrendDifficultyKey, setFocusedTrendDifficultyKey] = useState<string | null>(null)
   const [overviewDifficultyKey, setOverviewDifficultyKey] = useState<string | null>(null)
   const [rawStatsView, setRawStatsView] = useState<RawStatsView>('difficulties')
@@ -2135,11 +2044,10 @@ export default function UploadStatsVisualReport({
   const effectiveOverviewDifficultyKey = trendSeriesOptions.some((series) => series.key === overviewDifficultyKey)
     ? overviewDifficultyKey
     : null
-  const visibleTrendSeries = trendSeriesOptions
-  const effectiveFocusedTrendKey = visibleTrendSeries.some((series) => series.key === focusedTrendDifficultyKey)
+  const effectiveFocusedTrendKey = trendSeriesOptions.some((series) => series.key === focusedTrendDifficultyKey)
     ? focusedTrendDifficultyKey
     : null
-  const focusedTrendSeries = visibleTrendSeries.find((series) => series.key === effectiveFocusedTrendKey) ?? null
+  const focusedTrendSeries = trendSeriesOptions.find((series) => series.key === effectiveFocusedTrendKey) ?? null
   const trendChartPoints = useMemo(
     () => {
       if (effectiveFocusedTrendKey === null) return trendPoints
@@ -2151,20 +2059,18 @@ export default function UploadStatsVisualReport({
     },
     [effectiveFocusedTrendKey, rangedTrendHistory, trendMedalsByCompletionId, trendPoints]
   )
-  const trendChartSeries = focusedTrendSeries ? [focusedTrendSeries] : visibleTrendSeries
+  const trendChartSeries = useMemo(
+    () => focusedTrendSeries ? [focusedTrendSeries] : trendSeriesOptions,
+    [focusedTrendSeries, trendSeriesOptions]
+  )
   const trendSeriesChartPoints = useMemo(
     () => buildTrendSeriesChartPoints(trendChartPoints, trendMetric),
     [trendChartPoints, trendMetric]
   )
-  const trendTickLabels = useMemo(
-    () => new Map(trendChartPoints.map((point) => [point.index, getTrendAxisLabel(point, trendChartPoints.length)])),
-    [trendChartPoints]
-  )
   const trendTicks = useMemo(() => getTrendTicks(trendChartPoints), [trendChartPoints])
   const trendXAxisDomain = useMemo(() => getTrendAxisDomain(trendChartPoints), [trendChartPoints])
   const trendAxisSummary = useMemo(() => getTrendAxisSummary(trendChartPoints), [trendChartPoints])
-  const movingAverageCandidateSeries = trendChartSeries
-  const canShowMovingAverage = movingAverageCandidateSeries.some((series) =>
+  const canShowMovingAverage = trendChartSeries.some((series) =>
     (trendSeriesChartPoints[series.key] ?? []).some((point) => point.movingAverage !== null)
   )
   const isMovingAverageVisible = showMovingAverage && canShowMovingAverage
@@ -2194,25 +2100,6 @@ export default function UploadStatsVisualReport({
     [medalDistribution]
   )
   const groupedMotifCards = useMemo(() => buildGroupedMotifCards(gallery?.entries ?? []), [gallery])
-  const filteredMotifCards = useMemo(() => {
-    const cards = medalFilter === 'all'
-      ? groupedMotifCards
-      : groupedMotifCards.filter((card) => card.bestMedal === medalFilter)
-
-    return [...cards].sort((left, right) => {
-      const dateDelta = Date.parse(right.latestAscentDate) - Date.parse(left.latestAscentDate)
-      if (medalSort === 'best') {
-        return getChallengeMedalRank(right.bestMedal) - getChallengeMedalRank(left.bestMedal) || dateDelta
-      }
-      return dateDelta
-    })
-  }, [groupedMotifCards, medalFilter, medalSort])
-  const medalPageCount = Math.max(1, Math.ceil(filteredMotifCards.length / MEDAL_MOTIFS_PER_PAGE))
-  const activeMedalPage = Math.min(medalPage, medalPageCount)
-  const pagedMotifCards = useMemo(() => {
-    const startIndex = (activeMedalPage - 1) * MEDAL_MOTIFS_PER_PAGE
-    return filteredMotifCards.slice(startIndex, startIndex + MEDAL_MOTIFS_PER_PAGE)
-  }, [activeMedalPage, filteredMotifCards])
   const galleryDisplayEntries = useMemo(
     () => buildGalleryDisplayEntries(gallery?.entries ?? [], { difficultyFilter: 'all', assistanceFilter: 'all' }),
     [gallery]
@@ -2248,12 +2135,11 @@ export default function UploadStatsVisualReport({
     () => buildFavoriteDifficultyData(solvedDifficultyRows, favoriteDifficultyKey, trendSeriesColorMap),
     [favoriteDifficultyKey, solvedDifficultyRows, trendSeriesColorMap]
   )
-  const focusedTrendStats = getTrendReferenceStats(trendChartPoints, trendMetric, focusedTrendSeries?.key ?? null)
   const visibleTrendValues = trendChartSeries.flatMap((series) =>
     (trendSeriesChartPoints[series.key] ?? []).map((point) => point.value)
   )
-  const trendYAxisDomain = getTrendDomain(visibleTrendValues, focusedTrendStats)
-  const hasTrendChartData = trendChartSeries.some((series) => (trendSeriesChartPoints[series.key] ?? []).length > 0)
+  const focusedTrendStats = getTrendReferenceStats(visibleTrendValues)
+  const trendAxis = getTrendAxis(focusedTrendStats)
   const medalTrendMarkers = trendChartSeries.flatMap<TrendMedalMarker>((series) =>
     (trendSeriesChartPoints[series.key] ?? [])
       .filter((point) => point.source.challengeMedal !== null)
@@ -2264,9 +2150,11 @@ export default function UploadStatsVisualReport({
         medal: point.source.challengeMedal as ChallengeMedal,
       }))
   )
-  const focusedTrendReferenceDisplay = getTrendReferenceDisplay(focusedTrendStats, visibleTrendValues)
   const trendFormatter = getTrendValueFormatter(trendMetric)
-  const selectedTrend = TREND_METRICS.find((metric) => metric.id === trendMetric) ?? TREND_METRICS[0]
+  const lastTrendPoint = trendChartPoints[trendChartPoints.length - 1]
+  const lastValue = lastTrendPoint ? getTrendMetricValue(lastTrendPoint, trendMetric) : null
+  const chartMetric = showHistogram ? histogramMetric : trendMetric
+  const chartRange = showHistogram ? histogramRange : trendRange
   const compactTrendDelta = trendChartPoints.length >= 2 && trendChartPoints.length <= 3
     ? formatTrendDelta(
       getTrendMetricValue(trendChartPoints[0], trendMetric),
@@ -2276,16 +2164,17 @@ export default function UploadStatsVisualReport({
     : null
   const averageQuality = averageScoreBreakdown?.score ?? null
   const solveTimeHistogram = useMemo(
-    () => buildSolveTimeHistogram(rangedHistogramHistory, visibleTrendSeries, histogramMetric),
-    [histogramMetric, rangedHistogramHistory, visibleTrendSeries]
+    () => buildSolveTimeHistogram(rangedHistogramHistory, trendChartSeries, histogramMetric),
+    [histogramMetric, rangedHistogramHistory, trendChartSeries]
   )
   const solveTimeHistogramLayout = getHistogramChartLayout(solveTimeHistogram.data.length)
   const solveTimeHistogramTickLabels = useMemo(
     () => new Map(solveTimeHistogram.data.map((bucket) => [bucket.displayIndex, bucket.label])),
     [solveTimeHistogram.data]
   )
-  const solveTimeHistogramTicks = solveTimeHistogram.data.map((bucket) => bucket.displayIndex)
-  const solveTimeHistogramLastIndex = solveTimeHistogramTicks[solveTimeHistogramTicks.length - 1] ?? 0
+  // Gap markers keep their space but must not displace a range label on narrow axes.
+  const solveTimeHistogramTicks = solveTimeHistogram.data.filter(bucket => !bucket.isGap).map(bucket => bucket.displayIndex)
+  const solveTimeHistogramLastIndex = solveTimeHistogram.data[solveTimeHistogram.data.length - 1]?.displayIndex ?? 0
 
   const renderDifficultyFilterControls = () => {
     if (trendSeriesOptions.length === 0) return null
@@ -2324,64 +2213,26 @@ export default function UploadStatsVisualReport({
     )
   }
 
-  const renderDifficultyColorLegend = (label: string, seriesList = trendSeriesOptions) => {
-    if (trendSeriesOptions.length === 0) return null
-
-    return (
-      <div className="stats-chart-color-legend" aria-label={label}>
-        <span className="stats-chart-color-legend-label">Schwierigkeiten</span>
-        {seriesList.map((series) => {
-          return (
-            <span
-              key={series.key}
-              className="stats-chart-color-legend-item"
-              style={{ '--series-color': series.color } as CSSProperties}
-            >
-              <i aria-hidden="true" />
-              {series.label}
-            </span>
-          )
-        })}
-      </div>
-    )
-  }
-
-  const renderTrendFocusControls = () => {
-    if (visibleTrendSeries.length === 0) return null
-
-    return (
-      <div className="stats-visual-series-legend stats-visual-focus-controls" aria-label="Schwierigkeitsstufe fokussieren" onKeyDown={handleDirectionalFocusNavigation}>
-        <span className="stats-visual-focus-label">Fokus</span>
-        <AnimatedChipButton
-          className={`dashboard-filter-chip stats-visual-series-chip${focusedTrendSeries === null ? ' is-active' : ''}`}
-          onClick={() => setFocusedTrendDifficultyKey(null)}
-          aria-pressed={focusedTrendSeries === null}
-          data-app-tooltip="Alle sichtbaren Schwierigkeitsstufen gleichwertig vergleichen."
-          data-app-tooltip-position="top"
-        >
-          Alle vergleichen
-        </AnimatedChipButton>
-        {visibleTrendSeries.map((series) => {
-          const isFocused = focusedTrendSeries?.key === series.key
-
-          return (
-            <AnimatedChipButton
-              key={series.key}
-              className={`dashboard-filter-chip stats-visual-series-chip${isFocused ? ' is-active' : ''}`}
-              style={{ '--series-color': series.color } as CSSProperties}
-              onClick={() => setFocusedTrendDifficultyKey(series.key)}
-              aria-pressed={isFocused}
-              data-app-tooltip={`${series.label} hervorheben und die anderen sichtbaren Stufen abblenden.`}
-              data-app-tooltip-position="top"
-            >
-              <i aria-hidden="true" />
-              {series.label}
-            </AnimatedChipButton>
-          )
-        })}
-      </div>
-    )
-  }
+  const histogramInfo = [
+    `Hauptbereich: ${histogramMetric === 'time' ? '15-Sekunden-Intervalle' : `${solveTimeHistogram.coreStep ?? '--'}-Aktions-Intervalle`}, danach zunehmend größer`,
+    `${histogramMetric === 'time' ? 'Zeitleiste' : 'Aktionsskala'} bis: ${histogramMetric === 'time'
+      ? formatOptionalDuration(solveTimeHistogram.axisMaximum) : formatOptionalMoves(solveTimeHistogram.axisMaximum)}`,
+    solveTimeHistogram.compressedGapCount > 0
+      ? `${solveTimeHistogram.compressedGapCount} ${solveTimeHistogram.compressedGapCount === 1 ? 'Leerlücke' : 'Leerlücken'} durch schmale Balken markiert`
+      : '',
+  ].filter(Boolean).join(' · ')
+  const chartIsEmpty = showHistogram ? solveTimeHistogram.data.length === 0 : visibleTrendValues.length === 0
+  const runCount = showHistogram
+    ? rangedHistogramHistory.filter(entry => trendChartSeries.some(series => series.key === getCompletionDifficultyKey(entry))).length
+    : trendChartPoints.length
+  const missingActions = chartMetric === 'actions' && runCount > 0
+  const chartInfo = showHistogram ? `${solveTimeHistogram.total} Werte · ${histogramInfo}` : [
+    trendAxisSummary,
+    `${trendChartSeries.length} von ${trendSeriesOptions.length} Stufen sichtbar`,
+    medalTrendMarkers.length > 0
+      ? `${medalTrendMarkers.length} ${medalTrendMarkers.length === 1 ? 'Medaillenlauf' : 'Medaillenläufe'} im Diagramm markiert`
+      : '',
+  ].filter(Boolean).join(' · ')
 
   const handleExportActiveRawCsv = async () => {
     if (isSavingRawExport) return
@@ -2454,7 +2305,8 @@ export default function UploadStatsVisualReport({
 
   const scrollToStatisticsTop = (source?: HTMLElement | null) => {
     const scrollSource = source ?? reportRef.current
-    const overlay = scrollSource?.closest<HTMLElement>('.workspace-window-overlay')
+    const overlay = reportRef.current?.querySelector<HTMLElement>('.stats-visual-panel-swap')
+      ?? scrollSource?.closest<HTMLElement>('.workspace-window-overlay')
     const statsScrollContainer = scrollSource?.closest<HTMLElement>('.dashboard-panel-scroll')
     const behavior = shouldReduceMotion ? 'auto' : 'smooth'
 
@@ -2466,17 +2318,12 @@ export default function UploadStatsVisualReport({
       window.scrollTo({ top: 0, left: 0, behavior })
     }
   }
-  const scrollRawStatisticsToTop = () => scrollToStatisticsTop()
-  const medalListLabel = medalFilter === 'all'
-    ? `${filteredMotifCards.length} ${filteredMotifCards.length === 1 ? 'Motiv' : 'Motive'}`
-    : filteredMotifCards.length === 0
-      ? `Keine ${formatChallengeMedalLabel(medalFilter)}-Motive`
-      : `${filteredMotifCards.length} ${formatChallengeMedalLabel(medalFilter)}-${filteredMotifCards.length === 1 ? 'Motiv' : 'Motive'}`
-  const collectingMedalImageIds = collectingMedalEntry ? [collectingMedalEntry.representativeEntry.id] : []
-  const collectingMedalImageLabel = collectingMedalEntry
-    ? `${formatDifficultyLabel(collectingMedalEntry.representativeEntry.config)} vom ${formatDate(collectingMedalEntry.representativeEntry.completedAt)}`
-    : 'Dieses Motiv'
-
+  const scrollRawStatisticsToTop = () => {
+    reportRef.current?.querySelector<HTMLElement>('.raw-scroll')?.scrollTo?.({
+      top: 0, left: 0, behavior: shouldReduceMotion ? 'auto' : 'smooth',
+    })
+    scrollToStatisticsTop()
+  }
   const handleOpenMedalDetail = useCallback((motifKey: string, bestEntryId: string) => {
     const displayEntry = galleryDisplayEntries.find((entry) => entry.motifId === motifKey)
     const bestEntry = displayEntry?.allEntries.find((entry) => entry.id === bestEntryId)
@@ -2533,46 +2380,51 @@ export default function UploadStatsVisualReport({
     }
   }, [onAddCollectionImages])
 
-  useEffect(() => {
-    setMedalPage(1)
-  }, [medalFilter, medalSort])
+  const changeView = (view: VisualStatsView) => {
+    setShowAnalysis(false)
+    onActiveViewChange(view)
+    reportRef.current?.querySelector<HTMLButtonElement>(`#stats-tab-${view}`)?.focus({ preventScroll: true })
+  }
 
   return (
     <section ref={reportRef} className="stats-visual-report" aria-label="Statistik visualisieren">
-      <div className="stats-visual-nav" role="tablist" aria-label="Statistikansicht wählen" onKeyDown={handleDirectionalFocusNavigation}>
-        {VISUAL_STATS_VIEWS.map((view) => {
-          const Icon = view.icon
-          const isActive = activeView === view.id
-
-          return (
-            <AnimatedButton
-              key={view.id}
-              ref={view.id === 'overview' ? primaryFocusRef : undefined}
-              className={`stats-visual-tab${isActive ? ' is-active' : ''}`}
-              interaction="chip"
-              role="tab"
-              aria-selected={isActive}
-              aria-controls={`stats-visual-panel-${view.id}`}
-              onClick={() => onActiveViewChange(view.id)}
-              data-app-tooltip={view.description}
-              data-app-tooltip-position="top"
-            >
-              <Icon className="stats-visual-tab-icon" aria-hidden="true" />
-              <span>{view.label}</span>
-            </AnimatedButton>
-          )
-        })}
-      </div>
-
       <AnimatedSwapPane swapKey={activeView} className="stats-visual-panel-swap">
         <div
           id={`stats-visual-panel-${activeView}`}
           className="stats-visual-panel"
           data-view={activeView}
           role="tabpanel"
+          aria-labelledby={`stats-tab-${activeView}`}
         >
-          {activeView === 'overview' ? (
+          {activeView === 'overview' && !showAnalysis ? (
+            <UploadStatsOverview
+              rows={difficultyRows}
+              history={completionHistory}
+              totals={assistanceSummary}
+              selectedKey={selectedLevel}
+              onSelect={setSelectedLevel}
+              onHistory={(key) => {
+                setShowHistogram(false)
+                setFocusedTrendDifficultyKey(key)
+                setTrendRange('all')
+                changeView('history')
+              }}
+              onMatrix={() => {
+                setRawStatsView('matrix')
+                changeView('raw')
+              }}
+              onAnalysis={() => {
+                setShowAnalysis(true)
+                setOverviewDifficultyKey(null)
+              }}
+            />
+          ) : null}
+          {activeView === 'overview' && showAnalysis ? (
             <>
+              <button type="button" ref={analysisBackRef} className="stats-analysis-back" onClick={() => changeView('overview')}>
+                <ArrowLeft aria-hidden="true" />Zurück zum Stufenvergleich
+              </button>
+              {summary}
               {renderKpiCards(kpiCards)}
 
               <div className="stats-visual-dashboard-grid">
@@ -2735,113 +2587,140 @@ export default function UploadStatsVisualReport({
                   </div>
                 </article>
               </div>
+              {latestCompletion ? (
+                <div className="stats-visual-latest-run">
+                  <UploadStatsRunComparison
+                    stats={stats}
+                    latestCompletion={latestCompletion}
+                    completionHistory={completionHistory}
+                    onReloadView={onReloadView}
+                    onBackToStart={onBackToStart}
+                  />
+                </div>
+              ) : null}
             </>
           ) : null}
 
           {activeView === 'history' ? (
-            <>
-              <article className="stats-report-card stats-visual-line-card">
-                <div className="stats-visual-toolbar stats-chart-toolbar stats-trend-toolbar">
-                  <div className="dashboard-filter-row stats-visual-segmented stats-trend-toolbar-metric" aria-label="Verlaufsmetrik wählen" onKeyDown={handleDirectionalFocusNavigation}>
-                    {TREND_METRICS.map((metric) => (
-                      <AnimatedChipButton
-                        key={metric.id}
-                        className={`dashboard-filter-chip${trendMetric === metric.id ? ' is-active' : ''}`}
-                        onClick={() => setTrendMetric(metric.id)}
-                        data-app-tooltip={`Verlaufsdiagramm: ${metric.description}`}
-                        data-app-tooltip-position="top"
-                      >
-                        {metric.label}
-                      </AnimatedChipButton>
-                    ))}
-                  </div>
-
-                  <div className="dashboard-filter-row stats-trend-toolbar-average" aria-label="Trendglättung wählen" onKeyDown={handleDirectionalFocusNavigation}>
-                    <AnimatedChipButton
-                      className={`dashboard-filter-chip${isMovingAverageVisible ? ' is-active' : ''}`}
-                      onClick={() => setShowMovingAverage((current) => !current)}
-                      disabled={!canShowMovingAverage}
-                      aria-pressed={isMovingAverageVisible}
-                      data-app-tooltip={canShowMovingAverage
-                        ? 'Gleitenden Durchschnitt aus jeweils 5 Läufen derselben Stufe anzeigen.'
-                        : 'Der 5er-Trend braucht mindestens 5 Läufe derselben Stufe im Ausschnitt.'}
-                      data-app-tooltip-position="top"
-                    >
-                      5er-Trend
-                    </AnimatedChipButton>
-                  </div>
-
-                  <div className="dashboard-filter-row stats-trend-toolbar-range" aria-label="Verlaufszeitraum wählen" onKeyDown={handleDirectionalFocusNavigation}>
-                    {HISTORY_RANGES.map((range) => (
-                      <AnimatedChipButton
-                        key={range.id}
-                        className={`dashboard-filter-chip${trendRange === range.id ? ' is-active' : ''}`}
-                        onClick={() => setTrendRange(range.id)}
-                        data-app-tooltip={`Verlaufsdiagramm: ${range.label}.`}
-                        data-app-tooltip-position="top"
-                      >
-                        {range.label}
-                      </AnimatedChipButton>
-                    ))}
-                  </div>
+            <section className="trend-view" aria-label="Verlauf und Verteilung">
+              <div className="trend-toolbar">
+                <div className="trend-mode" role="group" aria-label="Diagramm wählen" onKeyDown={handleDirectionalFocusNavigation}>
+                  <button type="button" aria-pressed={!showHistogram} onClick={() => setShowHistogram(false)}>
+                    <LineChartIcon aria-hidden="true" />Verlauf
+                  </button>
+                  <button type="button" aria-pressed={showHistogram} onClick={() => setShowHistogram(true)}>
+                    <ChartColumn aria-hidden="true" />Verteilung
+                  </button>
                 </div>
-
-                <div className="stats-visual-line-head">
-                  <span>
-                    <strong>{selectedTrend.label}</strong>
-                    <span> {selectedTrend.description}</span>
-                  </span>
-                  <span>
-                    <strong>{trendChartPoints.length}</strong>
-                    <span> Läufe im Ausschnitt</span>
-                  </span>
+                <div className="trend-metric" role="group" onKeyDown={handleDirectionalFocusNavigation}
+                  aria-label={showHistogram ? 'Verteilungsmetrik wählen' : 'Verlaufsmetrik wählen'}>
+                  {TREND_METRICS.map(metric => (
+                    <button type="button" key={metric.id} aria-pressed={chartMetric === metric.id}
+                      onClick={() => showHistogram ? setHistogramMetric(metric.id) : setTrendMetric(metric.id)}
+                      data-app-tooltip={showHistogram ? `Häufigkeit nach ${metric.label} anzeigen.` : metric.description}>
+                      {metric.label}
+                    </button>
+                  ))}
                 </div>
+                <label className="trend-period">
+                  <select aria-label={showHistogram ? 'Verteilungszeitraum wählen' : 'Verlaufszeitraum wählen'}
+                    value={chartRange}
+                    onChange={event => {
+                      const range = event.target.value as HistoryRange
+                      if (showHistogram) setHistogramRange(range)
+                      else setTrendRange(range)
+                    }}>
+                    {HISTORY_RANGES.map(range => <option key={range.id} value={range.id}>{range.label}</option>)}
+                  </select>
+                  <ChevronDown aria-hidden="true" />
+                </label>
+                {!showHistogram && (
+                  <button type="button" className="trend-average" role="switch" aria-checked={isMovingAverageVisible}
+                    disabled={!canShowMovingAverage}
+                    onClick={() => setShowMovingAverage(current => !current)}
+                    data-app-tooltip={canShowMovingAverage
+                      ? 'Gleitenden Durchschnitt aus jeweils 5 Läufen derselben Stufe anzeigen.'
+                      : 'Der 5er-Trend braucht mindestens 5 Läufe derselben Stufe im Ausschnitt.'}>
+                    5er-Trend <i aria-hidden="true" />
+                  </button>
+                )}
+              </div>
 
-                {trendChartPoints.length > 0 && trendChartPoints.length <= 3 ? (
-                  <div className="stats-trend-compact-runs" aria-label="Kompakter Einzellaufvergleich">
-                    <div className="stats-trend-compact-runs-list">
-                      {trendChartPoints.map((point) => {
-                        const metricValue = getTrendMetricValue(point, trendMetric)
-                        const seriesColor = trendSeriesColorMap.get(point.difficultyKey) ?? 'var(--primary-color)'
+              <div className="trend-selection">
+                <div className="trend-levels" role="group" aria-label="Schwierigkeitsstufe fokussieren"
+                  onKeyDown={handleDirectionalFocusNavigation}>
+                  <button type="button" aria-pressed={!focusedTrendSeries} onClick={() => setFocusedTrendDifficultyKey(null)}>
+                    Alle vergleichen
+                  </button>
+                  {trendSeriesOptions.map(series => (
+                    <button type="button" key={series.key} aria-pressed={focusedTrendSeries?.key === series.key}
+                      onClick={() => setFocusedTrendDifficultyKey(series.key)}>
+                      {!focusedTrendSeries && <i aria-hidden="true" style={{ backgroundColor: series.color }} />}
+                      {series.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="trend-count" tabIndex={0} data-app-tooltip={chartInfo} data-app-tooltip-align="end">
+                  {runCount} {runCount === 1 ? 'Lauf' : 'Läufe'}
+                  <span className="visually-hidden">{chartInfo}</span>
+                </span>
+              </div>
 
-                        return (
-                          <span
-                            key={point.id}
-                            className="stats-trend-compact-run"
-                            style={{ '--series-color': seriesColor } as CSSProperties}
-                          >
-                            <i aria-hidden="true" />
-                            <strong>Lauf {point.index}</strong>
-                            <span>{point.label}</span>
-                            <span>{trendFormatter(metricValue)}</span>
-                          </span>
-                        )
-                      })}
+              {chartIsEmpty ? (
+                <div className="trend-empty" role="status">
+                  <Activity aria-hidden="true" />
+                  {missingActions ? (
+                    <>
+                      <strong>Für diese Läufe wurden keine Aktionen erfasst.</strong>
+                      <span>Wähle „Zeit“, um die Laufzeiten zu sehen.</span>
+                    </>
+                  ) : (
+                    <>
+                      <strong>Keine Läufe für diese Auswahl.</strong>
+                      <span>Wähle einen anderen Zeitraum oder eine andere Stufe.</span>
+                    </>
+                  )}
+                </div>
+              ) : !showHistogram ? (
+                <>
+                  {trendChartPoints.length <= 3 ? (
+                    <div className="stats-trend-compact-runs" aria-label="Kompakter Einzellaufvergleich">
+                      <div className="stats-trend-compact-runs-list">
+                        {trendChartPoints.map((point) => {
+                          const metricValue = getTrendMetricValue(point, trendMetric)
+                          const seriesColor = trendSeriesColorMap.get(point.difficultyKey)
+
+                          return (
+                            <span
+                              key={point.id}
+                              className="stats-trend-compact-run"
+                              style={{ '--series-color': seriesColor } as CSSProperties}
+                            >
+                              <i aria-hidden="true" />
+                              <strong>Lauf {point.index}</strong>
+                              <span>{point.label}</span>
+                              <span>{trendFormatter(metricValue)}</span>
+                            </span>
+                          )
+                        })}
+                      </div>
+                      {compactTrendDelta ? (
+                        <p>
+                          <strong>Seit Lauf 1:</strong> {compactTrendDelta}
+                        </p>
+                      ) : null}
                     </div>
-                    {compactTrendDelta ? (
-                      <p>
-                        <strong>Seit Lauf 1:</strong> {compactTrendDelta}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
+                  ) : null}
 
-                {trendChartPoints.length === 0 || trendChartSeries.length === 0 || !hasTrendChartData ? (
-                  <div className="stats-empty-state dashboard-empty-state">
-                    <span className="empty-icon" aria-hidden="true"><Activity /></span>
-                    <p>Keine Werte für diese Visualisierung.</p>
-                    <p className="empty-hint">Wähle einen anderen Zeitraum oder spiele weitere Runden.</p>
-                  </div>
-                ) : (
                   <div
                     className="stats-recharts-line-frame"
                     data-visible-series-count={trendChartSeries.length}
                     data-trend-point-count={trendChartPoints.length}
-                    data-y-domain={trendYAxisDomain.join(':')}
+                    data-y-domain={trendAxis.domain.join(':')}
                     data-reference-worst={focusedTrendStats.worst ?? ''}
                   >
-                    <ResponsiveContainer width="100%" height={340}>
-                      <LineChart margin={{ top: 30, right: 22, left: 4, bottom: 12 }}>
+                    <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 200 }}>
+                      <LineChart margin={{ top: medalTrendMarkers.length ? 28 : 14, right: 16, left: 0, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} />
                         <XAxis
                           dataKey="index"
@@ -2851,124 +2730,64 @@ export default function UploadStatsVisualReport({
                           allowDecimals={false}
                           domain={trendXAxisDomain}
                           ticks={trendTicks}
-                          tickFormatter={(value) => trendTickLabels.get(Number(value)) ?? ''}
+                          tickFormatter={value => `Lauf ${value}`}
+                          minTickGap={12}
+                          interval="preserveStartEnd"
                         />
                         <YAxis
                           tickLine={false}
                           axisLine={false}
-                          width={64}
-                          domain={trendYAxisDomain}
+                          width={trendMetric === 'time' ? 65 : 48}
+                          allowDecimals={false}
+                          domain={trendAxis.domain}
+                          ticks={trendAxis.ticks}
                           tickFormatter={(value) => trendFormatter(typeof value === 'number' ? value : null)}
                         />
                         <Tooltip
                           content={(props) => renderRechartsTooltip(props, trendMetric)}
                           shared={false}
                         />
-                        {focusedTrendReferenceDisplay.shouldMerge && focusedTrendStats.best !== null && focusedTrendStats.median !== null ? (
-                          <>
-                            <ReferenceLine
-                              y={focusedTrendStats.best}
-                              stroke="var(--success-color, #34d399)"
-                              strokeDasharray="6 6"
-                            />
-                            {focusedTrendStats.best !== focusedTrendStats.median ? (
-                              <ReferenceLine
-                                y={focusedTrendStats.median}
-                                stroke="var(--text-muted)"
-                                strokeDasharray="4 8"
-                              />
-                            ) : null}
-                            <ReferenceLine
-                              y={focusedTrendStats.median}
-                              stroke="transparent"
-                              label={{
-                                value: formatMergedTrendReferenceLabel(focusedTrendStats, trendFormatter),
-                                fill: 'var(--text-secondary)',
-                                fontSize: 12,
-                              }}
-                            />
-                          </>
-                        ) : focusedTrendStats.best !== null ? (
-                          <ReferenceLine
-                            y={focusedTrendStats.best}
-                            stroke="var(--success-color, #34d399)"
-                            strokeDasharray="6 6"
-                            label={{
-                              value: `Bestwert ${trendFormatter(focusedTrendStats.best)}`,
-                              fill: 'var(--text-secondary)',
-                              fontSize: 12,
-                            }}
-                          />
-                        ) : null}
-                        {!focusedTrendReferenceDisplay.shouldMerge && focusedTrendStats.median !== null ? (
-                          <ReferenceLine
-                            y={focusedTrendStats.median}
-                            stroke="var(--text-muted)"
-                            strokeDasharray="4 8"
-                            label={{
-                              value: formatMedianTrendReferenceLabel(focusedTrendStats, trendFormatter),
-                              fill: 'var(--text-secondary)',
-                              fontSize: 12,
-                            }}
-                          />
-                        ) : null}
-                        {shouldRenderSeparateWorstTrendReference(focusedTrendStats) ? (
-                          <ReferenceLine
-                            y={focusedTrendStats.worst as number}
-                            stroke="var(--warning-color, #f59e0b)"
-                            strokeDasharray="2 6"
-                            label={{
-                              value: `Höchstwert ${trendFormatter(focusedTrendStats.worst)}`,
-                              fill: 'var(--text-secondary)',
-                              fontSize: 12,
-                            }}
-                          />
-                        ) : null}
-                        {trendChartSeries.map((line) => {
-                          const isFocused = focusedTrendSeries === null || focusedTrendSeries.key === line.key
-                          const rawOpacity = focusedTrendSeries === null ? 0.72 : 0.88
-
-                          return (
-                            <Line
-                              key={`${line.key}-raw`}
-                              type="linear"
-                              data={trendSeriesChartPoints[line.key] ?? []}
-                              dataKey="value"
-                              name={line.label}
-                              stroke={line.color}
-                              strokeWidth={isMovingAverageVisible ? 0 : isFocused ? 3 : 2}
-                              opacity={rawOpacity}
-                              dot={renderTrendDot}
-                              activeDot={{ r: 6, strokeWidth: 2 }}
-                              isAnimationActive={!shouldReduceMotion}
-                              animationDuration={shouldReduceMotion ? 0 : 520}
-                              animationEasing="ease-out"
-                            />
-                          )
+                        {TREND_REFERENCES.map(({ id, color }) => {
+                          const value = focusedTrendStats[id]
+                          return value !== null && referenceLines.includes(id)
+                            ? <ReferenceLine key={id} y={value} stroke={color} strokeDasharray="5 5" />
+                            : null
                         })}
-                        {isMovingAverageVisible ? trendChartSeries.map((line) => {
-                          const isFocused = focusedTrendSeries === null || focusedTrendSeries.key === line.key
-
-                          return (
-                            <Line
-                              key={`${line.key}-moving-average`}
-                              type="monotone"
-                              data={trendSeriesChartPoints[line.key] ?? []}
-                              dataKey="movingAverage"
-                              name={`${line.label} 5er-Trend`}
-                              stroke={line.color}
-                              strokeWidth={isFocused ? 4 : 2.5}
-                              opacity={focusedTrendSeries === null ? 0.9 : isFocused ? 1 : 0.16}
-                              dot={false}
-                              activeDot={{ r: 5, strokeWidth: 2 }}
-                              connectNulls={false}
-                              legendType="none"
-                              isAnimationActive={!shouldReduceMotion}
-                              animationDuration={shouldReduceMotion ? 0 : 560}
-                              animationEasing="ease-out"
-                            />
-                          )
-                        }) : null}
+                        {trendChartSeries.map(line => (
+                          <Line
+                            key={`${line.key}-raw`}
+                            type="linear"
+                            data={trendSeriesChartPoints[line.key] ?? []}
+                            dataKey="value"
+                            name={line.label}
+                            stroke={line.color}
+                            strokeWidth={focusedTrendSeries ? 3 : 2}
+                            dot={renderTrendDot}
+                            activeDot={{ r: 6, strokeWidth: 2 }}
+                            isAnimationActive={!shouldReduceMotion}
+                            animationDuration={520}
+                            animationEasing="ease-out"
+                          />
+                        ))}
+                        {isMovingAverageVisible && trendChartSeries.map(line => (
+                          <Line
+                            key={`${line.key}-moving-average`}
+                            type="linear"
+                            data={trendSeriesChartPoints[line.key] ?? []}
+                            dataKey="movingAverage"
+                            name={`${line.label} 5er-Trend`}
+                            stroke={line.color}
+                            strokeWidth={2.5}
+                            strokeDasharray="8 6"
+                            dot={trendSeriesChartPoints[line.key]?.length === TREND_MOVING_AVERAGE_WINDOW ? { r: 4 } : false}
+                            activeDot={{ r: 5, strokeWidth: 2 }}
+                            connectNulls={false}
+                            legendType="none"
+                            isAnimationActive={!shouldReduceMotion}
+                            animationDuration={560}
+                            animationEasing="ease-out"
+                          />
+                        ))}
                         {medalTrendMarkers.map((marker) => (
                           <ReferenceDot
                             key={`trend-medal-${marker.id}-${marker.medal}`}
@@ -2993,94 +2812,29 @@ export default function UploadStatsVisualReport({
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
-                )}
 
-                {renderDifficultyColorLegend('Farblegende Trenddiagramm', trendChartSeries)}
-                {renderTrendFocusControls()}
-
-                <div className="stats-visual-line-legend">
-                  <span>{completionHistory.length} Läufe gesamt</span>
-                  <span>{trendChartSeries.length} von {trendSeriesOptions.length} Stufen sichtbar</span>
-                  {medalTrendMarkers.length > 0 ? (
-                    <span>{medalTrendMarkers.length} {medalTrendMarkers.length === 1 ? 'Medaillenlauf' : 'Medaillenläufe'} im Diagramm markiert</span>
-                  ) : null}
-                  {trendAxisSummary ? <span>{trendAxisSummary}</span> : null}
-                  <span>{isMovingAverageVisible ? 'Rohläufe als Punkte, 5er-Trend als Linie' : 'Rohläufe mit geraden Verbindungen'}</span>
-                  <span>{focusedTrendSeries ? `Fokus: ${focusedTrendSeries.label}` : 'Alle sichtbaren Stufen gleichwertig'}</span>
-                </div>
-                <div className="stats-chart-footer-navigation" onKeyDown={handleDirectionalFocusNavigation}>
-                  <AnimatedButton
-                    className="secondary stats-chart-footer-button"
-                    interaction="chip"
-                    onClick={(event) => scrollToStatisticsTop(event.currentTarget)}
-                    data-app-tooltip="Zum Anfang der Statistikseite springen."
-                    data-app-tooltip-position="top"
-                  >
-                    <ArrowUp size={16} aria-hidden="true" />
-                    Zum Seitenanfang
-                  </AnimatedButton>
-                  <AnimatedButton
-                    className="secondary stats-chart-footer-button"
-                    interaction="chip"
-                    onClick={onBackToStart}
-                    data-app-tooltip="Zur Auswahlübersicht zurückkehren."
-                    data-app-tooltip-position="top"
-                  >
-                    <Home size={16} aria-hidden="true" />
-                    Zur Auswahl
-                  </AnimatedButton>
-                </div>
-              </article>
-
-              <article className="stats-report-card stats-visual-line-card stats-visual-histogram-card">
-                <div className="stats-visual-toolbar stats-chart-toolbar">
-                  <div className="dashboard-filter-row stats-visual-segmented" aria-label="Verteilungsmetrik wählen" onKeyDown={handleDirectionalFocusNavigation}>
-                    {TREND_METRICS.map((metric) => (
-                      <AnimatedChipButton
-                        key={metric.id}
-                        className={`dashboard-filter-chip${histogramMetric === metric.id ? ' is-active' : ''}`}
-                        onClick={() => setHistogramMetric(metric.id)}
-                        data-app-tooltip={`Verteilungsdiagramm: ${metric.description}`}
-                        data-app-tooltip-position="top"
-                      >
-                        {metric.label}
-                      </AnimatedChipButton>
+                  <div className="trend-key" aria-label="Farblegende Trenddiagramm"
+                    style={{ '--series-color': focusedTrendSeries?.color ?? 'var(--start-muted)' } as CSSProperties}>
+                    <span><i />{trendMetric === 'time' ? 'Zeit' : 'Aktionen'}</span>
+                    {isMovingAverageVisible && <span><i />5er-Trend</span>}
+                  </div>
+                  <div className="trend-summary" aria-label="Referenzlinien wählen" role="group" onKeyDown={handleDirectionalFocusNavigation}>
+                    {TREND_REFERENCES.map(({ id, label, color }) => (
+                      <button key={id} type="button" disabled={focusedTrendStats[id] === null}
+                        aria-pressed={referenceLines.includes(id)}
+                        style={{ '--reference-color': color } as CSSProperties}
+                        data-app-tooltip={`${label} als Linie im Diagramm ein- oder ausblenden.`}
+                        onClick={() => setReferenceLines(current => current.includes(id)
+                          ? current.filter(item => item !== id) : [...current, id])}>
+                        {label} <strong>{trendFormatter(focusedTrendStats[id])}</strong>
+                      </button>
                     ))}
+                    <span>Letzter Lauf <strong>{trendFormatter(lastValue)}{lastValue !== null && trendMetric === 'actions'
+                      ? lastValue === 1 ? ' Aktion' : ' Aktionen' : ''}</strong></span>
                   </div>
-
-                  <div className="dashboard-filter-row" aria-label="Verteilungszeitraum wählen" onKeyDown={handleDirectionalFocusNavigation}>
-                    {HISTORY_RANGES.map((range) => (
-                      <AnimatedChipButton
-                        key={range.id}
-                        className={`dashboard-filter-chip${histogramRange === range.id ? ' is-active' : ''}`}
-                        onClick={() => setHistogramRange(range.id)}
-                        data-app-tooltip={`Verteilungsdiagramm: ${range.label}.`}
-                        data-app-tooltip-position="top"
-                      >
-                        {range.label}
-                      </AnimatedChipButton>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="stats-visual-line-head">
-                  <span>
-                    <strong>Verteilung der {histogramMetric === 'time' ? 'Lösungszeiten' : 'Aktionen'}</strong>
-                    <span> Häufigkeit je {histogramMetric === 'time' ? 'Zeitbereich' : 'Aktionsbereich'}, aufgeteilt nach Schwierigkeit.</span>
-                  </span>
-                  <span>
-                    <strong>{solveTimeHistogram.total}</strong>
-                    <span> sichtbare Läufe</span>
-                  </span>
-                </div>
-
-                {solveTimeHistogram.data.length === 0 ? (
-                  <div className="stats-empty-state dashboard-empty-state">
-                    <span className="empty-icon" aria-hidden="true"><Activity /></span>
-                    <p>Keine {histogramMetric === 'time' ? 'Laufzeiten' : 'Aktionsdaten'} für diese Verteilung.</p>
-                    <p className="empty-hint">Wähle einen anderen Zeitraum oder blende weitere Stufen ein.</p>
-                  </div>
-                ) : (
+                </>
+              ) : (
+                <>
                   <div
                     className="stats-recharts-line-frame stats-recharts-histogram-frame"
                     data-bucket-count={solveTimeHistogram.data.length}
@@ -3089,10 +2843,10 @@ export default function UploadStatsVisualReport({
                     data-core-bucket-step={solveTimeHistogram.coreStep}
                     data-bar-category-gap={solveTimeHistogramLayout.barCategoryGap}
                   >
-                    <ResponsiveContainer width="100%" height={320}>
+                    <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 640, height: 200 }}>
                       <BarChart
                         data={solveTimeHistogram.data}
-                        margin={{ top: 18, right: 22, left: 4, bottom: 12 }}
+                        margin={{ top: 10, right: 16, left: 0, bottom: 0 }}
                         barCategoryGap={solveTimeHistogramLayout.barCategoryGap}
                         barGap={0}
                       >
@@ -3105,9 +2859,10 @@ export default function UploadStatsVisualReport({
                           domain={[-0.5, solveTimeHistogramLastIndex + 0.5]}
                           ticks={solveTimeHistogramTicks}
                           tickFormatter={(value) => solveTimeHistogramTickLabels.get(Number(value)) ?? ''}
-                          angle={solveTimeHistogram.data.length > 6 ? -18 : 0}
-                          textAnchor={solveTimeHistogram.data.length > 6 ? 'end' : 'middle'}
-                          height={solveTimeHistogram.data.length > 6 ? 54 : 34}
+                          interval="preserveStartEnd"
+                          minTickGap={6}
+                          tickMargin={3}
+                          height={36}
                         />
                         <YAxis
                           tickLine={false}
@@ -3124,7 +2879,7 @@ export default function UploadStatsVisualReport({
                           )}
                           cursor={{ fill: 'rgba(148, 163, 184, 0.08)' }}
                         />
-                        {visibleTrendSeries.map((series) => (
+                        {trendChartSeries.map((series) => (
                           <Bar
                             key={series.key}
                             dataKey={getHistogramSeriesDataKey(series.key)}
@@ -3146,350 +2901,53 @@ export default function UploadStatsVisualReport({
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
-                )}
 
-                {renderDifficultyColorLegend('Farblegende Histogramm')}
-                <div className="stats-visual-line-legend">
-                  <span>
-                    Median: {histogramMetric === 'time'
+                  <div className="trend-summary trend-distribution">
+                    <span>Verteilung der {histogramMetric === 'time' ? 'Lösungszeiten' : 'Aktionen'}</span>
+                    <span>Median <strong>{histogramMetric === 'time'
                       ? formatOptionalDuration(solveTimeHistogram.median)
-                      : formatOptionalMoves(solveTimeHistogram.median)}
-                  </span>
-                  <span>Häufigster Bereich: {solveTimeHistogram.peakLabel ?? '--'}</span>
-                  <span>
-                    Hauptbereich: {histogramMetric === 'time'
-                      ? '15-Sekunden-Intervalle'
-                      : `${solveTimeHistogram.coreStep ?? '--'}-Aktions-Intervalle`}, danach zunehmend größer
-                  </span>
-                  <span>
-                    {histogramMetric === 'time' ? 'Zeitleiste' : 'Aktionsskala'} bis: {histogramMetric === 'time'
-                      ? formatOptionalDuration(solveTimeHistogram.axisMaximum)
-                      : formatOptionalMoves(solveTimeHistogram.axisMaximum)}
-                  </span>
-                  {solveTimeHistogram.compressedGapCount > 0 ? (
-                    <span>
-                      {solveTimeHistogram.compressedGapCount} {solveTimeHistogram.compressedGapCount === 1 ? 'Leerlücke' : 'Leerlücken'} als ... verdichtet
-                    </span>
-                  ) : null}
-                  <span>Farben entsprechen den Schwierigkeitsreihen oben</span>
-                </div>
-                <div className="stats-chart-footer-navigation" onKeyDown={handleDirectionalFocusNavigation}>
-                  <AnimatedButton
-                    className="secondary stats-chart-footer-button"
-                    interaction="chip"
-                    onClick={(event) => scrollToStatisticsTop(event.currentTarget)}
-                    data-app-tooltip="Zum Anfang der Statistikseite springen."
-                    data-app-tooltip-position="top"
-                  >
-                    <ArrowUp size={16} aria-hidden="true" />
-                    Zum Seitenanfang
-                  </AnimatedButton>
-                  <AnimatedButton
-                    className="secondary stats-chart-footer-button"
-                    interaction="chip"
-                    onClick={onBackToStart}
-                    data-app-tooltip="Zur Auswahlübersicht zurückkehren."
-                    data-app-tooltip-position="top"
-                  >
-                    <Home size={16} aria-hidden="true" />
-                    Zur Auswahl
-                  </AnimatedButton>
-                </div>
-              </article>
-            </>
+                      : formatOptionalMoves(solveTimeHistogram.median)}</strong></span>
+                    <span>Häufigster Bereich <strong>{solveTimeHistogram.peakLabel ?? '–'}</strong></span>
+                  </div>
+                </>
+              )}
+            </section>
           ) : null}
 
           {activeView === 'medals' ? (
-            <article className="stats-report-card stats-visual-line-card stats-visual-medal-trend-card">
-                <div className="stats-visual-line-head">
-                  <span>
-                    <strong>Medaillen-Aufstiege</strong>
-                    <span> Neueste Erfolge und echte Upgrades pro Motiv.</span>
-                  </span>
-                  <span>
-                    <strong>{totalMedalMotifs}</strong>
-                    <span> Motive mit Medaille</span>
-                  </span>
-                </div>
-
-                <div
-                  className="stats-medal-summary"
-                  aria-label="Aktuelle beste Medaillen pro Motiv"
-                  onKeyDown={handleDirectionalFocusNavigation}
-                >
-                  <AnimatedChipButton
-                    className={`stats-medal-summary-item is-all${medalFilter === 'all' ? ' is-filter-active' : ' is-inactive'}`}
-                    onClick={() => setMedalFilter('all')}
-                    aria-pressed={medalFilter === 'all'}
-                  >
-                    <span className="stats-medal-summary-emoji" aria-hidden="true">
-                      <Medal />
-                    </span>
-                    <span>
-                      <strong>Alle</strong>
-                      <small>{totalMedalMotifs} {totalMedalMotifs === 1 ? 'Motiv' : 'Motive'}</small>
-                    </span>
-                  </AnimatedChipButton>
-                  {MEDAL_STATS_ORDER.map((medal) => {
-                    const count = medalDistribution.find((segment) => segment.key === medal)?.value ?? 0
-                    const isActive = medalFilter === medal
-                    return (
-                      <AnimatedChipButton
-                        key={medal}
-                        className={`stats-medal-summary-item is-${medal}${isActive ? ' is-filter-active' : ''}${medalFilter !== 'all' && !isActive ? ' is-inactive' : ''}`}
-                        style={{ '--medal-color': MEDAL_STATS_COLORS[medal] } as CSSProperties}
-                        onClick={() => setMedalFilter(isActive ? 'all' : medal)}
-                        aria-pressed={isActive}
-                      >
-                        <span className="stats-medal-summary-emoji" aria-hidden="true">
-                          {getChallengeMedalEmoji(medal)}
-                        </span>
-                        <span>
-                          <strong>{formatChallengeMedalLabel(medal)}</strong>
-                          <small>{count} {count === 1 ? 'Motiv' : 'Motive'}</small>
-                        </span>
-                      </AnimatedChipButton>
-                    )
-                  })}
-                </div>
-
-                <div className="stats-medal-toolbar">
-                  <span className="stats-medal-toolbar-label">Sortierung:</span>
-                  <div className="dashboard-filter-row" aria-label="Medaillen-Motive sortieren" onKeyDown={handleDirectionalFocusNavigation}>
-                    <AnimatedChipButton
-                      className={`dashboard-filter-chip${medalSort === 'recent' ? ' is-active' : ''}`}
-                      onClick={() => setMedalSort('recent')}
-                      aria-pressed={medalSort === 'recent'}
-                    >
-                      Neuester Aufstieg
-                    </AnimatedChipButton>
-                    <AnimatedChipButton
-                      className={`dashboard-filter-chip${medalSort === 'best' ? ' is-active' : ''}`}
-                      onClick={() => setMedalSort('best')}
-                      aria-pressed={medalSort === 'best'}
-                    >
-                      Beste Medaille
-                    </AnimatedChipButton>
-                  </div>
-                </div>
-
-                <div ref={medalCardsRef} className="stats-medal-list-head">
-                  <strong>{medalListLabel}</strong>
-                  {medalFilter !== 'all' ? <span>von {totalMedalMotifs} Motiven insgesamt</span> : null}
-                </div>
-
-                {groupedMotifCards.length === 0 ? (
-                  <div className="stats-empty-state dashboard-empty-state">
-                    <span className="empty-icon" aria-hidden="true"><Medal /></span>
-                    <p>Noch keine Medaillen-Aufstiege vorhanden.</p>
-                    <p className="empty-hint">Schliesse eine Challenge ab, damit die Motivkarten erscheinen.</p>
-                  </div>
-                ) : filteredMotifCards.length === 0 ? (
-                  <div className="stats-empty-state dashboard-empty-state">
-                    <span className="empty-icon" aria-hidden="true"><Medal /></span>
-                    <p>Keine Motive mit {formatChallengeMedalLabel(medalFilter as ChallengeMedal)} gefunden.</p>
-                    <AnimatedButton className="secondary" onClick={() => setMedalFilter('all')}>
-                      Filter zurücksetzen
-                    </AnimatedButton>
-                  </div>
-                ) : (
-                  <>
-                    <div
-                      className="stats-medal-motif-cards"
-                      aria-label="Medaillen-Motive"
-                      onKeyDown={handleDirectionalFocusNavigation}
-                    >
-                    {pagedMotifCards.map((card) => {
-                      const activeSeriesId = selectedMedalSeries[card.motifKey] ?? card.series[0]?.targetId
-                      const activeSeries = card.series.find((series) => series.targetId === activeSeriesId) ?? card.series[0]
-                      const activeSeriesIndex = activeSeries
-                        ? card.series.findIndex((series) => series.targetId === activeSeries.targetId)
-                        : -1
-                      const isSeriesTargetTie = activeSeries?.timeDeltaToTarget === 0 && activeSeries.movesDeltaToTarget === 0
-
-                      return (
-                      <article
-                        key={card.motifKey}
-                        className={`stats-medal-motif-card is-${card.bestMedal} stats-series-tone-${Math.max(0, activeSeriesIndex) % 4}`}
-                        style={{ '--medal-color': MEDAL_STATS_COLORS[card.bestMedal] } as CSSProperties}
-                      >
-                        <button
-                          type="button"
-                          className="stats-medal-motif-preview"
-                          onClick={() => handleOpenMedalDetail(card.motifKey, card.bestEntryId)}
-                          aria-label={`Vollständige Detailkarte für das ${card.bestMedalLabel}-Motiv öffnen`}
-                          data-app-tooltip="Vollständige Galerie-Detailkarte öffnen."
-                          data-app-tooltip-position="top"
-                        >
-                          {card.previewImage ? <img src={card.previewImage} alt="" /> : <Medal />}
-                        </button>
-                        {activeSeries ? (
-                          <>
-                            <div className="stats-medal-series-comparison" aria-label="Vergleich der ausgewählten Challenge-Serie">
-                              <div className="stats-medal-series-metric is-target">
-                                <div className="stats-medal-series-primary">
-                                  <small>Vorlage</small>
-                                  <strong>{activeSeries.targetDifficultyLabel ?? 'Vorlage nicht vorhanden'}</strong>
-                                </div>
-                                <div className="stats-medal-series-values">
-                                  <span>
-                                    <small>Zeit</small>
-                                    <strong>{activeSeries.targetTime !== null ? formatTime(activeSeries.targetTime) : '--'}</strong>
-                                  </span>
-                                  <span>
-                                    <small>Netto</small>
-                                    <strong>{activeSeries.targetMoves !== null ? `${activeSeries.targetMoves} Züge` : '--'}</strong>
-                                  </span>
-                                </div>
-                              </div>
-                              <div className="stats-medal-series-metric is-best">
-                                <div className="stats-medal-series-primary">
-                                  <small>Bester Versuch</small>
-                                  <strong>{getChallengeMedalEmoji(activeSeries.bestMedal)} {formatChallengeMedalLabel(activeSeries.bestMedal)}</strong>
-                                </div>
-                                <div className="stats-medal-series-values">
-                                  <span>
-                                    <small>Zeit</small>
-                                    <strong>{formatTime(activeSeries.bestAttemptTime)}</strong>
-                                  </span>
-                                  <span>
-                                    <small>Netto</small>
-                                    <strong>{activeSeries.bestAttemptMoves} Züge</strong>
-                                  </span>
-                                </div>
-                              </div>
-                              <div className="stats-medal-series-metric is-gap">
-                                <div className="stats-medal-series-primary">
-                                  <small>Abstand zur Vorlage</small>
-                                  <strong>{isSeriesTargetTie ? 'Gleichstand' : 'Vergleich'}</strong>
-                                </div>
-                                <div className="stats-medal-series-values">
-                                  <span>
-                                    <small>Zeit</small>
-                                    <strong>{activeSeries.timeDeltaToTarget !== null ? formatSeriesTimeDelta(activeSeries.timeDeltaToTarget) : 'Nicht vergleichbar'}</strong>
-                                  </span>
-                                  <span>
-                                    <small>Netto</small>
-                                    <strong>{activeSeries.movesDeltaToTarget !== null ? formatSeriesMovesDelta(activeSeries.movesDeltaToTarget) : 'Nicht vergleichbar'}</strong>
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                            <div className="stats-medal-motif-facts">
-                              <div className="stats-medal-series-toolbar">
-                                <span>
-                                  Ausgewählte Serie {activeSeriesIndex + 1} von {card.series.length}
-                                </span>
-                                {card.series.length > 1 ? (
-                                  <div
-                                    className="stats-medal-series-switcher"
-                                    aria-label="Challenge-Serie dieses Motivs auswählen"
-                                    onKeyDown={handleDirectionalFocusNavigation}
-                                  >
-                                    {card.series.map((series, index) => (
-                                      <button
-                                      key={series.targetId}
-                                      type="button"
-                                      className={`stats-series-tone-${index % 4}${series.targetId === activeSeries.targetId ? ' is-active' : ''}`}
-                                        aria-pressed={series.targetId === activeSeries.targetId}
-                                        onClick={() => setSelectedMedalSeries((current) => ({
-                                          ...current,
-                                          [card.motifKey]: series.targetId,
-                                        }))}
-                                      >
-                                        Serie {index + 1}
-                                      </button>
-                                    ))}
-                                  </div>
-                                ) : null}
-                              </div>
-                              <div className="stats-medal-series-progress" aria-label="Vergleich der Versuche mit der ausgewählten Vorlage">
-                                <strong>
-                                  {activeSeries.attemptCount} {activeSeries.attemptCount === 1 ? 'Versuch' : 'Versuche'} gegen diese Vorlage
-                                </strong>
-                                <span>
-                                  Bester Versuch zur Vorlage:
-                                  {' '}
-                                  {activeSeries.timeDeltaToTarget !== null
-                                    ? formatSeriesTimeDelta(activeSeries.timeDeltaToTarget)
-                                    : 'Zeit nicht vergleichbar'}
-                                  {' · '}
-                                  {activeSeries.movesDeltaToTarget !== null
-                                    ? formatSeriesMovesDelta(activeSeries.movesDeltaToTarget)
-                                    : 'Züge nicht vergleichbar'}
-                                </span>
-                              </div>
-                            </div>
-                          </>
-                        ) : null}
-                      </article>
-                      )
-                    })}
-                    </div>
-                    <UploadPageNavigation
-                      activePage={activeMedalPage}
-                      ariaLabel="Medaillen-Motivseiten"
-                      onPageChange={setMedalPage}
-                      pageCount={medalPageCount}
-                      scrollTargetRef={medalCardsRef}
-                    />
-                  </>
-                )}
-                <div className="stats-visual-line-legend">
-                  <span>Pro Motiv eine Karte; jede Challenge-Serie vergleicht Vorlage, besten Versuch und Abstand</span>
-                  <span>Bei mehreren Serien kann die dargestellte Challenge direkt in der Karte gewechselt werden</span>
-                </div>
-                <div className="stats-chart-footer-navigation" onKeyDown={handleDirectionalFocusNavigation}>
-                  <AnimatedButton
-                    className="secondary stats-chart-footer-button"
-                    interaction="chip"
-                    onClick={(event) => scrollToStatisticsTop(event.currentTarget)}
-                    data-app-tooltip="Zum Anfang der Statistikseite springen."
-                    data-app-tooltip-position="top"
-                  >
-                    <ArrowUp size={16} aria-hidden="true" />
-                    Zum Seitenanfang
-                  </AnimatedButton>
-                  <AnimatedButton
-                    className="secondary stats-chart-footer-button"
-                    interaction="chip"
-                    onClick={onBackToStart}
-                    data-app-tooltip="Zur Auswahlübersicht zurückkehren."
-                    data-app-tooltip-position="top"
-                  >
-                    <Home size={16} aria-hidden="true" />
-                    Zur Auswahl
-                  </AnimatedButton>
-                </div>
-              </article>
+            <UploadStatsMedals
+              cards={groupedMotifCards}
+              distribution={medalDistribution}
+              selection={medalSelection}
+              onChange={setMedalSelection}
+              onOpen={handleOpenMedalDetail}
+              onTop={scrollToStatisticsTop}
+            />
           ) : null}
 
           {activeView === 'raw' ? (
-            <div className="stats-raw-explorer">
-              <div className="stats-raw-explorer-head">
-                <div className="stats-raw-explorer-head-main">
-                  <div className="dashboard-filter-row" aria-label="Rohdatenansicht wählen" onKeyDown={handleDirectionalFocusNavigation}>
-                    {RAW_STATS_VIEWS.map((view) => (
-                      <AnimatedChipButton
-                        key={view.id}
-                        className={`dashboard-filter-chip${rawStatsView === view.id ? ' is-active' : ''}`}
-                        onClick={() => setRawStatsView(view.id)}
-                        data-app-tooltip={view.description}
-                        data-app-tooltip-position="top"
-                      >
-                        {view.label}
-                      </AnimatedChipButton>
-                    ))}
-                  </div>
-
-                  <p className="stats-raw-explorer-note">
-                    {RAW_STATS_VIEWS.find((view) => view.id === rawStatsView)?.description}
-                  </p>
+            <div className="raw-view">
+              <div className="raw-toolbar">
+                <div className="raw-tabs" role="group" aria-label="Rohdatenansicht wählen" onKeyDown={handleDirectionalFocusNavigation}>
+                  {RAW_STATS_VIEWS.map(view => (
+                    <AnimatedChipButton
+                      key={view.id}
+                      className={rawStatsView === view.id ? 'is-active' : ''}
+                      aria-pressed={rawStatsView === view.id}
+                      onClick={() => {
+                        setRawStatsView(view.id)
+                        setRawExportStatus(null)
+                      }}
+                      data-app-tooltip={view.description}
+                    >
+                      <view.icon aria-hidden="true" />
+                      {view.label}
+                    </AnimatedChipButton>
+                  ))}
                 </div>
-
-                <div className="stats-raw-explorer-actions" aria-label="Rohdaten exportieren" onKeyDown={handleDirectionalFocusNavigation}>
+                <div className="raw-exports" role="group" aria-label="Rohdaten exportieren" onKeyDown={handleDirectionalFocusNavigation}>
                   <AnimatedButton
-                    className="primary stats-raw-export-primary"
+                    className="raw-save-csv"
                     interaction="chip"
                     onClick={() => {
                       void handleExportActiveRawCsv()
@@ -3504,7 +2962,6 @@ export default function UploadStatsVisualReport({
                     CSV speichern
                   </AnimatedButton>
                   <AnimatedButton
-                    className="secondary"
                     interaction="chip"
                     onClick={() => {
                       void handleExportRawJson()
@@ -3515,19 +2972,20 @@ export default function UploadStatsVisualReport({
                     data-app-tooltip="Alle Statistik-Rohdaten als JSON in statistik-exporte speichern."
                     data-app-tooltip-position="top"
                   >
+                    <Download size={16} aria-hidden="true" />
                     JSON speichern
                   </AnimatedButton>
                 </div>
 
                 {rawExportStatus ? (
-                  <p className="stats-raw-export-status" role="status">
+                  <p className="raw-status" role="status">
                     {rawExportStatus}
                   </p>
                 ) : null}
               </div>
 
-              <AnimatedSwapPane swapKey={rawStatsView} className="stats-raw-explorer-swap">
-                <div className="stats-visual-raw-stack" data-raw-view={rawStatsView}>
+              <AnimatedSwapPane swapKey={rawStatsView} className="raw-swap">
+                <div className="raw-content" data-raw-view={rawStatsView}>
                   {rawStatsView === 'difficulties' ? (
                     <UploadStatsDifficultyTable
                       stats={stats}
@@ -3571,25 +3029,32 @@ export default function UploadStatsVisualReport({
         </div>
       </AnimatedSwapPane>
 
-      {latestCompletion && activeView === 'overview' ? (
-        <div className="stats-visual-latest-run">
-          <UploadStatsRunComparison
-            stats={stats}
-            latestCompletion={latestCompletion}
-            completionHistory={completionHistory}
-            onReloadView={onReloadView}
-            onBackToStart={onBackToStart}
-          />
-        </div>
-      ) : null}
+      {footer}
+      <div className="stats-visual-nav" role="tablist" aria-label="Statistikansicht wählen" onKeyDown={handleDirectionalFocusNavigation}>
+        {VISUAL_STATS_VIEWS.map((view) => {
+          const Icon = view.icon
+          const isActive = activeView === view.id
 
-      {activeView !== 'raw' && solvedDifficultyRows.length === 0 ? (
-        <div className="stats-empty-state dashboard-empty-state">
-          <span className="empty-icon" aria-hidden="true">&#128221;</span>
-          <p>Noch keine Statistikwerte vorhanden.</p>
-          <p className="empty-hint">Nach dem ersten Sieg erscheinen hier Diagramme, Rekorde und Verlauf.</p>
-        </div>
-      ) : null}
+          return (
+            <AnimatedButton
+              key={view.id}
+              ref={isActive ? primaryFocusRef : undefined}
+              className={`stats-visual-tab${isActive ? ' is-active' : ''}`}
+              interaction="chip"
+              id={`stats-tab-${view.id}`}
+              role="tab"
+              aria-selected={isActive}
+              aria-controls={`stats-visual-panel-${view.id}`}
+              onClick={() => changeView(view.id)}
+              data-app-tooltip={view.description}
+              data-app-tooltip-position="top"
+            >
+              <Icon className="stats-visual-tab-icon" aria-hidden="true" />
+              <span>{view.label}</span>
+            </AnimatedButton>
+          )
+        })}
+      </div>
 
       {selectedMedalDetail ? (
         <UploadGalleryDetailDialog
@@ -3615,8 +3080,8 @@ export default function UploadStatsVisualReport({
       {collectingMedalEntry ? (
         <UploadCollectionPickerDialog
           collections={collections}
-          imageIds={collectingMedalImageIds}
-          imageLabel={collectingMedalImageLabel}
+          entry={collectingMedalEntry.representativeEntry}
+          galleryEntries={gallery?.entries ?? []}
           isBusy={isSavingMedalCollection || isLoadingCollections}
           onCreateCollection={handleCreateMedalCollection}
           onAddToCollection={handleAddMedalCollectionImages}

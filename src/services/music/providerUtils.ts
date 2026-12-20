@@ -104,8 +104,8 @@ export function formatCreativeCommonsLicense(value: string | null | undefined): 
   const lower = value.toLowerCase()
 
   if (lower.includes('publicdomain/zero') || lower.includes('cc0')) return 'CC0'
-  if (lower.includes('/by-sa/')) return 'CC BY-SA'
-  if (lower.includes('/by/')) return 'CC BY'
+  const license = lower.match(/\/licenses\/(by(?:-nc)?(?:-sa|-nd)?)\//)
+  if (license) return `CC ${license[1].toUpperCase()}`
   if (lower.includes('public domain')) return 'Public Domain'
   if (lower.includes('creative commons')) return 'Creative Commons'
 

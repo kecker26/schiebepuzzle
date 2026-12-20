@@ -1,10 +1,10 @@
+import { Search, X, CircleHelp } from 'lucide-react'
+import '../styles/components/quick-dialog.css'
 import { useCallback, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ALL_HELP_CONTEXTS, getHelpView, type HelpContext, type HelpSection } from '../app/helpRegistry.ts'
 import { useAccessibilityAnnouncer } from '../app/accessibilityAnnouncer.tsx'
-import GlobalUiIcon from './GlobalUiIcon.tsx'
 import AnimatedButton from '../motion/AnimatedButton.tsx'
 import AnimatedReveal from '../motion/AnimatedReveal.tsx'
-import AnimatedStaggerGroup from '../motion/AnimatedStaggerGroup.tsx'
 import AnimatedWorkspaceWindow from '../motion/AnimatedWorkspaceWindow.tsx'
 import '../styles/components/global-help-overlay.css'
 
@@ -12,13 +12,6 @@ interface GlobalHelpOverlayProps {
   helpContext: HelpContext
   onClose: () => void
   paletteStyle?: CSSProperties
-}
-
-function toHelpSectionId(title: string): string {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
 }
 
 function matchesSearch(section: HelpSection, query: string): HelpSection | null {
@@ -68,37 +61,21 @@ export default function GlobalHelpOverlay({ helpContext, onClose, paletteStyle }
       .filter((section): section is HelpSection => section !== null)
   }, [helpView.sections, searchQuery])
 
-  const contextSections = useMemo(
-    () => filteredSections.filter((section) => !section.isGlobal),
-    [filteredSections]
-  )
+  const [topic, setTopic] = useState(0)
+  const searching = Boolean(searchQuery.trim())
+  const visibleSections = searching ? filteredSections : helpView.sections.slice(topic, topic + 1)
 
-  const globalSections = useMemo(
-    () => filteredSections.filter((section) => section.isGlobal),
-    [filteredSections]
-  )
-
-  const sectionRefs = useRef<Map<string, HTMLElement>>(new Map())
-
-  const handleSectionRef = useCallback((title: string, element: HTMLElement | null) => {
-    if (element) {
-      sectionRefs.current.set(title, element)
-    } else {
-      sectionRefs.current.delete(title)
-    }
-  }, [])
-
-  const scrollToSection = useCallback((title: string) => {
-    const element = sectionRefs.current.get(title)
-    if (element) {
-      element.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-  }, [])
+  function selectTopic(index: number) {
+    setTopic(index)
+    setSearchQuery('')
+    if (scrollRegionRef.current) scrollRegionRef.current.scrollTop = 0
+  }
 
   const handleContextChange = useCallback((event: React.ChangeEvent<HTMLSelectElement>) => {
     const nextContext = event.target.value as HelpContext
     const nextView = getHelpView(nextContext)
     setActiveContext(nextContext)
+    setTopic(0)
     setSearchQuery('')
     announceAccessibility(`Hilfekontext gewechselt: ${nextView.kicker}. ${nextView.title}.`)
     const scrollRegion = scrollRegionRef.current
@@ -108,6 +85,7 @@ export default function GlobalHelpOverlay({ helpContext, onClose, paletteStyle }
   }, [announceAccessibility])
 
   const handleSearchChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+    if (scrollRegionRef.current) scrollRegionRef.current.scrollTop = 0
     setSearchQuery(event.target.value)
   }, [])
 
@@ -163,7 +141,6 @@ export default function GlobalHelpOverlay({ helpContext, onClose, paletteStyle }
     })
   }, [])
 
-  const showToc = contextSections.length >= 3 && !searchQuery
 
   return (
     <AnimatedWorkspaceWindow
@@ -190,25 +167,12 @@ export default function GlobalHelpOverlay({ helpContext, onClose, paletteStyle }
         <p id="global-help-scroll-hint" className="visually-hidden">
           Mit Pfeiltasten, Bild hoch, Bild runter, Pos1, Ende und Leertaste kannst du den Hilfeinhalt scrollen.
         </p>
-        <div className="global-help-toolbar">
-          <div
-            className="global-help-search-shell"
-            data-app-tooltip="Hilfeeinträge nach Shortcut, Bereich oder Funktion filtern."
-            data-app-tooltip-align="start"
-          >
-            <GlobalUiIcon name="helpCircle" className="global-help-search-icon" />
-            <input
-              ref={searchInputRef}
-              type="search"
-              className="global-help-search"
-              placeholder="Shortcut oder Funktion suchen ..."
-              value={searchQuery}
-              onChange={handleSearchChange}
-              onKeyDown={handleSearchKeyDown}
-              aria-label="Shortcuts und Funktionen durchsuchen"
-              aria-describedby="global-help-search-hint"
-            />
-          </div>
+        <p id="global-help-description" className="visually-hidden">{helpView.description}</p>
+        <div className="global-help-header">
+          <h2 id="global-help-title">
+            <CircleHelp aria-hidden="true" /> <span aria-hidden="true">Hilfe</span>
+            <span className="visually-hidden">Shortcuts und Bedienung</span>
+          </h2>
           <select
             className="global-help-context-select"
             value={activeContext}
@@ -224,173 +188,104 @@ export default function GlobalHelpOverlay({ helpContext, onClose, paletteStyle }
               </option>
             ))}
           </select>
+          <div
+            className="global-help-search-shell"
+            data-app-tooltip="Hilfeeinträge nach Shortcut, Bereich oder Funktion filtern."
+            data-app-tooltip-align="start"
+          >
+            <Search size={20} aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              type="search"
+              className="global-help-search"
+              placeholder="Shortcut oder Funktion suchen ..."
+              value={searchQuery}
+              onChange={handleSearchChange}
+              onKeyDown={handleSearchKeyDown}
+              aria-label="Shortcuts und Funktionen durchsuchen"
+              aria-describedby="global-help-search-hint"
+            />
+          </div>
+          <AnimatedButton
+            ref={closeButtonRef}
+            className="global-help-close"
+            data-page-primary-focus="true"
+            onClick={onClose}
+            reveal
+            revealLevel="subtle"
+          >
+            <X aria-hidden="true" size={20} />
+            <span>Schließen</span>
+          </AnimatedButton>
         </div>
 
-        <div
-          ref={scrollRegionRef}
-          className="global-help-view-inner"
-          tabIndex={0}
-          role="region"
-          aria-labelledby="global-help-title"
-          aria-describedby="global-help-description global-help-scroll-hint"
-          aria-label="Hilfeinhalt scrollen"
-          onKeyDown={handleScrollRegionKeyDown}
-        >
-          <AnimatedStaggerGroup className="global-help-view-content" level="medium">
-            <AnimatedReveal className="global-help-header" level="medium">
-              <div className="global-help-heading">
-                <span className="global-help-kicker">Hilfe</span>
-                <h2 id="global-help-title">Shortcuts und Bedienung</h2>
-                <p id="global-help-description">
-                  {helpView.kicker}: {helpView.title}. {helpView.description}
-                </p>
+        <div className="global-help-body">
+          <select
+            className="global-help-topic-select"
+            aria-label="Hilfethema wählen"
+            value={searching ? '' : topic}
+            onChange={event => selectTopic(Number(event.target.value))}
+          >
+            {searching && <option value="" disabled>Suchergebnisse</option>}
+            {helpView.sections.map((section, index) => (
+              <option key={section.title} value={index}>{section.title} ({section.items.length})</option>
+            ))}
+          </select>
+          <nav className="global-help-topics" aria-label="Inhaltsverzeichnis">
+            {[false, true].map(global => (
+              <div key={String(global)}>
+                <h3>{global ? 'Allgemein' : helpView.kicker}</h3>
+                {helpView.sections.map((section, index) => Boolean(section.isGlobal) === global && (
+                  <button
+                    key={section.title}
+                    type="button"
+                    aria-pressed={!searching && topic === index}
+                    onClick={() => selectTopic(index)}
+                  >
+                    {section.title}
+                    <small aria-hidden="true">{section.items.length}</small>
+                  </button>
+                ))}
               </div>
-              <div className="global-help-header-actions">
-                <span className="global-help-context-badge">{helpView.kicker}</span>
-                <AnimatedButton
-                  ref={closeButtonRef}
-                  className="secondary global-help-close"
-                  data-page-primary-focus="true"
-                  onClick={onClose}
-                  data-app-tooltip="Hilfe schließen."
-                  data-app-tooltip-align="end"
-                  reveal
-                  revealLevel="subtle"
-                >
-                  Schließen
-                </AnimatedButton>
-              </div>
-            </AnimatedReveal>
-
-            {showToc && (
-              <nav className="global-help-toc" aria-label="Inhaltsverzeichnis">
-                <span className="global-help-toc-label">Direkt zu:</span>
-                <div className="global-help-toc-links">
-                  {contextSections.map((section) => (
-                    <button
-                      key={section.title}
-                      type="button"
-                      className="global-help-toc-link"
-                      onClick={() => scrollToSection(section.title)}
-                      aria-label={`${section.title} im Hilfeinhalt anzeigen`}
-                      data-app-tooltip={`${section.title} im Hilfeinhalt anzeigen.`}
-                      data-app-tooltip-position="top"
-                    >
-                      <GlobalUiIcon name={section.icon} className="global-help-toc-icon" />
-                      {section.title}
-                    </button>
-                  ))}
-                </div>
-              </nav>
-            )}
-
-            {filteredSections.length === 0 && searchQuery && (
-              <div className="global-help-empty">
-                <p>Keine Treffer für <strong>„{searchQuery}"</strong>.</p>
+            ))}
+          </nav>
+          <div
+            ref={scrollRegionRef}
+            className="global-help-view-inner"
+            tabIndex={0}
+            data-tab-actionable="true"
+            role="region"
+            aria-label="Shortcuts und Bedienung"
+            aria-describedby="global-help-description global-help-scroll-hint"
+            onKeyDown={handleScrollRegionKeyDown}
+          >
+            {visibleSections.length === 0 && (
+              <div className="global-help-empty" role="status">
+                <p>Keine Treffer für <strong>„{searchQuery}“</strong>.</p>
                 <p>Versuche einen anderen Suchbegriff oder lösche das Suchfeld.</p>
               </div>
             )}
-
-            {contextSections.length > 0 && (
-              <div className="global-help-sections">
-                {contextSections.map((section) => (
-                  <AnimatedReveal
-                    key={section.title}
-                    className="global-help-section"
-                    interaction="surface"
-                    level="medium"
-                  >
-                    <section aria-labelledby={`${toHelpSectionId(section.title)}-title`}>
-                      <div
-                        className="global-help-section-head"
-                        ref={(el) => handleSectionRef(section.title, el)}
-                      >
-                        <span className="global-help-section-icon-shell" aria-hidden="true">
-                          <GlobalUiIcon name={section.icon} className="global-help-section-icon" />
-                        </span>
-                        <h3 id={`${toHelpSectionId(section.title)}-title`} className="global-help-section-title">
-                          {section.title}
-                        </h3>
+            {visibleSections.map(section => (
+              <AnimatedReveal key={section.title} level="subtle">
+                <h3>{section.title}</h3>
+                <ul>
+                  {section.items.map(item => (
+                    <li key={item.label}>
+                      <div>
+                        <strong>{item.label}</strong>
+                        {item.detail && <span>{item.detail}</span>}
                       </div>
-                      <ul className="global-help-list">
-                        {section.items.map((item) => (
-                          <li key={`${section.title}-${item.label}`} className="global-help-row">
-                            <div className="global-help-row-keys" aria-hidden={item.keys ? undefined : 'true'}>
-                              {item.keys?.length
-                                ? item.keys.map((key) => (
-                                    <kbd key={key} className="global-help-key">
-                                      {key}
-                                    </kbd>
-                                  ))
-                                : <span className="global-help-bullet" />}
-                            </div>
-                            <div className="global-help-row-copy">
-                              <strong>{item.label}</strong>
-                              {item.detail ? <span>{item.detail}</span> : null}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  </AnimatedReveal>
-                ))}
-              </div>
-            )}
-
-            {globalSections.length > 0 && contextSections.length > 0 && (
-              <div className="global-help-divider" role="separator">
-                <span className="global-help-divider-line" />
-                <span className="global-help-divider-label">Gilt überall</span>
-                <span className="global-help-divider-line" />
-              </div>
-            )}
-
-            {globalSections.length > 0 && (
-              <div className="global-help-sections global-help-sections--global">
-                {globalSections.map((section) => (
-                  <AnimatedReveal
-                    key={section.title}
-                    className="global-help-section global-help-section--global"
-                    interaction="surface"
-                    level="medium"
-                  >
-                    <section aria-labelledby={`${toHelpSectionId(section.title)}-title`}>
-                      <div
-                        className="global-help-section-head"
-                        ref={(el) => handleSectionRef(section.title, el)}
-                      >
-                        <span className="global-help-section-icon-shell" aria-hidden="true">
-                          <GlobalUiIcon name={section.icon} className="global-help-section-icon" />
-                        </span>
-                        <h3 id={`${toHelpSectionId(section.title)}-title`} className="global-help-section-title">
-                          {section.title}
-                        </h3>
-                      </div>
-                      <ul className="global-help-list">
-                        {section.items.map((item) => (
-                          <li key={`${section.title}-${item.label}`} className="global-help-row">
-                            <div className="global-help-row-keys" aria-hidden={item.keys ? undefined : 'true'}>
-                              {item.keys?.length
-                                ? item.keys.map((key) => (
-                                    <kbd key={key} className="global-help-key">
-                                      {key}
-                                    </kbd>
-                                  ))
-                                : <span className="global-help-bullet" />}
-                            </div>
-                            <div className="global-help-row-copy">
-                              <strong>{item.label}</strong>
-                              {item.detail ? <span>{item.detail}</span> : null}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  </AnimatedReveal>
-                ))}
-              </div>
-            )}
-          </AnimatedStaggerGroup>
+                      {item.keys && (
+                        <div className="global-help-keys">
+                          {item.keys.map(key => <kbd key={key} className="global-help-key">{key}</kbd>)}
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </AnimatedReveal>
+            ))}
+          </div>
         </div>
       </div>
     </AnimatedWorkspaceWindow>

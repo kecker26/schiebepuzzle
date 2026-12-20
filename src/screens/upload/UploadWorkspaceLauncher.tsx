@@ -1,11 +1,9 @@
 import type { RefObject } from 'react'
 import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
-import UploadScreenIcon from '../../components/UploadScreenIcon.tsx'
+import { ChartNoAxesColumn, ChevronRight, Folder, Image, Layers } from 'lucide-react'
 import AnimatedCardButton from '../../motion/AnimatedCardButton.tsx'
-import AnimatedReveal from '../../motion/AnimatedReveal.tsx'
 import AnimatedStaggerGroup from '../../motion/AnimatedStaggerGroup.tsx'
 import SpringNumber from '../../motion/SpringNumber.tsx'
-import BusyIndicator from '../../motion/BusyIndicator.tsx'
 import { formatDate } from './uploadUtils.ts'
 
 interface UploadWorkspaceLauncherProps {
@@ -62,171 +60,60 @@ export default function UploadWorkspaceLauncher({
   const galleryMeta = latestGalleryAt ? `Letzter Sieg ${latestGalleryLabel}` : 'Wird mit jedem gelösten Bild gefüllt'
   const collectionsMeta = collectionsCount > 0 ? `${collectedImagesCount} Motive gesammelt` : 'Favoriten sammeln'
 
+  const areas = [
+    {
+      title: 'Spielstände', Icon: Folder, count: savedGamesCount, unit: 'offen',
+      loading: isLoadingSavedGames, action: onOpenSavedGames, ref: savedGamesActionRef,
+      detail: savedGamesMeta,
+    },
+    {
+      title: 'Statistik', Icon: ChartNoAxesColumn, count: totalSolved, unit: totalSolved === 1 ? 'Sieg' : 'Siege',
+      loading: isLoadingStats, action: onOpenStats, ref: statsActionRef,
+      detail: `${statsMeta} · ${latestActivityLabel}`,
+    },
+    {
+      title: 'Galerie', Icon: Image, count: galleryEntriesCount, unit: galleryEntriesCount === 1 ? 'Motiv' : 'Motive',
+      loading: isLoadingGallery, action: onOpenGallery, ref: galleryActionRef,
+      detail: `${gallerySolveCount} Lösungen · ${galleryMeta}`,
+    },
+    {
+      title: 'Sammlungen', Icon: Layers, count: collectionsCount, unit: 'aktiv',
+      loading: isLoadingCollections, action: onOpenCollections, ref: collectionsActionRef,
+      detail: collectionsMeta,
+    },
+  ]
+
   return (
     <AnimatedStaggerGroup
       as="section"
-      className="upload-workspace-launcher"
-      aria-labelledby="upload-data-window-title"
-      interaction="surface"
+      aria-label="Datenbereiche"
+      className="selection-areas"
       level="medium"
+      onKeyDown={handleDirectionalFocusNavigation}
     >
-      <AnimatedReveal className="upload-workspace-launcher-header" level="medium">
-        <span className="upload-kicker">Datenbereiche</span>
-        <div className="upload-section-title-row">
-          <span className="upload-section-title-icon-shell" aria-hidden="true">
-            <UploadScreenIcon name="layers" className="upload-section-title-icon" />
-          </span>
-          <h2 id="upload-data-window-title" className="upload-workspace-launcher-title">
-            Spielstände, Statistik, Galerie und Sammlungen
-          </h2>
-        </div>
-      </AnimatedReveal>
-
-      <AnimatedStaggerGroup
-        className="upload-workspace-launcher-actions"
-        level="medium"
-        onKeyDown={handleDirectionalFocusNavigation}
-      >
+      {areas.map(({ title, Icon, count, unit, loading, action, ref, detail }) => (
         <AnimatedCardButton
-          ref={savedGamesActionRef}
-          className="workspace-launcher-link menu-card"
-          onClick={onOpenSavedGames}
-          disabled={isLoadingSavedGames}
+          key={title}
+          ref={ref}
+          onClick={action}
+          disabled={loading}
+          data-app-tooltip={detail}
+          data-app-tooltip-position="top"
+          aria-description={detail}
           reveal
           revealLevel="medium"
         >
-          <span className="menu-card-glow" aria-hidden="true" />
-          <span className="menu-card-eyebrow">Fortsetzen</span>
-          <span className="menu-card-icon" aria-hidden="true">
-            <UploadScreenIcon name="folder" className="menu-card-icon-symbol" />
-          </span>
-          <span className="menu-card-title">Spielstände</span>
-          <strong className="workspace-launcher-value">
-            <SpringNumber value={isLoadingSavedGames ? null : savedGamesCount} from={0} durationMs={1700} fallback="Lade ..." />
-            {!isLoadingSavedGames ? ' aktiv' : null}
-          </strong>
-          <span className="menu-card-desc">Offene Partien durchsuchen und direkt an der letzten Stelle weiterspielen.</span>
-          <div className="workspace-launcher-meta">
-            <span className="saved-game-chip">
-              <UploadScreenIcon name="listRestart" className="saved-game-chip-icon" />
-              {isLoadingSavedGames ? <BusyIndicator label="Wird geladen ..." /> : `${savedGamesCount} offen`}
+          <Icon aria-hidden="true" />
+          <span>
+            <strong>{title}</strong>
+            <span>
+              <SpringNumber value={loading ? null : count} from={0} durationMs={900} fallback="Lade ..." />
+              {!loading && ` ${unit}`}
             </span>
-            <span className="saved-game-chip">
-              <UploadScreenIcon name="clock" className="saved-game-chip-icon" />
-              {savedGamesMeta}
-            </span>
-          </div>
-          <span className="menu-card-arrow">
-            <UploadScreenIcon name="folder" className="menu-card-arrow-icon" />
-            Spielstände öffnen
           </span>
+          <ChevronRight aria-hidden="true" />
         </AnimatedCardButton>
-
-        <AnimatedCardButton
-          ref={statsActionRef}
-          className="workspace-launcher-link menu-card"
-          onClick={onOpenStats}
-          disabled={isLoadingStats}
-          reveal
-          revealLevel="medium"
-        >
-          <span className="menu-card-glow" aria-hidden="true" />
-          <span className="menu-card-eyebrow">Auswertung</span>
-          <span className="menu-card-icon" aria-hidden="true">
-            <UploadScreenIcon name="barChart2" className="menu-card-icon-symbol" />
-          </span>
-          <span className="menu-card-title">Statistik</span>
-          <strong className="workspace-launcher-value">
-            <SpringNumber value={isLoadingStats ? null : totalSolved} from={0} durationMs={1700} fallback="Lade ..." />
-            {!isLoadingStats ? ' Siege' : null}
-          </strong>
-          <span className="menu-card-desc">Rekorde, Stufenvergleich und Verlauf in einer klaren Gesamtansicht ansehen.</span>
-          <div className="workspace-launcher-meta">
-            <span className="saved-game-chip">
-              <UploadScreenIcon name="trophy" className="saved-game-chip-icon" />
-              {isLoadingStats ? <BusyIndicator label="Wird geladen ..." /> : statsMeta}
-            </span>
-            <span className="saved-game-chip">
-              <UploadScreenIcon name="clock" className="saved-game-chip-icon" />
-              Aktiv {latestActivityLabel}
-            </span>
-          </div>
-          <span className="menu-card-arrow">
-            <UploadScreenIcon name="barChart2" className="menu-card-arrow-icon" />
-            Statistik öffnen
-          </span>
-        </AnimatedCardButton>
-
-        <AnimatedCardButton
-          ref={galleryActionRef}
-          className="workspace-launcher-link menu-card"
-          onClick={onOpenGallery}
-          disabled={isLoadingGallery}
-          reveal
-          revealLevel="medium"
-        >
-          <span className="menu-card-glow" aria-hidden="true" />
-          <span className="menu-card-eyebrow">Rückblick</span>
-          <span className="menu-card-icon" aria-hidden="true">
-            <UploadScreenIcon name="gallery" className="menu-card-icon-symbol" />
-          </span>
-          <span className="menu-card-title">Galerie</span>
-          <strong className="workspace-launcher-value">
-            <SpringNumber value={isLoadingGallery ? null : galleryEntriesCount} from={0} durationMs={1700} fallback="Lade ..." />
-            {!isLoadingGallery ? ' Motive' : null}
-          </strong>
-          <span className="menu-card-desc">Alle gelösten Motive als durchsuchbare Bildwand mit Schwierigkeit und Laufdaten.</span>
-          <div className="workspace-launcher-meta">
-            <span className="saved-game-chip">
-              <UploadScreenIcon name="image" className="saved-game-chip-icon" />
-              {isLoadingGallery ? <BusyIndicator label="Wird geladen ..." /> : `${gallerySolveCount} Lösungen`}
-            </span>
-            <span className="saved-game-chip">
-              <UploadScreenIcon name="clock" className="saved-game-chip-icon" />
-              {galleryMeta}
-            </span>
-          </div>
-          <span className="menu-card-arrow">
-            <UploadScreenIcon name="gallery" className="menu-card-arrow-icon" />
-            Galerie öffnen
-          </span>
-        </AnimatedCardButton>
-
-        <AnimatedCardButton
-          ref={collectionsActionRef}
-          className="workspace-launcher-link menu-card"
-          onClick={onOpenCollections}
-          disabled={isLoadingCollections}
-          reveal
-          revealLevel="medium"
-        >
-          <span className="menu-card-glow" aria-hidden="true" />
-          <span className="menu-card-eyebrow">Favoriten</span>
-          <span className="menu-card-icon" aria-hidden="true">
-            <UploadScreenIcon name="folderHeart" className="menu-card-icon-symbol" />
-          </span>
-          <span className="menu-card-title">Sammlungen</span>
-          <strong className="workspace-launcher-value">
-            <SpringNumber value={isLoadingCollections ? null : collectionsCount} from={0} durationMs={1700} fallback="Lade ..." />
-            {!isLoadingCollections ? ' aktiv' : null}
-          </strong>
-          <span className="menu-card-desc">Lieblingsmotive gruppieren, wiederfinden und direkt neu starten.</span>
-          <div className="workspace-launcher-meta">
-            <span className="saved-game-chip">
-              <UploadScreenIcon name="folderHeart" className="saved-game-chip-icon" />
-              {isLoadingCollections ? <BusyIndicator label="Wird geladen ..." /> : collectionsMeta}
-            </span>
-            <span className="saved-game-chip">
-              <UploadScreenIcon name="image" className="saved-game-chip-icon" />
-              Aus gelösten Motiven
-            </span>
-          </div>
-          <span className="menu-card-arrow">
-            <UploadScreenIcon name="folderHeart" className="menu-card-arrow-icon" />
-            Sammlungen öffnen
-          </span>
-        </AnimatedCardButton>
-      </AnimatedStaggerGroup>
+      ))}
     </AnimatedStaggerGroup>
   )
 }

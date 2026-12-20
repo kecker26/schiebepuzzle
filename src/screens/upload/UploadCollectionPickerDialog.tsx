@@ -1,13 +1,18 @@
-import { FormEvent, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { Check, ChevronLeft, ChevronRight, Images, Info, Layers, Plus, X } from 'lucide-react'
+import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
 import AnimatedDialog from '../../motion/AnimatedDialog.tsx'
-import { ImageCollection } from '../../types/index'
-import { formatCollectionImageCount } from './UploadCollectionDisplayUtils.ts'
+import type { ImageCollection, SolvedGalleryEntry } from '../../types/index'
+import { DIFFICULTY_OPTIONS, formatDifficultyLabel } from '../../utils/puzzleDifficulty.ts'
+import { buildCollectionDisplayEntries, formatCollectionImageCount } from './UploadCollectionDisplayUtils.ts'
+import { getGalleryMotifKey } from './UploadGalleryDisplayUtils.ts'
+import { formatDate, STATS_DIFFICULTY_COLORS } from './uploadUtils.ts'
 
 interface UploadCollectionPickerDialogProps {
   collections: ImageCollection[]
-  imageIds: string[]
-  imageLabel: string
+  entry: SolvedGalleryEntry
+  galleryEntries: SolvedGalleryEntry[]
   isBusy: boolean
   onCreateCollection: (name: string, imageIds: string[]) => Promise<void>
   onAddToCollection: (collectionId: string, imageIds: string[]) => Promise<void>
@@ -15,66 +20,78 @@ interface UploadCollectionPickerDialogProps {
   paletteStyle?: CSSProperties
 }
 
+const PAGE_SIZE = 5
+
 export default function UploadCollectionPickerDialog({
   collections,
-  imageIds,
-  imageLabel,
+  entry,
+  galleryEntries,
   isBusy,
   onCreateCollection,
   onAddToCollection,
   onClose,
   paletteStyle,
 }: UploadCollectionPickerDialogProps) {
-  const titleId = 'collection-picker-title'
-  const descriptionId = 'collection-picker-description'
-  const initialFocusRef = useRef<HTMLInputElement>(null)
-  const [newCollectionName, setNewCollectionName] = useState('')
-  const [selectedCollectionId, setSelectedCollectionId] = useState(collections[0]?.id ?? '')
-  const [localError, setLocalError] = useState<string | null>(null)
-  const trimmedName = newCollectionName.trim()
-  const selectedCollection = useMemo(
-    () => collections.find((collection) => collection.id === selectedCollectionId) ?? null,
-    [collections, selectedCollectionId]
+  const initialFocusRef = useRef<HTMLButtonElement | HTMLInputElement | null>(null)
+  const setFocusTarget = (element: HTMLButtonElement | HTMLInputElement | null) => {
+    initialFocusRef.current = element
+  }
+  const [pageIndex, setPageIndex] = useState(0)
+  const [selectedId, setSelectedId] = useState<string>()
+  const [creating, setCreating] = useState(!isBusy && collections.length === 0)
+  const [newName, setNewName] = useState('')
+  const [error, setError] = useState<string>()
+  const date = formatDate(entry.completedAt)
+  const image = entry.sourceImage ?? entry.previewImage
+  const level = DIFFICULTY_OPTIONS.findIndex(option =>
+    option.rows === entry.config.rows && option.cols === entry.config.cols
   )
+  const items = useMemo(() => {
+    const motif = getGalleryMotifKey(entry)
+    return buildCollectionDisplayEntries(collections, galleryEntries).map(({ collection, entries, previewEntry }) => ({
+      id: collection.id,
+      name: collection.name,
+      count: entries.length,
+      cover: previewEntry?.sourceImage ?? previewEntry?.previewImage,
+      included: collection.imageIds.includes(entry.id) || entries.some(item => getGalleryMotifKey(item) === motif),
+    }))
+  }, [collections, galleryEntries, entry])
+  const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE))
+  const page = Math.min(pageIndex, pageCount - 1)
+  const visible = items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const selected = visible.find(item => item.id === selectedId && !item.included) ?? visible.find(item => !item.included)
+  const trimmedName = newName.trim()
+  const submitLabel = creating ? 'Neu anlegen' : selected ? `Zu ${selected.name} hinzufügen` : 'Hinzufügen'
 
-  useEffect(() => {
-    if (collections.length === 0) {
-      setSelectedCollectionId('')
-      return
-    }
-
-    if (!collections.some((collection) => collection.id === selectedCollectionId)) {
-      setSelectedCollectionId(collections[0].id)
-    }
-  }, [collections, selectedCollectionId])
-
-  async function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!trimmedName) {
-      setLocalError('Gib der neuen Sammlung einen Namen.')
-      return
-    }
-
-    setLocalError(null)
-    await onCreateCollection(trimmedName, imageIds)
+  function changePage(next: number) {
+    setPageIndex(next)
+    requestAnimationFrame(() => initialFocusRef.current?.focus())
+    setSelectedId(undefined)
+    setError(undefined)
   }
 
-  async function handleAddToCollection() {
-    if (!selectedCollection) {
-      setLocalError('Wähle zuerst eine Sammlung aus.')
-      return
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (isBusy) return
+    setError(undefined)
+    try {
+      if (creating) {
+        if (!trimmedName) return
+        await onCreateCollection(trimmedName, [entry.id])
+      } else if (selected) {
+        await onAddToCollection(selected.id, [entry.id])
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Das Motiv konnte nicht gespeichert werden.')
     }
-
-    setLocalError(null)
-    await onAddToCollection(selectedCollection.id, imageIds)
   }
 
   return (
     <AnimatedDialog
-      overlayClassName="delete-confirm-overlay collection-dialog-overlay"
-      dialogClassName="delete-confirm-dialog collection-dialog"
-      titleId={titleId}
-      descriptionId={descriptionId}
+      overlayClassName="collection-dialog-overlay"
+      dialogClassName="collection-picker"
+      titleId="collection-picker-title"
+      descriptionId="collection-picker-description"
       onClose={isBusy ? undefined : onClose}
       closeOnEscape={!isBusy}
       trapFocus
@@ -83,85 +100,106 @@ export default function UploadCollectionPickerDialog({
       overlayStyle={paletteStyle}
       initialFocusRef={initialFocusRef}
     >
-      <h3 id={titleId}>Zu Sammlung hinzufügen</h3>
-      <p id={descriptionId}>
-        {imageLabel} wird als Galerie-Referenz gespeichert. Die Bilddaten bleiben in der Galerie.
-      </p>
+      <header className="picker-heading">
+        <h3 id="collection-picker-title">Zu Sammlung hinzufügen</h3>
+        <button type="button" className="run-control" disabled={isBusy} onClick={onClose} aria-label="Schließen">
+          <X aria-hidden="true" />
+        </button>
+      </header>
 
-      <form className="collection-dialog-form" onSubmit={handleCreateSubmit}>
-        <label
-          className="collection-dialog-field"
-          data-app-tooltip="Neue Sammlung anlegen und das Motiv direkt dort speichern."
-          data-app-tooltip-align="start"
-        >
-          <span>Neue Sammlung</span>
-          <input
-            ref={initialFocusRef}
-            value={newCollectionName}
-            onChange={(event) => setNewCollectionName(event.target.value)}
-            placeholder="z. B. Weltraum, Kunst, Favoriten"
-            maxLength={80}
-            disabled={isBusy}
-          />
-        </label>
-        <AnimatedButton
-          type="submit"
-          disabled={!trimmedName}
-          busy={isBusy}
-          busyLabel="Speichere Sammlung ..."
-          data-app-tooltip="Sammlung erstellen und ausgewähltes Motiv hinzufügen."
-          data-app-tooltip-position="top"
-        >
-          Neu anlegen
-        </AnimatedButton>
-      </form>
-
-      {collections.length > 0 ? (
-        <div className="collection-dialog-existing">
-          <label
-            className="collection-dialog-field"
-            data-app-tooltip="Bestehende Sammlung auswählen."
-            data-app-tooltip-align="start"
-          >
-            <span>Bestehende Sammlung</span>
-            <select
-              value={selectedCollectionId}
-              onChange={(event) => setSelectedCollectionId(event.target.value)}
-              disabled={isBusy}
-            >
-              {collections.map((collection) => (
-                <option key={collection.id} value={collection.id}>
-                  {collection.name} ({formatCollectionImageCount(collection.imageIds.length)})
-                </option>
-              ))}
-            </select>
-          </label>
-          <AnimatedButton
-            className="secondary"
-            onClick={() => void handleAddToCollection()}
-            busy={isBusy}
-            busyLabel="Füge zur Sammlung hinzu ..."
-            data-app-tooltip="Motiv zur ausgewählten bestehenden Sammlung hinzufügen."
-            data-app-tooltip-position="top"
-          >
-            Auswahl hinzufügen
-          </AnimatedButton>
+      <div className="picker-motif" id="collection-picker-description">
+        {image ? <img src={image} alt="" /> : <Images aria-hidden="true" />}
+        <div>
+          <strong>
+            <i style={{ backgroundColor: STATS_DIFFICULTY_COLORS[level] }} />
+            {formatDifficultyLabel(entry.config)} · <time dateTime={entry.completedAt} title={date}>
+              {date.split(',')[0]}
+            </time>
+          </strong>
+          <span><Info aria-hidden="true" />Das Original bleibt in der Galerie.</span>
         </div>
-      ) : null}
-
-      {localError ? <p className="collection-dialog-error" role="alert">{localError}</p> : null}
-
-      <div className="delete-confirm-actions">
-        <AnimatedButton
-          className="secondary"
-          onClick={onClose}
-          disabled={isBusy}
-          data-app-tooltip="Sammlungsdialog schließen."
-          data-app-tooltip-position="top"
-        >
-          Schließen
-        </AnimatedButton>
       </div>
+
+      <form className="picker-form" onSubmit={save}>
+        {creating ? (
+          <label className="picker-create">
+            Neue Sammlung
+            <input ref={setFocusTarget} value={newName} maxLength={80} disabled={isBusy}
+              placeholder="z. B. Weltraum, Kunst, Favoriten"
+              onChange={event => {
+                setNewName(event.target.value)
+                setError(undefined)
+              }} />
+          </label>
+        ) : (
+          <div className="picker-grid" role="group" aria-label="Sammlung wählen" onKeyDown={event => handleDirectionalFocusNavigation(event, { requireCrossAxisOverlap: true })}>
+            {visible.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                ref={item.id === selected?.id ? setFocusTarget : undefined}
+                className="picker-tile"
+                aria-pressed={item.id === selected?.id}
+                disabled={isBusy || item.included}
+                data-app-tooltip={item.name}
+                onClick={() => {
+                  setError(undefined)
+                  setSelectedId(item.id)
+                }}
+              >
+                {item.cover ? <img src={item.cover} alt="" decoding="async" /> : <Images aria-hidden="true" />}
+                <span>
+                  <strong>{item.name}</strong>{' '}
+                  <small>{item.included ? 'Schon enthalten' : formatCollectionImageCount(item.count)}</small>
+                </span>
+                {item.id === selected?.id && <Check className="picker-check" aria-hidden="true" />}
+              </button>
+            ))}
+            <button type="button" className="picker-tile picker-new" disabled={isBusy}
+              ref={!selected ? setFocusTarget : undefined}
+              onClick={() => {
+                setCreating(true)
+                requestAnimationFrame(() => initialFocusRef.current?.focus())
+                setError(undefined)
+              }}>
+              <Plus aria-hidden="true" />Neue Sammlung
+            </button>
+          </div>
+        )}
+        {error && <p className="picker-error" role="alert">{error}</p>}
+        <footer className="picker-actions">
+          <button type="button" className="run-control" disabled={isBusy}
+            onClick={() => {
+              if (!creating || !items.length) return onClose()
+              setCreating(false)
+              setError(undefined)
+              requestAnimationFrame(() => initialFocusRef.current?.focus())
+            }}>
+            {creating && items.length ? 'Zurück' : 'Abbrechen'}
+          </button>
+          {!creating && pageCount > 1 && (
+            <div className="picker-pages">
+              <button type="button" className="run-control" disabled={isBusy || page === 0}
+                aria-label="Vorherige Sammlungen" onClick={() => changePage(page - 1)}>
+                <ChevronLeft aria-hidden="true" />
+              </button>
+              <span aria-live="polite">{page + 1} / {pageCount}</span>
+              <button type="button" className="run-control" disabled={isBusy || page + 1 === pageCount}
+                aria-label="Weitere Sammlungen" onClick={() => changePage(page + 1)}>
+                <ChevronRight aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          <AnimatedButton type="submit" className="run-control run-primary" busy={isBusy}
+            busyLabel={creating ? 'Speichere Sammlung ...' : 'Füge zur Sammlung hinzu ...'}
+            disabled={creating ? !trimmedName : !selected} data-app-tooltip={submitLabel}>
+            <Layers aria-hidden="true" />
+            {selected && !creating
+              ? <span className="picker-submit-label">Zu <b>{selected.name}</b> hinzufügen</span>
+              : submitLabel}
+          </AnimatedButton>
+        </footer>
+      </form>
     </AnimatedDialog>
   )
 }

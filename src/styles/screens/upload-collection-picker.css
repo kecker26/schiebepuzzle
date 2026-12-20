@@ -1,0 +1,128 @@
+/* Sammlungsauswahl mit fünf Titelbildern und einem festen Platz zum Anlegen. */
+.collection-dialog-overlay {
+  position: fixed; inset: 0; z-index: 1400;
+  display: grid; place-items: center;
+  background: color-mix(in srgb, var(--overlay-bg) 80%, transparent);
+  backdrop-filter: blur(14px);
+}
+.collection-picker {
+  box-sizing: border-box;
+  width: min(96vw, 44.5em); height: min(96dvh, 31em);
+  padding-inline: 1.35em;
+  display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto minmax(0,1fr);
+  border-radius: 1em; border: 1px solid var(--start-line); box-shadow: var(--glass-dialog-shadow);
+  font: 650 clamp(15px, min(2.05vw,3.05dvh), 34px)/1.2 var(--font-display);
+  letter-spacing: -.012em; color: var(--start-ink); background: var(--start-paper);
+}
+[data-theme="dark"] .collection-picker { background: #0b1e27; }
+.picker-heading, .picker-motif, .picker-motif strong, .picker-motif span, .picker-actions, .picker-pages {
+  display: flex; align-items: center; gap: .5em;
+}
+.picker-heading, .picker-motif { border-bottom: 1px solid var(--start-line); }
+.picker-heading { justify-content: space-between; padding-block: .68em; }
+.picker-heading h3 { margin: 0; font: 820 1.65em/1.1 var(--font-display); letter-spacing: -.035em; }
+.picker-heading .run-control, .picker-pages .run-control { min-width: 40px; min-height: 40px; }
+.picker-motif { padding: .6em .25em; gap: 1.2em; }
+.picker-motif > :first-child { width: 9.5em; height: 4.25em; border-radius: .5em; object-fit: cover; flex: none; }
+.picker-motif > div { border-left: 1px solid var(--start-line); padding-left: 1.1em; }
+.picker-motif i { width: .9em; height: .9em; border-radius: 50%; flex: none; }
+.picker-motif span { font-size: .92em; margin-top: .48em; color: var(--start-muted); }
+.picker-motif span svg { width: 1.15em; height: 1.15em; flex: none; }
+.picker-form { display: flex; flex-direction: column; min-height: 0; }
+.picker-grid {
+  flex: 1; min-height: 0;
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); grid-template-rows: repeat(2,minmax(0,1fr));
+  gap: .65em; padding-block: .95em;
+}
+.collection-picker .picker-tile {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  background: var(--start-tint); color: var(--start-muted); border: 0; border-radius: .65em;
+  font: inherit; letter-spacing: inherit; text-transform: none; text-align: left;
+  min-height: 0; min-width: 0; width: 100%; padding: 0; margin: 0;
+  overflow: hidden; box-shadow: none; transform: none; cursor: pointer;
+}
+.collection-picker .picker-tile::before { display: none; }
+.collection-picker .picker-tile:disabled { opacity: 1; cursor: default; }
+.collection-picker .picker-tile:hover:not(:disabled) { box-shadow: inset 0 0 0 2px var(--start-accent); transform: none; }
+.picker-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.picker-tile:disabled img { filter: brightness(.76); }
+.picker-tile > span {
+  position: absolute; inset: 0; color: white; display: flex; flex-direction: column; justify-content: flex-end;
+  padding: .6em .8em; background: linear-gradient(transparent 15%, #04141b55 46%, #03151df5);
+  text-shadow: 0 1px 5px #000b;
+}
+.picker-tile strong, .picker-tile small, .picker-actions .run-primary > span {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.picker-tile strong { font-size: 1.05em; }
+.picker-tile small { color: #d7e8ef; font-size: .9em; margin-top: .12em; }
+.picker-tile .picker-check {
+  position: absolute; top: .42em; right: .48em; width: 1.9em; height: 1.9em;
+  border-radius: 50%; background: #82e9cf; color: #061d22; padding: .34em; stroke-width: 3;
+}
+.picker-grid .picker-tile[aria-pressed=true] > span { box-shadow: inset 0 0 0 .14em #82e9cf; border-radius: inherit; }
+.collection-picker .picker-tile:focus-visible { outline-offset: 2px; }
+.collection-picker .picker-tile:hover:not(:disabled) img { filter: brightness(1.12); }
+.collection-picker .picker-new { flex-direction: column; gap: .45em; border: 2px dashed var(--start-accent); color: var(--start-ink); background: transparent; }
+.picker-new svg { width: 2.45em; height: 2.45em; color: var(--start-accent); }
+.picker-create { flex: 1; min-height: 0; display: grid; align-content: safe center; gap: .65em; padding-block: .65em; overflow: auto; }
+.picker-create input { font: inherit; padding: .6em; border-radius: .5em; border: 1px solid var(--start-line);
+  min-width: 0; background: var(--start-tint); color: var(--start-ink); }
+.picker-error { max-height: 3em; overflow: auto; overflow-wrap: anywhere; margin: 0 0 .5em; color: var(--start-ink); font-size: .9em; }
+.picker-actions { flex: none; justify-content: space-between; padding-block: .95em; border-top: 1px solid var(--start-line); }
+.picker-actions > .run-control { border: 1px solid currentColor; padding: .6em 1.35em; min-height: 42px; }
+.picker-actions > .run-primary { border-color: transparent; max-width: 65%; }
+.picker-actions:has(.picker-pages) > .run-primary { max-width: 46%; }
+.picker-actions .run-primary .picker-submit-label { display: flex; gap: .24em; }
+.picker-submit-label b { font-weight: inherit; overflow: hidden; text-overflow: ellipsis; }
+.collection-picker:has(.picker-create) { height: min(96dvh, 23em); }
+/* Auf der letzten Seite leere Reihen und übergroße Einzelkacheln vermeiden. */
+@media (min-width: 751px) {
+  .collection-picker:has(.picker-new:nth-child(-n+3)) { height: min(96dvh, 23em); }
+  .picker-grid:has(.picker-new:nth-child(-n+3)) { grid-template-rows: minmax(0,1fr); }
+}
+.picker-grid:has(.picker-new:nth-child(4)) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.picker-pages { flex: none; white-space: nowrap; }
+@media (max-width: 750px) {
+  .collection-picker { height: min(97dvh, 40em); padding-inline: .8em; }
+  .picker-heading h3 { font-size: 1.4em; }
+  .picker-grid { grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-rows: repeat(3,minmax(0,1fr)); }
+  .picker-motif { gap: .6em; padding-inline: 0; }
+  .picker-motif > :first-child { width: 28%; }
+  .picker-motif > div { padding-left: .6em; }
+  .picker-actions > .run-control { padding-inline: .65em; }
+  .picker-pages { gap: .1em; }
+}
+@media (min-width: 751px), (max-height: 510px) and (min-width: 480px) {
+  .picker-grid:has(.picker-new:nth-child(2)) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 540px) {
+  .collection-picker { font-size: clamp(14px, 3.8vw, 18px); width: 98vw; height: min(98dvh, 48em); }
+  .picker-heading h3 { font-size: 1.35em; }
+  .picker-motif strong { gap: .32em; flex-wrap: wrap; }
+  .picker-grid { gap: .55em; padding-block: .7em; }
+  .picker-actions { padding-block: .65em; flex-wrap: wrap; gap: .35em; }
+  .picker-actions > .run-primary { flex: 1; }
+  .picker-actions .run-primary svg { display: none; }
+  .picker-actions > .run-control { padding-inline: .5em; }
+  .picker-actions:has(.picker-pages) > .run-primary { max-width: 100%; flex-basis: 100%; }
+  .picker-tile > span { padding: .5em; }
+  .picker-tile .picker-check { width: 1.65em; height: 1.65em; padding: .23em; }
+}
+@media (max-height: 510px) and (min-width: 480px) {
+  .collection-picker { width: 98vw; height: 98dvh; padding-inline: .8em; font-size: clamp(12px, min(2.3vw, 3.9dvh), 17px); }
+  .picker-heading { padding-block: .12em; }
+  .picker-heading h3 { font-size: 1.4em; }
+  .picker-grid { grid-template-columns: repeat(3,minmax(0,1fr)); grid-template-rows: repeat(2,minmax(0,1fr));
+    gap: .5em; padding-block: .5em; }
+  .picker-motif { padding-block: .3em; }
+  .picker-motif > :first-child { width: 6em; height: 3em; }
+  .picker-motif > div { display: flex; align-items: center; gap: 1em; }
+  .picker-motif span { margin-top: 0; }
+  .picker-actions { padding-block: .35em; flex-wrap: nowrap; }
+  .picker-actions > .run-control { padding: .35em .6em; min-height: 34px; }
+  .picker-actions:has(.picker-pages) > .run-primary { flex-basis: auto; max-width: 48%; }
+  .picker-heading .run-control, .picker-pages .run-control { min-width: 32px; min-height: 32px; }
+}
+
+.picker-grid:has(> :only-child) { grid-template-columns: 1fr; grid-template-rows: 1fr; }

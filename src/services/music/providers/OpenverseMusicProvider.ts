@@ -37,6 +37,7 @@ interface OpenverseAudioResult {
   category?: string
   duration?: number
   mature?: boolean
+  tags?: { name?: string }[]
 }
 
 function formatOpenverseLicense(result: OpenverseAudioResult): string | null {
@@ -141,6 +142,7 @@ export default class OpenverseMusicProvider implements MusicProvider {
       try {
         const params = new URLSearchParams({
           q: query,
+          excluded_source: 'jamendo',
           page_size: String(TRACK_LIMIT_PER_QUERY),
         })
         const response = await fetchJsonWithTimeout<OpenverseAudioSearchResponse>(
@@ -207,7 +209,8 @@ export default class OpenverseMusicProvider implements MusicProvider {
       return null
     }
 
-    const matchText = buildMusicStyleMatchText(title, artist)
+    const tags = Array.isArray(result.tags) ? result.tags.map(tag => tag?.name).join(' ') : ''
+    const matchText = buildMusicStyleMatchText(title, artist, tags)
     if (!isStrictMusicStyleMatch(styleId, matchText)) {
       return null
     }

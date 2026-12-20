@@ -10,7 +10,7 @@ import type { Plugin } from 'vite'
 import MusicProviderCoordinator from './src/services/music/MusicProviderCoordinator.ts'
 import { isMusicStyleId } from './src/services/musicStyles.ts'
 import type { MusicProviderId } from './src/services/music/types.ts'
-import { normalizeTagCategoryKey } from './src/services/tagCategories/tagCategoryResolver.ts'
+import { categoryNameKey, normalizeTagCategoryKey, uniqueCategoryCatalog } from './src/services/tagCategories/tagCategoryResolver.ts'
 import { STATIC_TAG_CATEGORIES } from './src/services/tagCategories/staticTagTaxonomy.ts'
 import type {
   ClassifyTagCategoriesResult,
@@ -74,12 +74,10 @@ const GEMINI_GALLERY_MODEL = 'gemini-2.5-flash'
 const OPENROUTER_DEFAULT_MODEL = 'openrouter/free'
 const OPENROUTER_FREE_MODEL_FALLBACKS = [
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-  'nvidia/nemotron-nano-12b-v2-vl:free',
   'google/gemma-4-31b-it:free',
   'google/gemma-4-26b-a4b-it:free',
 ]
 const GROQ_BASE_URL = 'https://api.groq.com/openai/v1'
-const GROQ_DEFAULT_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct'
 const GROQ_MAX_BASE64_IMAGE_BYTES = 4 * 1024 * 1024
 const GEMINI_GALLERY_TIMEOUT_MS = 75000
 const GEMINI_GALLERY_MAX_INLINE_IMAGE_BYTES = 18 * 1024 * 1024
@@ -109,6 +107,7 @@ interface LocalApiPluginOptions {
   cloudflareImageModel?: string
   geminiApiKey?: string
   geminiGalleryModel?: string
+  llmFallbackProvider?: string
   llmProvider?: string
   llmApiKey?: string
   llmBaseUrl?: string
@@ -146,6 +145,7 @@ interface GeminiGalleryConfig {
   model: string
   provider: StoredAiProvider
   baseUrl?: string
+  openRouterFallback?: GeminiGalleryConfig
   groqFallback?: GroqFallbackConfig | null
 }
 
@@ -1433,6 +1433,7 @@ function createGeminiGallerySchema(): object {
 }
 
 interface LlmResponse {
+  provider: StoredAiProvider
   text: string
   model: string | null
 }
@@ -1464,6 +1465,7 @@ type CustomLlmMessageContent = string | Array<{
 }> | undefined
 
 function normalizeAiProvider(value: unknown, baseUrl?: unknown): StoredAiProvider {
+  if (value === 'gemini') return value
   if (value === 'openrouter' || (typeof baseUrl === 'string' && /(^|\.)openrouter\.ai\b/i.test(baseUrl))) {
     return 'openrouter'
   }
@@ -1478,7 +1480,7 @@ function getAiProviderLabel(provider: StoredAiProvider): string {
 }
 
 function shouldTryNextOpenRouterModel(message: string): boolean {
-  return /\bno endpoints found\b|support image input/i.test(message)
+  return /\bno endpoints found\b|no longer available|support image input/i.test(message)
 }
 
 function isOpenRouterAccountRateLimit(message: string): boolean {
@@ -1598,7 +1600,7 @@ async function callOpenAiCompatibleLlm(
   })
 
   if (!response.ok) {
-    throw new Error(await parseCustomLlmError(response))
+    throw new Error(`HTTP ${response.status} · ${await parseCustomLlmError(response)}`)
   }
 
   const payload = await response.json() as CustomLlmResponsePayload
@@ -1607,6 +1609,7 @@ async function callOpenAiCompatibleLlm(
   }
 
   return {
+    provider: config.provider,
     text: extractCustomLlmMessageText(payload.choices?.[0]?.message?.content),
     model: typeof payload.model === 'string' && payload.model.length > 0 ? payload.model : model,
   }
@@ -1642,6 +1645,40 @@ async function callGroqFallback(
 }
 
 async function callLlmService(
+  image: ParsedDataUrlImage | null,
+  promptText: string,
+  schema: object,
+  config: GeminiGalleryConfig,
+  signal: AbortSignal
+): Promise<LlmResponse> {
+  const fallback = config.openRouterFallback
+  if (!fallback) return callProvider(image, promptText, schema, config, signal)
+
+  // Einen Teil des gemeinsamen Zeitlimits für den Ersatzdienst reservieren.
+  const primary = new AbortController()
+  const abort = () => primary.abort()
+  const timer = setTimeout(abort, 18000)
+  signal.addEventListener('abort', abort, { once: true })
+  try {
+    return await callProvider(image, promptText, schema, config, primary.signal)
+  } catch (error) {
+    const message = getErrorDetail(error)
+    if (signal.aborted || !(primary.signal.aborted || error instanceof TypeError || /^HTTP (408|429|5\d\d)\b/.test(message))) {
+      throw error
+    }
+    try {
+      return await callProvider(image, promptText, schema, fallback, signal)
+    } catch (fallbackError) {
+      if (signal.aborted) throw fallbackError
+      throw new Error(`Gemini: ${message.slice(0, 90)} · OpenRouter: ${getErrorDetail(fallbackError).slice(0, 110)}`)
+    }
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', abort)
+  }
+}
+
+async function callProvider(
   image: ParsedDataUrlImage | null,
   promptText: string,
   schema: object,
@@ -1728,12 +1765,12 @@ async function callLlmService(
     })
 
     if (!response.ok) {
-      throw new Error(await parseGeminiError(response))
+      throw new Error(`HTTP ${response.status} · ${await parseGeminiError(response)}`)
     }
 
     const payload = await response.json() as GeminiGenerateContentResponse
     const text = extractGeminiText(payload)
-    return { text, model: config.model }
+    return { text, model: config.model, provider: config.provider }
   }
 }
 
@@ -1821,7 +1858,7 @@ async function analyzeGalleryImageWithGemini(
           tags,
           aiTagging: {
             status: 'tagged',
-            provider: config.provider,
+            provider: response.provider,
             model: response.model ?? config.model,
             generatedAt,
             error: null,
@@ -1963,7 +2000,7 @@ async function generateSaveTitleWithGemini(
           title,
           aiTitle: {
             status: 'generated',
-            provider: config.provider,
+            provider: response.provider,
             model: response.model ?? config.model,
             generatedAt,
             error: null,
@@ -2104,7 +2141,7 @@ function sanitizeSaveAiTitle(value: unknown): StoredSaveAiTitle | undefined {
 
   return {
     status,
-    provider: normalizeAiProvider(input.provider),
+    provider: input.provider === 'groq' ? 'groq' : normalizeAiProvider(input.provider),
     model: typeof input.model === 'string' && input.model.length > 0 ? input.model : null,
     generatedAt: typeof input.generatedAt === 'string' && input.generatedAt.length > 0 ? input.generatedAt : null,
     error: typeof input.error === 'string' && input.error.length > 0 ? input.error.slice(0, 240) : null,
@@ -3204,7 +3241,7 @@ function normalizeGalleryAiTagging(value: unknown): StoredGalleryAiTagging | und
 
   return {
     status,
-    provider: normalizeAiProvider(input.provider),
+    provider: input.provider === 'groq' ? 'groq' : normalizeAiProvider(input.provider),
     model: typeof input.model === 'string' && input.model.length > 0 ? input.model : null,
     generatedAt: typeof input.generatedAt === 'string' && input.generatedAt.length > 0 ? input.generatedAt : null,
     error: typeof input.error === 'string' && input.error.length > 0 ? input.error.slice(0, 240) : null,
@@ -4311,7 +4348,7 @@ function toTagCategoryCatalog(
   cache: StoredTagCategoryCacheFile,
   customCategories: StoredCustomTagCategoriesFile
 ): TagCategoryCatalog {
-  return {
+  return uniqueCategoryCatalog({
     categories: [
       ...STATIC_TAG_CATEGORIES.map((category) => ({ ...category, source: 'static' as const })),
       ...customCategories.categories,
@@ -4321,7 +4358,7 @@ function toTagCategoryCatalog(
       .filter((value): value is string => Boolean(value))
       .sort()
       .at(-1) ?? null,
-  }
+  })
 }
 
 async function readStatsFile(): Promise<StoredStatsFile> {
@@ -4481,6 +4518,10 @@ async function createCustomTagCategory(input: {
     readTagCategoryCacheFile(),
     readCustomTagCategoriesFile(),
   ])
+  const catalog = toTagCategoryCatalog(cache, customCategories)
+  if (catalog.categories.some(category => categoryNameKey(category.label) === categoryNameKey(input.label))) {
+    return catalog
+  }
   const nowIso = new Date().toISOString()
   const existingIds = new Set([
     ...STATIC_TAG_CATEGORY_IDS,
@@ -4516,6 +4557,10 @@ async function updateCustomTagCategory(
     readCustomTagCategoriesFile(),
   ])
   const nowIso = new Date().toISOString()
+  const nextName = categoryNameKey(input.label ?? '')
+  if (nextName && [...STATIC_TAG_CATEGORIES, ...customCategories.categories].some(category =>
+    category.id !== categoryId && categoryNameKey(category.label) === nextName
+  )) throw new Error('Diese Kategorie existiert bereits.')
   let didChange = false
   const categories = customCategories.categories.map((category) => {
     if (category.id !== categoryId) return category
@@ -5675,6 +5720,25 @@ async function handleSaveApi(
       return
     }
 
+    if (req.method === 'GET' && parts.length === 4 && parts[3] === 'preview') {
+      // Für die Detailansicht nur das fertige Spielbild lesen, ohne Original und Zugverlauf.
+      const croppedImage = await readTextFile(saveCroppedImagePath(saveId))
+        ?? (await readLegacySaveById(saveId))?.croppedImage
+      const image = typeof croppedImage === 'string'
+        ? /^data:(image\/(?:png|jpe?g|webp|gif|avif|bmp));base64,([a-z0-9+/=]+)$/i.exec(croppedImage)
+        : null
+      if (!image) {
+        sendJson(res, 404, { error: 'Spielbild nicht verfügbar' })
+        return
+      }
+
+      res.setHeader('Content-Type', image[1].toLowerCase().replace('image/jpg', 'image/jpeg'))
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.end(Buffer.from(image[2], 'base64'))
+      return
+    }
+
     if (req.method === 'GET' && parts.length === 3) {
       const existing = await readSaveById(saveId)
       if (!existing) {
@@ -6700,8 +6764,8 @@ export function apiPlugin(options: LocalApiPluginOptions = {}): Plugin {
   }
   const provider = normalizeAiProvider(options.llmProvider, options.llmBaseUrl)
   const isCustomLlm = provider === 'openrouter' || provider === 'openai-compatible'
-  const groqFallback: GroqFallbackConfig | null = options.groqApiKey
-    ? { apiKey: options.groqApiKey, model: options.groqModel || GROQ_DEFAULT_MODEL }
+  const groqFallback: GroqFallbackConfig | null = options.groqApiKey && options.groqModel
+    ? { apiKey: options.groqApiKey, model: options.groqModel }
     : null
   const geminiGalleryConfig: GeminiGalleryConfig = {
     apiKey: isCustomLlm ? (options.llmApiKey ?? '') : (options.geminiApiKey ?? ''),
@@ -6711,6 +6775,9 @@ export function apiPlugin(options: LocalApiPluginOptions = {}): Plugin {
     provider,
     baseUrl: options.llmBaseUrl ?? '',
     groqFallback,
+    openRouterFallback: provider === 'gemini' && options.llmFallbackProvider === 'openrouter' && options.llmApiKey
+      ? { provider: 'openrouter', apiKey: options.llmApiKey, model: options.llmModel || OPENROUTER_DEFAULT_MODEL }
+      : undefined,
   }
 
   return {

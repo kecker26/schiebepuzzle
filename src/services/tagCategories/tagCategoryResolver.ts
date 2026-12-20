@@ -5,6 +5,36 @@ import type {
   TagCategoryResolution,
 } from './tagCategoryTypes.ts'
 
+export function categoryNameKey(label: string): string {
+  return label.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('de-DE')
+}
+
+// Ältere Dateien können denselben Namen mit mehreren IDs enthalten.
+// Nur die Ansicht vereinheitlichen, ohne gespeicherte Zuordnungen zu überschreiben.
+export function uniqueCategoryCatalog(catalog: TagCategoryCatalog): TagCategoryCatalog {
+  const byName = new Map<string, TagCategoryCatalog['categories'][number]>()
+  const aliases = new Map<string, string>()
+  for (const category of catalog.categories) {
+    const key = categoryNameKey(category.label)
+    const first = byName.get(key)
+    if (!first) {
+      byName.set(key, category)
+    } else {
+      aliases.set(category.id, first.id)
+      byName.set(key, { ...first, keywords: [...new Set([...first.keywords, ...category.keywords])] })
+    }
+  }
+  if (!aliases.size) return catalog
+  return {
+    ...catalog,
+    categories: [...byName.values()],
+    assignments: catalog.assignments.map(assignment => {
+      const categoryId = aliases.get(assignment.categoryId)
+      return categoryId ? { ...assignment, categoryId } : assignment
+    }),
+  }
+}
+
 export function normalizeTagCategoryKey(label: string): string {
   return label
     .trim()
