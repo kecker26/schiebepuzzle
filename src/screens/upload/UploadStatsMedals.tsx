@@ -50,7 +50,7 @@ function MedalComparison({ card, selection, onChange, onOpen }: Pick<MedalProps,
   const time = series?.timeDeltaToTarget ?? null
   const moves = series?.movesDeltaToTarget ?? null
   const comparison = time === 0 && moves === 0 ? 'Gleichstand'
-    : time !== null && moves !== null && time <= 0 && moves <= 0 ? 'Vorsprung' : 'Abstand zur Vorlage'
+    : time !== null && moves !== null && time <= 0 && moves <= 0 ? 'Vorsprung' : series?.fixedGoal ? 'Abstand zum Goldziel' : 'Abstand zur Vorlage'
   const open = () => onOpen(card.motifKey, series?.bestAttemptId ?? card.bestEntryId)
   const image = card.sourceImage || card.previewImage
 
@@ -81,11 +81,11 @@ function MedalComparison({ card, selection, onChange, onOpen }: Pick<MedalProps,
           <button type="button" onClick={open}><ExternalLink aria-hidden="true" />Details öffnen</button>
         </div>
       </div>
-      <table aria-label="Vergleich mit der Vorlage">
+      <table aria-label={series?.fixedGoal ? 'Vergleich mit dem Goldziel' : 'Vergleich mit der Vorlage'}>
         <thead><tr><td /><th scope="col">Zeit</th><th scope="col">Nettozüge</th></tr></thead>
         <tbody>
           <tr>
-            <th scope="row">Vorlage</th>
+            <th scope="row">{series?.fixedGoal ? 'Goldziel' : 'Vorlage'}</th>
             {series && series.targetTime !== null && series.targetMoves !== null ? (
               <><td>{formatTime(series.targetTime)}</td><td>{movesLabel(series.targetMoves)}</td></>
             ) : <td colSpan={2}>Vorlage nicht vorhanden</td>}

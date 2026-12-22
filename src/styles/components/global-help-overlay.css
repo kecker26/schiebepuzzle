@@ -17,10 +17,13 @@
 }
 .global-help-topics small { color: var(--start-muted); }
 .global-help-topics button[aria-pressed=true] {
-  background: var(--start-tint); color: var(--start-accent); font-weight: 750;
-  box-shadow: inset 3px 0 var(--start-accent);
+  background: var(--start-accent); color: var(--start-paper); font-weight: 750;
 }
-.global-help-view-inner h3 { margin: 0 0 .45em; font: 780 1.35em/1.25 var(--font-display); }
+.global-help-topics button[aria-pressed=true] small { color: inherit; }
+.global-help-view-inner h3 { margin: 0 0 .45em; color: var(--start-accent); font: 780 1.35em/1.25 var(--font-display); }
+@media (min-width: 861px) and (min-height: 650px) {
+  .global-help-view-inner { font-size: 1.12em; }
+}
 .global-help-view-inner ul { padding: 0; margin: 0; list-style: none; }
 .global-help-view-inner > div + div { margin-top: 1.4em; }
 .global-help-view-inner li {

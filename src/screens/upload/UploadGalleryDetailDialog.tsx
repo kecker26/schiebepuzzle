@@ -1,52 +1,43 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
-  ChartNoAxesColumn, ChevronDown, ChevronRight, Crosshair, GitBranch, Image, Layers,
-  List, Medal, Pencil, Play, Plus, Search, Sparkles, Target, TrendingUp, Trophy, X,
+  Maximize2, ChartNoAxesColumn, ChevronDown, ChevronRight, Crosshair, Image, Layers,
+  List, Pencil, Play, Plus, Search, TrendingUp, X,
 } from 'lucide-react'
 import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
 import { FOCUS_VISIBILITY_ANCHOR_ATTRIBUTE } from '../../app/focusVisibility.ts'
-import AnimatedCollapse from '../../motion/AnimatedCollapse.tsx'
 import AnimatedDialog from '../../motion/AnimatedDialog.tsx'
 import AsyncStatusPanel from '../../motion/AsyncStatusPanel.tsx'
 import BusyIndicator from '../../motion/BusyIndicator.tsx'
 import { type AiMetadataProvider, type ImageThemePalette, type SolvedGalleryEntry } from '../../types/index'
-import {
-  hasGalleryChallengeSetup,
-  isGalleryChallengeTargetEligible,
-} from '../../utils/galleryReplaySetup.ts'
-import { formatChallengeMedalLabel, getChallengeMedalEmoji } from '../../utils/galleryChallenge.ts'
-import { DIFFICULTY_OPTIONS, formatDifficultyLabel, formatPuzzleSize } from '../../utils/puzzleDifficulty.ts'
+import { formatChallengeMedalLabel, getBestChallengeMedal, getBestMedalForSeries, getChallengeMedalEmoji } from '../../utils/galleryChallenge.ts'
+import { getMedalSeriesRecords, getMedalTargetForRun } from '../../utils/puzzleEstimates.ts'
+import { DIFFICULTY_OPTIONS, formatDifficultyLabel } from '../../utils/puzzleDifficulty.ts'
 import {
   buildGalleryChallengeSeries,
-  buildGalleryStartStateRelations,
   buildGalleryStartStateSeries,
-  buildGalleryTimelineRelations,
-  type GalleryDisplayEntry,
-  type GalleryStartStateSeries,
   formatGallerySolveCount,
+  type GalleryDisplayEntry,
 } from './UploadGalleryDisplayUtils.ts'
-import { getGalleryTimelineComparisonHints } from './galleryComparisonHints.ts'
 import {
   STATS_DIFFICULTY_COLORS,
-  formatAssistanceModeLabel,
   formatDate,
-  formatProfileSourceLabel,
   formatTime,
 } from './uploadUtils.ts'
 import type { GalleryReplayRequestHandler } from './galleryReplayRequest.ts'
 import GalleryRunComparison from './GalleryRunComparison.tsx'
-import { buildRunChoices, canPractice } from './galleryRunSelection.ts'
+import GalleryStartStateRuns, { defaultRunList } from './GalleryStartStateRuns.tsx'
+import { buildRunChoices } from './galleryRunSelection.ts'
 import GalleryStartBoardPreview from './GalleryStartBoardPreview.tsx'
 import GalleryChallengeStartDialog from './GalleryChallengeStartDialog.tsx'
 import { useUploadImagePalette } from './uploadImagePalette.ts'
 
 const runViews = [
+  { id: 'all', label: 'Übersicht', icon: List },
   { id: 'compare', label: 'Vergleich', icon: ChartNoAxesColumn },
-  { id: 'all', label: 'Alle Läufe', icon: List },
-  { id: 'medals', label: 'Medaillen-Entwicklung', icon: TrendingUp },
+  { id: 'medals', label: 'Medaillenverlauf', icon: TrendingUp },
 ] as const
 
-type RunView = typeof runViews[number]['id'] | 'tags' | 'similar'
+type RunView = typeof runViews[number]['id']
 
 interface UploadGalleryDetailDialogProps {
   entry: GalleryDisplayEntry
@@ -84,50 +75,6 @@ function formatAiProviderLabel(provider?: AiMetadataProvider | null): string {
   return 'Gemini'
 }
 
-function formatChallengeDelta(value: number, unit: string): string {
-  if (value === 0) return `gleich viele ${unit}`
-  return `${Math.abs(value)} ${unit} ${value < 0 ? 'weniger' : 'mehr'}`
-}
-
-function getPreTemplateEntryComment(entry: SolvedGalleryEntry): string {
-  if (entry.qualificationResult === 'failed') return 'Qualifikation: kein echtes Ziel erzeugt.'
-  if (entry.qualificationResult === 'created-template') return 'Vorlage: machte aus der Schätzung ein echtes Ziel.'
-  if (entry.challengeRunKind === 'qualification') return 'Qualifikation: prüfte das geschätzte Ziel.'
-  return 'Vor Zielsetzung: gehört zur früheren Schätzphase.'
-}
-
-function getRelatedStartStateEntryComment(entry: SolvedGalleryEntry, canStartRelatedChallenge: boolean): string {
-  if (entry.challengeTargetId && !entry.challengeMedal) {
-    return 'Assistiert: gleiches Startbrett, keine Medaille.'
-  }
-
-  if (canStartRelatedChallenge) {
-    return 'Clean: kann als alternative Vorlage dienen.'
-  }
-
-  return 'Übung: gleiches Startbrett, nicht gewertet.'
-}
-
-function getCompletedAtTimestamp(entry: SolvedGalleryEntry): number {
-  const timestamp = Date.parse(entry.completedAt)
-  return Number.isNaN(timestamp) ? Number.POSITIVE_INFINITY : timestamp
-}
-
-function getBestRunEntry(entries: Array<SolvedGalleryEntry | null | undefined>): SolvedGalleryEntry | null {
-  const uniqueEntries = Array.from(
-    entries
-      .filter((candidate): candidate is SolvedGalleryEntry => Boolean(candidate))
-      .reduce((entriesById, candidate) => entriesById.set(candidate.id, candidate), new Map<string, SolvedGalleryEntry>())
-      .values()
-  )
-
-  return uniqueEntries.sort((a, b) => {
-    if (a.time !== b.time) return a.time - b.time
-    if (a.moves !== b.moves) return a.moves - b.moves
-    return getCompletedAtTimestamp(b) - getCompletedAtTimestamp(a)
-  })[0] ?? null
-}
-
 export default function UploadGalleryDetailDialog({
   entry,
   onReplayEntry,
@@ -148,33 +95,14 @@ export default function UploadGalleryDetailDialog({
   const collectButtonRef = useRef<HTMLButtonElement>(null)
   const [manualTagInput, setManualTagInput] = useState('')
   const [pendingChallengeTarget, setPendingChallengeTarget] = useState<SolvedGalleryEntry | null>(null)
-  const [expandedChallengeSeriesIds, setExpandedChallengeSeriesIds] = useState<Set<string>>(() => new Set())
-  const [expandedStartStateSeriesIds, setExpandedStartStateSeriesIds] = useState<Set<string>>(() => new Set())
   const representativeEntry = entry.representativeEntry
   const detailImage = representativeEntry.sourceImage ?? representativeEntry.previewImage
   const storedPalette = useMemo(() => findStoredDetailPalette(entry), [entry])
-  const { activePalette, paletteStyle: detailPaletteStyle } = useUploadImagePalette({
+  const { paletteStyle: detailPaletteStyle } = useUploadImagePalette({
     paletteSource: representativeEntry.previewImage ?? representativeEntry.sourceImage,
     storedPalette,
   })
-  const solveCountLabel = formatGallerySolveCount(entry.totalSolveCount, entry.visibleSolveCount)
   const motifReplaySummary = entry.motifReplaySummary
-  const motifDifficultyCount = motifReplaySummary.difficultyVariants.length
-  const motifSolveCountLabel = formatGallerySolveCount(motifReplaySummary.totalSolveCount)
-  const motifReplayableCount = motifReplaySummary.replayableSolveCount
-  const motifBestTimeLabel = motifReplaySummary.bestTimeEntry
-    ? formatTime(motifReplaySummary.bestTimeEntry.time)
-    : null
-  const motifBestCleanTimeLabel = motifReplaySummary.bestCleanTimeEntry
-    ? formatTime(motifReplaySummary.bestCleanTimeEntry.time)
-    : null
-  const solveCountCopy = entry.visibleSolveCount === entry.totalSolveCount
-    ? `Dieses Motiv wurde insgesamt ${entry.totalSolveCount} Mal gelöst.`
-    : `Dieses Motiv wurde insgesamt ${entry.totalSolveCount} Mal gelöst; ${entry.visibleSolveCount} Lösungen passen aktuell zu deiner Auswahl.`
-  const motifReplayCopy =
-    motifReplayableCount > 0
-      ? `Motivweit über alle Stufen liegen ${motifSolveCountLabel} auf ${motifDifficultyCount} ${motifDifficultyCount === 1 ? 'Stufe' : 'Stufen'} vor; ${motifReplayableCount} davon haben ein Replay-Bild.`
-      : `Motivweit über alle Stufen liegen ${motifSolveCountLabel} vor, derzeit aber ohne gespeichertes Replay-Bild.`
   const aiTags = representativeEntry.tags ?? []
   const aiTagging = representativeEntry.aiTagging ?? null
   const aiProviderLabel = formatAiProviderLabel(aiTagging?.provider)
@@ -182,58 +110,71 @@ export default function UploadGalleryDetailDialog({
   const timelineEntries = motifReplaySummary.allEntries.length > 0
     ? motifReplaySummary.allEntries
     : entry.allEntries
-  const challengeSeries = useMemo(
-    () => buildGalleryChallengeSeries(timelineEntries),
-    [timelineEntries]
-  )
-  const timelineRelations = useMemo(
-    () => buildGalleryTimelineRelations(timelineEntries),
-    [timelineEntries]
-  )
-  const challengeRelatedStartStateEntryIds = useMemo(
-    () => new Set(challengeSeries.flatMap((series) => [
-      ...series.preTemplateEntries.map((preTemplateEntry) => preTemplateEntry.id),
-      ...series.relatedStartStateEntries.map((relatedEntry) => relatedEntry.id),
-    ])),
-    [challengeSeries]
-  )
-  const startStateSeries = useMemo(() => {
-    const challengeEntryIds = new Set([
-      ...Array.from(timelineRelations.attemptsByEntryId.keys()),
-      ...Array.from(timelineRelations.targetsByEntryId.keys()),
-      ...Array.from(challengeRelatedStartStateEntryIds),
-    ])
-
-    return buildGalleryStartStateSeries(timelineEntries, challengeEntryIds)
-  }, [timelineEntries, timelineRelations, challengeRelatedStartStateEntryIds])
-  const startStateRelations = useMemo(
-    () => buildGalleryStartStateRelations(startStateSeries),
-    [startStateSeries]
-  )
-  const standaloneTimelineEntries = useMemo(
-    () => timelineEntries.filter(
-      (timelineEntry) =>
-        !timelineRelations.attemptsByEntryId.has(timelineEntry.id)
-        && !timelineRelations.targetsByEntryId.has(timelineEntry.id)
-        && !challengeRelatedStartStateEntryIds.has(timelineEntry.id)
-        && !startStateRelations.entriesByEntryId.has(timelineEntry.id)
-    ),
-    [timelineEntries, timelineRelations, challengeRelatedStartStateEntryIds, startStateRelations]
-  )
-  const [view, setView] = useState<RunView>('compare')
+  const pendingMedalGoal = pendingChallengeTarget
+    ? getMedalTargetForRun(pendingChallengeTarget, timelineEntries) : null
+  const choices = useMemo(() => {
+    const challenges = buildGalleryChallengeSeries(timelineEntries)
+    const assignedIds = new Set(challenges.flatMap(series => [
+      series.targetEntry, series.templateEntry, ...series.attempts,
+      ...series.preTemplateEntries, ...series.relatedStartStateEntries,
+    ].flatMap(run => run ? [run.id] : [])))
+    const startStates = buildGalleryStartStateSeries(timelineEntries, assignedIds)
+    for (const series of startStates) {
+      for (const run of series.entries) assignedIds.add(run.id)
+    }
+    const standalone = timelineEntries.filter(run => !assignedIds.has(run.id))
+    return buildRunChoices(challenges, startStates, standalone)
+  }, [timelineEntries])
+  const [view, setActiveView] = useState<RunView>('all')
+  const [tool, setTool] = useState<'tags' | 'similar' | 'photo' | null>(null)
+  const [list, setList] = useState(defaultRunList)
+  const [all, setAll] = useState(true)
+  const [comparison, setComparison] = useState({ run: '', against: '' })
+  const panel = useRef<HTMLDivElement>(null)
+  const scroll = useRef({ all: 0, compare: 0, medals: 0 })
+  const setView = (next: RunView) => {
+    if (panel.current) scroll.current[view] = panel.current.scrollTop
+    setActiveView(next)
+  }
+  useLayoutEffect(() => {
+    if (panel.current) panel.current.scrollTop = scroll.current[view]
+  }, [view])
+  const compareOrigin = useRef<HTMLButtonElement | null>(null)
   const [choiceId, setChoiceId] = useState<string>()
-  const choices = useMemo(
-    () => buildRunChoices(challengeSeries, startStateSeries, standaloneTimelineEntries),
-    [challengeSeries, startStateSeries, standaloneTimelineEntries]
-  )
+  const startStateHeading = useRef<HTMLHeadingElement>(null)
+  const focusStartState = useRef(false)
+  const focusSelectedMotif = useRef(false)
   const choicesById = useMemo(() => new Map(choices.map(item => [item.id, item])), [choices])
+  const representativeChoice = choices.find(item => item.entries.some(run => run.id === representativeEntry.id))
   const choice = (choiceId ? choicesById.get(choiceId) : undefined)
-    ?? choices.find(item => item.anchor.id === representativeEntry.id || item.entries.some(run => run.id === representativeEntry.id))
-    ?? choices.find(item => getConfigKey(item.anchor) === getConfigKey(representativeEntry))
+    ?? (representativeChoice?.practice || representativeChoice?.history?.length ? representativeChoice : undefined)
+    ?? choices.find(item => item.practice && getConfigKey(item.anchor) === getConfigKey(representativeEntry))
+    ?? representativeChoice
     ?? choices[0]
+  const start = choice?.practice
+  const currentMedalGoal = useMemo(
+    () => start ? getMedalTargetForRun(start, timelineEntries) : null,
+    [start, timelineEntries]
+  )
+  const revealStartStateCard = () => {
+    if (all) setList(defaultRunList)
+    setAll(false)
+    focusStartState.current = true
+    setView('all')
+  }
+
+  useEffect(() => {
+    if (view === 'all' && !focusStartState.current && compareOrigin.current) {
+      compareOrigin.current.focus({ preventScroll: true })
+    }
+    if (view === 'all') compareOrigin.current = null
+    if (view === 'all' && focusStartState.current) {
+      startStateHeading.current?.focus()
+      focusStartState.current = false
+    }
+  }, [view])
   const config = choice?.anchor.config ?? representativeEntry.config
   const level = DIFFICULTY_OPTIONS.findIndex(option => option.rows === config.rows && option.cols === config.cols)
-  const choiceLabel = challengeSeries.length || startStateSeries.length ? 'Serie' : 'Lauf'
   const motifReplayEntry = representativeEntry.sourceImage || representativeEntry.previewImage
     ? representativeEntry
     : motifReplaySummary.lastReplayableEntry
@@ -244,6 +185,11 @@ export default function UploadGalleryDetailDialog({
     : onCollectEntry
       ? collectButtonRef
     : closeButtonRef
+  useEffect(() => {
+    if (!focusSelectedMotif.current) return
+    initialFocusRef.current?.focus()
+    focusSelectedMotif.current = false
+  }, [initialFocusRef, representativeEntry.id])
   const canUseInteractiveTags = Boolean(onTagFilter)
   const canSearchTags = Boolean(onFetchRandomImage)
   const canEditTags = Boolean(onEditTags)
@@ -254,30 +200,6 @@ export default function UploadGalleryDetailDialog({
     normalizedManualTagInput &&
     !aiTags.some((tag) => tag.label.localeCompare(normalizedManualTagInput, 'de', { sensitivity: 'accent' }) === 0)
   )
-
-  const toggleStartStateSeries = useCallback((seriesId: string) => {
-    setExpandedStartStateSeriesIds((currentIds) => {
-      const nextIds = new Set(currentIds)
-      if (nextIds.has(seriesId)) {
-        nextIds.delete(seriesId)
-      } else {
-        nextIds.add(seriesId)
-      }
-      return nextIds
-    })
-  }, [])
-
-  const toggleChallengeSeries = useCallback((targetId: string) => {
-    setExpandedChallengeSeriesIds((currentIds) => {
-      const nextIds = new Set(currentIds)
-      if (nextIds.has(targetId)) {
-        nextIds.delete(targetId)
-      } else {
-        nextIds.add(targetId)
-      }
-      return nextIds
-    })
-  }, [])
 
   const handleAddManualTag = useCallback(async () => {
     if (!canAddManualTag || !onEditTags) return
@@ -333,874 +255,15 @@ export default function UploadGalleryDetailDialog({
     }
   }, [])
 
-  const renderTimelineEntry = (timelineEntry: SolvedGalleryEntry) => {
-    const startStateRelation = startStateRelations.entriesByEntryId.get(timelineEntry.id) ?? null
-    const isCurrentEntry = timelineEntry.id === representativeEntry.id
-    const isDifferentDifficulty = getConfigKey(timelineEntry) !== getConfigKey(representativeEntry)
-    const hasChallengeSetup = hasGalleryChallengeSetup(timelineEntry)
-    const canStartChallenge = isGalleryChallengeTargetEligible(timelineEntry)
-    const startStateRunCount = startStateRelation?.series.entries.length ?? 0
-    const hasStartStateCleanAnchor = Boolean(startStateRelation?.series.cleanAnchorEntry)
-    const isStartStateCleanAnchor = startStateRelation?.series.cleanAnchorEntry?.id === timelineEntry.id
-    const timelineMarkers = [
-      isCurrentEntry ? 'Aktuell' : null,
-      startStateRelation ? `Serie ${startStateRelation.seriesNumber}` : null,
-      startStateRelation
-        ? isStartStateCleanAnchor
-          ? 'Medaillen-Vorlage'
-          : startStateRelation.isOrigin
-            ? 'Ursprung'
-            : 'Übungslauf'
-        : null,
-      motifReplaySummary.bestTimeEntry?.id === timelineEntry.id ? 'Bestzeit' : null,
-      motifReplaySummary.bestMovesEntry?.id === timelineEntry.id ? 'Bestweg' : null,
-      motifReplaySummary.bestCleanTimeEntry?.id === timelineEntry.id ? 'Clean' : null,
-      isDifferentDifficulty ? 'Andere Stufe' : null,
-      timelineEntry.sourceImage || timelineEntry.previewImage ? null : 'Archiv',
-    ].filter((marker): marker is string => Boolean(marker))
-    const canReplayTimelineEntry = Boolean(timelineEntry.sourceImage ?? timelineEntry.previewImage)
-    const profileLabel = timelineEntry.hasDetailedProfile
-      ? formatAssistanceModeLabel(timelineEntry.assistanceMode)
-      : formatProfileSourceLabel(timelineEntry.hasDetailedProfile)
-    const comparisonHints = getGalleryTimelineComparisonHints(
-      timelineEntry,
-      timelineEntries,
-      motifReplaySummary,
-      representativeEntry
-    )
-    const roleLabel = startStateRelation
-      ? `Startzustand-Serie ${startStateRelation.seriesNumber}`
-      : 'Eigenständiger Lauf'
-    const roleDetail = startStateRelation
-      ? hasStartStateCleanAnchor
-        ? `${startStateRunCount} ${startStateRunCount === 1 ? 'Lauf' : 'Läufe'} mit gleichem Startbrett; cleane Vorlage ist markiert.`
-        : `${startStateRunCount} ${startStateRunCount === 1 ? 'Lauf' : 'Läufe'} mit gleichem Startbrett; Medaillen nur bei cleanen Vorlagen.`
-      : 'Komplett neuer Lauf ohne Challenge-Bezug.'
-    const mainKicker = startStateRelation
-      ? isStartStateCleanAnchor
-        ? 'Medaillen-Vorlage'
-        : startStateRelation.isOrigin
-        ? 'Ursprung'
-        : `Übung ${startStateRelation.entryNumber}`
-      : isCurrentEntry ? 'Angezeigt' : 'Lauf'
-
-    return (
-      <article
-        key={timelineEntry.id}
-        className={`gallery-detail-timeline-item ${startStateRelation ? 'is-start-state-series' : 'is-standalone'}${isCurrentEntry ? ' is-current' : ''}${isStartStateCleanAnchor ? ' is-clean-anchor' : ''}`}
-      >
-        <div className="gallery-detail-timeline-content">
-          <div className="gallery-detail-timeline-role">
-            <span>
-              {startStateRelation
-                ? <GitBranch aria-hidden="true" size={13} strokeWidth={2.5} />
-                : <Sparkles aria-hidden="true" size={13} strokeWidth={2.5} />}
-              {' '}
-              {roleLabel}
-            </span>
-            <small>{roleDetail}</small>
-          </div>
-
-          <div className="gallery-detail-timeline-main">
-            <span>{mainKicker}</span>
-            <strong>{formatDifficultyLabel(timelineEntry.config)}</strong>
-            <small>{formatDate(timelineEntry.completedAt)}</small>
-          </div>
-
-          <div className="gallery-detail-timeline-meta" aria-label="Laufwerte">
-            <span>{formatTime(timelineEntry.time)}</span>
-            <span>{timelineEntry.moves} Netto</span>
-            <span>{profileLabel}</span>
-          </div>
-
-          {timelineMarkers.length > 0 ? (
-            <div className="gallery-detail-timeline-chip-section">
-              <span className="gallery-detail-timeline-chip-label">Status</span>
-              <div className="gallery-detail-timeline-markers" aria-label="Laufmarkierungen">
-                {timelineMarkers.map((marker) => (
-                  <span
-                    key={marker}
-                    data-app-tooltip={
-                      marker === 'Aktuell'
-                        ? 'Dieser Lauf ist gerade im Detaildialog ausgewählt.'
-                        : marker.startsWith('Serie ')
-                          ? `${startStateRunCount} Läufe teilen dieses gespeicherte Startbrett.`
-                          : marker === 'Medaillen-Vorlage'
-                            ? 'Clean gelöster Lauf dieser Startzustand-Serie; nur solche Läufe dürfen Medaillen-Vorlage sein.'
-                          : marker === 'Ursprung'
-                            ? 'Erster gespeicherter Lauf dieser Startzustand-Serie.'
-                            : marker === 'Übungslauf'
-                              ? 'Weiterer Lauf mit demselben gespeicherten Startbrett.'
-                              : marker === 'Bestzeit'
-                                ? 'Schnellster gespeicherter Lauf für dieses Motiv.'
-                                : marker === 'Bestweg'
-                                  ? 'Wenigste Netto-Züge für dieses Motiv.'
-                                  : marker === 'Clean'
-                                    ? 'Bester Lauf ohne Hilfen (Hinweise, Ghost, Heatmap, Auto-Züge oder Solver).'
-                                    : marker === 'Archiv'
-                                      ? 'Bilddaten sind nicht mehr für Replay verfügbar.'
-                                      : 'Dieser Lauf liegt auf einer anderen Schwierigkeit.'
-                    }
-                    data-app-tooltip-position="top"
-                  >
-                    {marker}
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {comparisonHints.length > 0 ? (
-            <div className="gallery-detail-timeline-chip-section">
-              <span className="gallery-detail-timeline-chip-label">Vergleich</span>
-              <div className="gallery-detail-timeline-insights" aria-label="Laufvergleich">
-                {comparisonHints.map((hint) => (
-                  <span
-                    key={hint.label}
-                    className={`is-${hint.tone}`}
-                    data-app-tooltip={hint.label}
-                    data-app-tooltip-position="top"
-                  >
-                    {hint.label}
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="gallery-detail-timeline-action-stack">
-          <GalleryStartBoardPreview
-            entry={timelineEntry}
-            className="gallery-detail-timeline-preview"
-          />
-
-          <div className="gallery-detail-timeline-action-buttons">
-            <button
-              type="button"
-              className="gallery-detail-timeline-action"
-              disabled={!canReplayTimelineEntry}
-              onClick={() => {
-                if (canStartChallenge) {
-                  setPendingChallengeTarget(timelineEntry)
-                } else {
-                  onReplayEntry(timelineEntry, 'run')
-                }
-              }}
-              onKeyDown={handleActionKeyDown}
-              aria-label={`Lauf ${formatDifficultyLabel(timelineEntry.config)} vom ${formatDate(timelineEntry.completedAt)} spielen`}
-              data-app-tooltip={
-                canReplayTimelineEntry
-                  ? canStartChallenge
-                    ? 'Cleanen gespeicherten Startzustand als Medaillen-Challenge wiederholen.'
-                    : hasChallengeSetup
-                      ? 'Dieser Lauf wurde nicht clean gelöst und startet deshalb nur als Übung ohne Medaille.'
-                      : (timelineEntry.cropTransform ? 'Gespeicherten Ausschnitt erneut spielen.' : 'Motiv neu laden und spielen.')
-                  : 'Archivierter Lauf ohne verfügbare Bilddaten.'
-              }
-              data-app-tooltip-position="top"
-            >
-              {canReplayTimelineEntry
-                ? canStartChallenge
-                  ? 'Challenge starten'
-                  : hasChallengeSetup
-                    ? 'Startzustand üben'
-                    : (timelineEntry.cropTransform ? 'Ausschnitt spielen' : 'Motiv spielen')
-                : 'Archiv'}
-            </button>
-          </div>
-        </div>
-      </article>
-    )
-  }
-
-  const renderStartStateSeries = (series: GalleryStartStateSeries, seriesIndex: number) => {
-    const seriesNumber = challengeSeries.length + seriesIndex + 1
-    const isCollapsed = !expandedStartStateSeriesIds.has(series.seriesId)
-    const seriesBodyId = `gallery-detail-start-state-series-body-${seriesIndex}`
-    const selected = choicesById.get(series.originEntry.id)
-    const practiceEntry = selected?.practice
-    const challengeTarget = selected?.challenge
-    const displayEntry = series.cleanAnchorEntry ?? series.originEntry
-    const practiceEntries = series.cleanAnchorEntry
-      ? series.entries.filter((seriesEntry) => seriesEntry.id !== series.cleanAnchorEntry?.id)
-      : series.entries
-    const bestTime = Math.min(...practiceEntries.map((seriesEntry) => seriesEntry.time))
-    const bestMoves = Math.min(...practiceEntries.map((seriesEntry) => seriesEntry.moves))
-    const rankedPracticeEntries = [...practiceEntries].sort((a, b) => {
-      if (a.time !== b.time) return a.time - b.time
-      if (a.moves !== b.moves) return a.moves - b.moves
-      return getCompletedAtTimestamp(b) - getCompletedAtTimestamp(a)
-    })
-    const bestRunEntry = getBestRunEntry(series.entries)
-    const runCountLabel = `${series.entries.length} ${series.entries.length === 1 ? 'Lauf' : 'Läufe'}`
-
-    return (
-      <article
-        key={series.seriesId}
-        className="gallery-detail-challenge-card gallery-detail-start-state-card"
-      >
-        <div className="gallery-detail-challenge-card-head">
-          <span className="gallery-detail-challenge-medal" aria-hidden="true">
-            <GitBranch size={22} strokeWidth={2.3} />
-          </span>
-          <div className="gallery-detail-challenge-card-title">
-            <span className="saved-games-kicker">Startzustand-Serie {seriesNumber}</span>
-            <strong>{formatDifficultyLabel(displayEntry.config)} - {runCountLabel}</strong>
-            <small className="gallery-detail-start-state-summary">
-              Gemeinsames gespeichertes Startbrett ohne Challenge-Serienbezug.
-            </small>
-            {bestRunEntry ? (
-              <small className="gallery-detail-series-best-run">
-                Bester Lauf: {formatTime(bestRunEntry.time)} - {bestRunEntry.moves} Züge
-              </small>
-            ) : null}
-          </div>
-          <div className="gallery-detail-challenge-card-actions">
-            <span className={`gallery-detail-start-state-badge${series.cleanAnchorEntry ? ' is-clean' : ''}`}>
-              <GitBranch aria-hidden="true" size={14} strokeWidth={2.4} />
-              {series.cleanAnchorEntry ? 'Cleane Vorlage' : 'Übungsserie'}
-            </span>
-            <button
-              type="button"
-              className="gallery-detail-challenge-collapse-toggle"
-              aria-expanded={!isCollapsed}
-              aria-controls={seriesBodyId}
-              aria-label={`Startzustand-Serie ${seriesNumber} ${isCollapsed ? 'ausklappen' : 'einklappen'}`}
-              onClick={() => {
-                if (isCollapsed) setChoiceId(series.originEntry.id)
-                toggleStartStateSeries(series.seriesId)
-              }}
-              onKeyDown={handleActionKeyDown}
-              data-app-tooltip={isCollapsed ? 'Startzustand-Serie ausklappen.' : 'Startzustand-Serie einklappen.'}
-              data-app-tooltip-position="top"
-            >
-              <ChevronDown
-                aria-hidden="true"
-                className={isCollapsed ? '' : 'is-expanded'}
-                size={14}
-                strokeWidth={2.5}
-              />
-            </button>
-          </div>
-        </div>
-
-        <AnimatedCollapse
-          id={seriesBodyId}
-          isOpen={!isCollapsed}
-          className="gallery-detail-challenge-card-collapse"
-        >
-          <div className="gallery-detail-challenge-card-body">
-            <div className="gallery-detail-challenge-target gallery-detail-start-state-target">
-              <GalleryStartBoardPreview
-                entry={practiceEntry ?? displayEntry}
-                className="gallery-detail-challenge-start-board"
-              />
-              <div className="gallery-detail-challenge-target-copy">
-                <div className="gallery-detail-challenge-target-heading">
-                  <span className="gallery-detail-challenge-target-icon" aria-hidden="true">
-                    <GitBranch size={17} strokeWidth={2.5} />
-                  </span>
-                  <span>{challengeTarget ? 'Vorlage dieser Serie' : 'Gemeinsamer Startzustand'}</span>
-                </div>
-                <div className="gallery-detail-challenge-target-metrics" aria-label="Werte der Startzustand-Serie">
-                  {challengeTarget ? (
-                    <>
-                      <span>
-                        <small>Zeit</small>
-                        <strong>{formatTime(challengeTarget.time)}</strong>
-                      </span>
-                      <span>
-                        <small>Netto-Züge</small>
-                        <strong>{challengeTarget.moves}</strong>
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span>
-                        <small>Stufe</small>
-                        <strong>{formatDifficultyLabel(displayEntry.config)}</strong>
-                      </span>
-                      <span>
-                        <small>Läufe</small>
-                        <strong>{series.entries.length}</strong>
-                      </span>
-                    </>
-                  )}
-                </div>
-                <small>
-                  {challengeTarget
-                    ? 'Der cleane Lauf ist die Medaillen-Vorlage; Übungsläufe mit demselben Startbrett stehen getrennt darunter.'
-                    : 'Alle zugehörigen Läufe teilen genau dieses gespeicherte Startbrett.'}
-                </small>
-                <button
-                  type="button"
-                  className="gallery-detail-challenge-replay"
-                  disabled={!challengeTarget && !practiceEntry}
-                  onClick={() => {
-                    if (challengeTarget) {
-                      setPendingChallengeTarget(challengeTarget)
-                    } else if (practiceEntry) {
-                      onReplayEntry(practiceEntry, 'practice')
-                    }
-                  }}
-                  onKeyDown={handleActionKeyDown}
-                  aria-label={challengeTarget
-                    ? `Cleane Vorlage der Startzustand-Serie ${seriesNumber} herausfordern`
-                    : `Gemeinsamen Startzustand der Startzustand-Serie ${seriesNumber} üben`}
-                  data-app-tooltip={challengeTarget
-                    ? 'Startet den cleanen Lauf als Medaillen-Vorlage mit demselben gespeicherten Startzustand.'
-                    : practiceEntry
-                      ? 'Spielt den gemeinsamen gespeicherten Startzustand als Übung ohne Medaille.'
-                      : 'Gemeinsamer Startzustand ohne verfügbare Bilddaten.'}
-                  data-app-tooltip-position="top"
-                >
-                  {challengeTarget ? 'Vorlage herausfordern' : 'Startzustand üben'}
-                </button>
-              </div>
-            </div>
-
-            <div className="gallery-detail-challenge-attempts gallery-detail-start-state-runs">
-              <div className="gallery-detail-challenge-attempts-head">
-                <GitBranch aria-hidden="true" size={16} strokeWidth={2.4} />
-                <span>{series.cleanAnchorEntry ? 'Übungsläufe für diesen Startzustand' : 'Zugehörige Läufe'}</span>
-                <strong>{practiceEntries.length}</strong>
-              </div>
-              {series.cleanAnchorEntry ? (
-                <button
-                  type="button"
-                  className="gallery-detail-challenge-related-action gallery-detail-start-state-practice-action"
-                  disabled={!practiceEntry}
-                  onClick={() => {
-                    if (practiceEntry) onReplayEntry(practiceEntry, 'practice')
-                  }}
-                  onKeyDown={handleActionKeyDown}
-                  aria-label={`Startzustand der Startzustand-Serie ${seriesNumber} als Übung starten`}
-                  data-app-tooltip={practiceEntry
-                    ? 'Spielt den gemeinsamen gespeicherten Startzustand als Übung ohne Medaille.'
-                    : 'Gemeinsamer Startzustand ohne verfügbare Bilddaten.'}
-                  data-app-tooltip-position="top"
-                >
-                  Startzustand üben
-                </button>
-              ) : null}
-              <div className="gallery-detail-challenge-attempt-list">
-                {rankedPracticeEntries.map((seriesEntry, practiceIndex) => {
-                  const relation = startStateRelations.entriesByEntryId.get(seriesEntry.id)
-                  const role = series.cleanAnchorEntry
-                    ? `Übungslauf ${practiceIndex + 1}`
-                    : relation?.isOrigin
-                      ? 'Ursprung'
-                      : `Übung ${relation?.entryNumber ?? 1}`
-                  const statusLabels = [
-                    seriesEntry.id === representativeEntry.id ? 'Aktuell' : null,
-                    seriesEntry.time === bestTime ? 'Bestzeit' : null,
-                    seriesEntry.moves === bestMoves ? 'Bestweg' : null,
-                  ].filter((label): label is string => Boolean(label))
-                  const profileLabel = seriesEntry.hasDetailedProfile
-                    ? formatAssistanceModeLabel(seriesEntry.assistanceMode)
-                    : formatProfileSourceLabel(seriesEntry.hasDetailedProfile)
-
-                  return (
-                    <div
-                      key={seriesEntry.id}
-                      className={`gallery-detail-challenge-attempt gallery-detail-start-state-run${seriesEntry.id === representativeEntry.id ? ' is-current' : ''}`}
-                    >
-                      <span className="gallery-detail-challenge-attempt-node" aria-hidden="true">
-                        <GitBranch size={14} strokeWidth={2.5} />
-                      </span>
-                      <div>
-                        <span>{role}</span>
-                        <strong>{formatTime(seriesEntry.time)} - {seriesEntry.moves} Netto</strong>
-                        <small>{formatDate(seriesEntry.completedAt)}</small>
-                      </div>
-                      <div className="gallery-detail-start-state-run-status">
-                        <strong>{profileLabel}</strong>
-                        <small>{statusLabels.length > 0 ? statusLabels.join(' - ') : 'Gleicher Startzustand'}</small>
-                      </div>
-                    </div>
-                  )
-                })}
-                {rankedPracticeEntries.length === 0 ? (
-                  <div className="gallery-detail-start-state-empty-runs" role="status">
-                    Noch keine Übungsläufe für diesen Startzustand.
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        </AnimatedCollapse>
-      </article>
-    )
-  }
-
-  useEffect(() => {
-    if (typeof window === 'undefined') {
-      return
-    }
-
-    const frameId = window.requestAnimationFrame(() => {
-      initialFocusRef.current?.focus({ preventScroll: true })
-    })
-
-    return () => {
-      window.cancelAnimationFrame(frameId)
-    }
-  }, [entry.id, initialFocusRef])
-
-  const renderAllRuns = () => (
-    <div className="run-list">
-      <p className="gallery-detail-copy">
-        {solveCountCopy} Gezeigt wird der jüngste Lauf, der zu deiner aktuellen Auswahl passt,
-        vom {formatDate(representativeEntry.completedAt)}. {motifReplayCopy}
-      </p>
-      <div className="dashboard-inline-chips">
-        <span className="saved-game-chip">{formatPuzzleSize(representativeEntry.config)}</span>
-        <span className="saved-game-chip">Auswahl {solveCountLabel}</span>
-        <span className="saved-game-chip">
-          Motiv {motifDifficultyCount} {motifDifficultyCount === 1 ? 'Stufe' : 'Stufen'}
-        </span>
-        <span className="saved-game-chip">
-          {motifReplayableCount > 0 ? `Replay ${motifReplayableCount}` : 'Archiv'}
-        </span>
-        {motifBestTimeLabel ? <span className="saved-game-chip">Rekord {motifBestTimeLabel}</span> : null}
-        {motifBestCleanTimeLabel ? (
-          <span className="saved-game-chip">Clean {motifBestCleanTimeLabel}</span>
-        ) : null}
-        {!representativeEntry.hasDetailedProfile ? <span className="saved-game-chip">Legacy-Profil</span> : null}
-      </div>
-
-      {challengeSeries.length > 0 ? (
-        <section className="gallery-detail-challenge-series" aria-labelledby="gallery-detail-challenge-series-title">
-          <div className="gallery-detail-replay-header">
-            <span id="gallery-detail-challenge-series-title" className="saved-games-kicker">Challenge-Startzustand-Serien</span>
-            <p className="gallery-detail-replay-copy">
-              Eine Karte fasst alle Läufe mit identischem gespeicherten Startbrett zusammen.
-            </p>
-          </div>
-
-          <div
-            className="gallery-detail-challenge-series-list"
-            data-gallery-detail-action-group="true"
-          >
-            {challengeSeries.map((series, seriesIndex) => {
-              const target = series.targetEntry
-              const estimatedTarget = series.estimatedTarget
-              const isEstimatedOriginSeries = Boolean(estimatedTarget?.synthetic)
-              const bestAttempt = series.bestAttempt
-              const isCollapsed = !expandedChallengeSeriesIds.has(series.targetId)
-              const seriesBodyId = `gallery-detail-challenge-series-body-${seriesIndex}`
-              const targetOrigin = timelineRelations.attemptsByEntryId.get(series.targetId) ?? null
-              const canReplayTargetStart = canPractice(target)
-              const selected = choicesById.get(series.targetId)
-              const canChallengeAgain = Boolean(selected?.challenge)
-              const qualificationEntry = selected?.qualification
-              const startBoardPreviewEntry = selected?.practice ?? target
-              const rankedAttempts = series.attempts
-              const startStateFamilyOriginId = target
-                ? [target, ...series.relatedStartStateEntries].sort(
-                    (a, b) => getCompletedAtTimestamp(a) - getCompletedAtTimestamp(b)
-                  )[0]?.id ?? target.id
-                : null
-              const relatedPracticeEntry = [target, ...series.relatedStartStateEntries].find(canPractice)
-              const bestRunEntry = getBestRunEntry([
-                target,
-                ...series.attempts,
-                ...series.preTemplateEntries,
-                ...series.relatedStartStateEntries,
-              ])
-
-              return (
-                <article
-                  key={series.targetId}
-                  className={`gallery-detail-challenge-card series-tone-${seriesIndex % 4}`}
-                >
-                  <div className="gallery-detail-challenge-card-head">
-                    <span className="gallery-detail-challenge-medal" aria-hidden="true">
-                      <GitBranch size={22} strokeWidth={2.3} />
-                    </span>
-                    <div className="gallery-detail-challenge-card-title">
-                      <span className="saved-games-kicker">
-                        Startzustand-Serie {seriesIndex + 1}
-                      </span>
-                      <strong>
-                        {target
-                          ? `${formatDifficultyLabel(target.config)} vom ${formatDate(target.completedAt)}`
-                          : estimatedTarget
-                            ? `Gestartet mit geschätztem Ziel: ${estimatedTarget.moves} Züge / ${formatTime(estimatedTarget.time)}`
-                            : 'Vorlagenlauf nicht mehr vorhanden'}
-                      </strong>
-                      {estimatedTarget ? (
-                        <small className="gallery-detail-challenge-origin">
-                          {target
-                            ? 'Enthält die geschätzte Vorphase und die echte Vorlage dieses Startbretts.'
-                            : 'Enthält die geschätzte Vorphase dieses Startbretts; eine echte Vorlage fehlt noch.'}
-                        </small>
-                      ) : null}
-                      {targetOrigin ? (
-                        <small className="gallery-detail-challenge-origin">
-                          Entstanden aus Versuch {targetOrigin.attemptNumber} der Challenge-Serie {targetOrigin.seriesNumber}.
-                        </small>
-                      ) : null}
-                      {bestRunEntry ? (
-                        <small className="gallery-detail-series-best-run">
-                          Bester Lauf: {formatTime(bestRunEntry.time)} - {bestRunEntry.moves} Züge
-                        </small>
-                      ) : null}
-                    </div>
-                    <div className="gallery-detail-challenge-card-actions">
-                      <span className={`gallery-detail-challenge-best-medal is-${series.bestMedal ?? 'none'}`}>
-                        <Medal aria-hidden="true" size={15} strokeWidth={2.4} />
-                        {series.bestMedal
-                          ? formatChallengeMedalLabel(series.bestMedal)
-                          : isEstimatedOriginSeries
-                            ? 'Vorlage erspielen'
-                            : 'Noch keine Medaille'}
-                      </span>
-                      <button
-                        type="button"
-                        className="gallery-detail-challenge-collapse-toggle"
-                        aria-expanded={!isCollapsed}
-                        aria-controls={seriesBodyId}
-                        aria-label={`Challenge-Serie ${seriesIndex + 1} ${isCollapsed ? 'ausklappen' : 'einklappen'}`}
-                        onClick={() => {
-                          if (isCollapsed) setChoiceId(series.targetId)
-                          toggleChallengeSeries(series.targetId)
-                        }}
-                        onKeyDown={handleActionKeyDown}
-                        data-app-tooltip={isCollapsed ? 'Challenge-Serie ausklappen.' : 'Challenge-Serie einklappen.'}
-                        data-app-tooltip-position="top"
-                      >
-                        <ChevronDown
-                          aria-hidden="true"
-                          className={isCollapsed ? '' : 'is-expanded'}
-                          size={14}
-                          strokeWidth={2.5}
-                        />
-                      </button>
-                    </div>
-                  </div>
-
-                  <AnimatedCollapse
-                    id={seriesBodyId}
-                    isOpen={!isCollapsed}
-                    className="gallery-detail-challenge-card-collapse"
-                  >
-                  <div className="gallery-detail-challenge-card-body">
-                  <div className="gallery-detail-challenge-target">
-                    <GalleryStartBoardPreview
-                      entry={startBoardPreviewEntry}
-                      className="gallery-detail-challenge-start-board"
-                    />
-                    <div className="gallery-detail-challenge-target-copy">
-                      <div className="gallery-detail-challenge-target-heading">
-                        <span className="gallery-detail-challenge-target-icon" aria-hidden="true">
-                          <Target size={17} strokeWidth={2.5} />
-                        </span>
-                        <span>{isEstimatedOriginSeries ? (target ? 'Echte Vorlage' : 'Geschätztes Ziel') : 'Vorlage dieser Serie'}</span>
-                      </div>
-                      {target ? (
-                        <div className="gallery-detail-challenge-target-metrics" aria-label="Werte der Challenge-Vorlage">
-                          <span>
-                            <small>Zeit</small>
-                            <strong>{formatTime(target.time)}</strong>
-                          </span>
-                          <span>
-                            <small>Netto-Züge</small>
-                            <strong>{target.moves}</strong>
-                          </span>
-                        </div>
-                      ) : estimatedTarget ? (
-                        <div className="gallery-detail-challenge-target-metrics" aria-label="Werte des geschätzten Ziels">
-                          <span>
-                            <small>Zielzeit</small>
-                            <strong>{formatTime(estimatedTarget.time)}</strong>
-                          </span>
-                          <span>
-                            <small>Zielzüge</small>
-                            <strong>{estimatedTarget.moves}</strong>
-                          </span>
-                        </div>
-                      ) : (
-                        <strong>Nicht mehr vorhanden</strong>
-                      )}
-                      <small>
-                        {isEstimatedOriginSeries
-                          ? target
-                            ? 'Vorlage: erster erfolgreicher cleaner Referenzlauf dieses Startbretts.'
-                            : 'Noch keine echte Vorlage vorhanden. Eine Qualifikation kann sie erzeugen.'
-                          : target
-                          ? `Vorlage: Referenzlauf für ${series.attempts.length} ${series.attempts.length === 1 ? 'Medaillenlauf' : 'Medaillenläufe'} dieses Startbretts.`
-                          : 'Historische Challenge-Serie ohne vorhandene Vorlage.'}
-                      </small>
-                      <button
-                        type="button"
-                        className="gallery-detail-challenge-replay"
-                        disabled={isEstimatedOriginSeries && !target ? !qualificationEntry : (!canReplayTargetStart || !target)}
-                        onClick={() => {
-                          if (isEstimatedOriginSeries && !target) {
-                            if (qualificationEntry) onReplayEntry(qualificationEntry, 'qualification')
-                            return
-                          }
-                          if (!target) return
-                          if (canChallengeAgain) {
-                            setPendingChallengeTarget(target)
-                          } else {
-                            onReplayEntry(target, 'run')
-                          }
-                        }}
-                        onKeyDown={handleActionKeyDown}
-                        data-app-tooltip={isEstimatedOriginSeries && !target
-                          ? qualificationEntry
-                            ? 'Startet denselben gespeicherten Startzustand als Qualifikation ohne Medaille.'
-                            : 'Noch kein replaybarer Ursprungslauf für diese Schätzung vorhanden.'
-                          : canChallengeAgain
-                          ? 'Nur diese cleane Vorlage mit demselben gespeicherten Startzustand erneut herausfordern.'
-                          : canReplayTargetStart
-                            ? 'Dieser Lauf wurde nicht clean gelöst und startet deshalb nur als Übung ohne Medaille.'
-                            : 'Die Vorlage kann nicht erneut als Challenge gestartet werden.'}
-                        data-app-tooltip-position="top"
-                      >
-                        {isEstimatedOriginSeries && !target
-                          ? 'Qualifikationslauf starten'
-                          : canChallengeAgain
-                          ? 'Vorlage herausfordern'
-                          : canReplayTargetStart
-                            ? 'Startzustand üben'
-                            : 'Vorlage nicht verfügbar'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {series.preTemplateEntries.length > 0 ? (
-                    <div className="gallery-detail-challenge-related-start-state">
-                      <div className="gallery-detail-challenge-related-head">
-                        <GitBranch aria-hidden="true" size={16} strokeWidth={2.4} />
-                        <span>Vor dem echten Ziel</span>
-                        <strong>{series.preTemplateEntries.length}</strong>
-                      </div>
-                      <p>Läufe aus der geschätzten Phase, bevor dieses Startbrett eine echte Vorlage hatte.</p>
-                      {isEstimatedOriginSeries && !target && qualificationEntry ? (
-                        <button
-                          type="button"
-                          className="gallery-detail-challenge-related-action is-shared"
-                          onClick={() => onReplayEntry(qualificationEntry, 'practice')}
-                          onKeyDown={handleActionKeyDown}
-                          aria-label={`Startzustand der Challenge-Serie ${seriesIndex + 1} als Übung starten`}
-                          data-app-tooltip="Spielt den gespeicherten Startzustand frei als Übung ohne Qualifikation und ohne Medaille."
-                          data-app-tooltip-position="top"
-                        >
-                          Startzustand üben
-                        </button>
-                      ) : null}
-                      <div className="gallery-detail-challenge-related-list">
-                        {series.preTemplateEntries.map((preTemplateEntry) => (
-                          <div key={preTemplateEntry.id} className="gallery-detail-challenge-related-row">
-                            <span className="gallery-detail-challenge-related-node" aria-hidden="true">
-                              <GitBranch size={13} strokeWidth={2.5} />
-                            </span>
-                            <div>
-                              <span>
-                                {preTemplateEntry.qualificationResult === 'failed'
-                                  ? 'Qualifikation gescheitert'
-                                  : preTemplateEntry.challengeRunKind === 'qualification'
-                                    ? 'Qualifikation'
-                                    : 'Soft-Übung'}
-                              </span>
-                              <strong>{formatTime(preTemplateEntry.time)} - {preTemplateEntry.moves} Netto</strong>
-                              <small>{getPreTemplateEntryComment(preTemplateEntry)}</small>
-                              <small>{formatDate(preTemplateEntry.completedAt)} - {formatAssistanceModeLabel(preTemplateEntry.assistanceMode)}</small>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {series.medalHistory.length > 0 ? <div
-                    className="gallery-detail-challenge-medal-history"
-                    aria-label={`Medaillen-Entwicklung: ${series.medalHistory.map((item) => formatChallengeMedalLabel(item.medal)).join(' zu ')}`}
-                  >
-                    <div className="gallery-detail-challenge-medal-history-head">
-                      <Medal aria-hidden="true" size={16} strokeWidth={2.4} />
-                      <span>Medaillen-Entwicklung</span>
-                      <strong>{series.medalHistory.length}</strong>
-                    </div>
-                    <div className="gallery-detail-challenge-medal-history-track">
-                      {series.medalHistory.map((item, index) => (
-                        <div
-                          key={item.attempt.id}
-                          className={`gallery-detail-challenge-medal-history-step is-${item.medal} is-${item.trend}`}
-                          data-app-tooltip={`Versuch ${item.attemptNumber}: ${formatChallengeMedalLabel(item.medal)}${item.trend === 'upgrade' ? ' - Aufstieg' : item.trend === 'confirmed' ? ' - bestätigt' : item.trend === 'downgrade' ? ' - unter bisherigem Stand' : ''}.`}
-                          data-app-tooltip-position="top"
-                        >
-                          {index > 0 ? <span className="gallery-detail-challenge-medal-history-arrow" aria-hidden="true">→</span> : null}
-                          <span className="gallery-detail-challenge-medal-history-node" aria-hidden="true">
-                            {getChallengeMedalEmoji(item.medal)}
-                          </span>
-                          <span className="gallery-detail-challenge-medal-history-copy">
-                            <small>Versuch {item.attemptNumber}</small>
-                            <strong>{formatChallengeMedalLabel(item.medal)}</strong>
-                            {item.trend === 'upgrade' ? <em>Aufstieg</em> : null}
-                            {item.trend === 'confirmed' ? <em>Bestätigt</em> : null}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div> : null}
-
-                  <div className="gallery-detail-challenge-attempts">
-                    <div className="gallery-detail-challenge-attempts-head">
-                      <Trophy aria-hidden="true" size={16} strokeWidth={2.4} />
-                      <span>Medaillenläufe</span>
-                      <strong>{series.attempts.length}</strong>
-                    </div>
-                    <div className="gallery-detail-challenge-attempt-list">
-                        {rankedAttempts.map((attempt, index) => {
-                          const timeDelta = target ? attempt.time - target.time : null
-                          const movesDelta = target ? attempt.moves - target.moves : null
-                          const isBestAttempt = attempt.id === bestAttempt?.id
-                          const followUpSeries = timelineRelations.targetsByEntryId.get(attempt.id) ?? null
-
-                          return (
-                            <div key={attempt.id} className={`gallery-detail-challenge-attempt is-${attempt.challengeMedal ?? 'bronze'}`}>
-                              <span className="gallery-detail-challenge-attempt-node" aria-hidden="true">
-                                <Medal size={14} strokeWidth={2.5} />
-                              </span>
-                              <div>
-                                <span>Versuch {index + 1} von {series.attempts.length}</span>
-                                <strong>
-                                  {formatChallengeMedalLabel(attempt.challengeMedal ?? 'bronze')}
-                                  {isBestAttempt ? ' · Bester Versuch' : ''}
-                                </strong>
-                                <small>{formatDate(attempt.completedAt)}</small>
-                                <small>Gewertet: cleaner Versuch gegen diese Vorlage.</small>
-                              </div>
-                              <div>
-                                <strong>{formatTime(attempt.time)} · {attempt.moves} Netto</strong>
-                                {timeDelta !== null && movesDelta !== null ? (
-                                  <small>
-                                    {formatChallengeDelta(timeDelta, 'Sek.')} · {formatChallengeDelta(movesDelta, 'Züge')}
-                                  </small>
-                                ) : null}
-                                {followUpSeries ? (
-                                  <small className="is-follow-up-series">
-                                    Danach Vorlage der Challenge-Serie {followUpSeries.seriesNumber}
-                                  </small>
-                                ) : null}
-                              </div>
-                            </div>
-                          )
-                        })}
-                    </div>
-                  </div>
-
-                  {relatedPracticeEntry ? (
-                    <div className="gallery-detail-challenge-related-start-state">
-                      <div className="gallery-detail-challenge-related-head">
-                        <GitBranch aria-hidden="true" size={16} strokeWidth={2.4} />
-                        <span>Weitere Läufe dieses Startbretts</span>
-                        <strong>
-                          {series.relatedStartStateEntries.length} {series.relatedStartStateEntries.length === 1 ? 'Lauf' : 'Läufe'}
-                        </strong>
-                      </div>
-                      <p>
-                        Gleiches Startbrett wie die Vorlage, aber nicht Teil der Medaillenwertung.
-                      </p>
-                      <button
-                        type="button"
-                        className="gallery-detail-challenge-related-action is-shared"
-                        disabled={!relatedPracticeEntry}
-                        onClick={() => {
-                          if (relatedPracticeEntry) onReplayEntry(relatedPracticeEntry, 'practice')
-                        }}
-                        onKeyDown={handleActionKeyDown}
-                        aria-label={series.relatedStartStateEntries.length > 0
-                          ? 'Gemeinsamen Startzustand der verwandten Läufe üben'
-                          : `Startzustand der Challenge-Serie ${seriesIndex + 1} als Übung starten`}
-                        data-app-tooltip={relatedPracticeEntry
-                          ? 'Spielt den gemeinsamen gespeicherten Startzustand als Übung ohne Medaille.'
-                          : 'Gemeinsamer Startzustand ohne verfügbare Bilddaten.'}
-                        data-app-tooltip-position="top"
-                      >
-                        Startzustand üben
-                      </button>
-                      <div className="gallery-detail-challenge-related-list">
-                        {series.relatedStartStateEntries.length > 0 ? series.relatedStartStateEntries.map((relatedEntry) => {
-                          const canStartRelatedChallenge = isGalleryChallengeTargetEligible(relatedEntry)
-                          const relatedRole = relatedEntry.id === startStateFamilyOriginId
-                            ? 'Verwandter Ursprung'
-                            : canStartRelatedChallenge
-                              ? 'Alternative cleane Vorlage'
-                              : 'Verwandter Übungslauf'
-
-                          return (
-                            <div key={relatedEntry.id} className="gallery-detail-challenge-related-row">
-                              <span className="gallery-detail-challenge-related-node" aria-hidden="true">
-                                <GitBranch size={13} strokeWidth={2.5} />
-                              </span>
-                              <div>
-                                <span>{relatedRole}</span>
-                                <strong>{formatTime(relatedEntry.time)} - {relatedEntry.moves} Netto</strong>
-                                <small>
-                                  {formatDate(relatedEntry.completedAt)} - {formatAssistanceModeLabel(relatedEntry.assistanceMode)}
-                                </small>
-                                <small>{getRelatedStartStateEntryComment(relatedEntry, canStartRelatedChallenge)}</small>
-                              </div>
-                            </div>
-                          )
-                        }) : (
-                          <div className="gallery-detail-start-state-empty-runs" role="status">
-                            Noch keine Übungsläufe für diesen Startzustand.
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ) : null}
-                  </div>
-                  </AnimatedCollapse>
-                </article>
-              )
-            })}
-          </div>
-        </section>
-      ) : null}
-
-      {startStateSeries.length > 0 ? (
-        <section className="gallery-detail-start-state-series" aria-labelledby="gallery-detail-start-state-title">
-          <div className="gallery-detail-replay-header">
-            <span id="gallery-detail-start-state-title" className="saved-games-kicker">Startzustand-Serien</span>
-            <p className="gallery-detail-replay-copy">
-              Pro gemeinsamem Startbrett eine Karte; cleane Vorlagen und Serien-Bestwerte stehen in der Laufübersicht zuerst.
-            </p>
-          </div>
-
-          <div className="gallery-detail-start-state-series-list" data-gallery-detail-action-group="true">
-            {startStateSeries.map(renderStartStateSeries)}
-          </div>
-        </section>
-      ) : null}
-
-      {standaloneTimelineEntries.length > 0 ? (
-        <section className="gallery-detail-timeline" aria-labelledby="gallery-detail-timeline-title">
-          <div className="gallery-detail-replay-header">
-            <span id="gallery-detail-timeline-title" className="saved-games-kicker">Eigenständige Läufe</span>
-            <p className="gallery-detail-replay-copy">
-              Eigene Startzustände ohne Verbindung zu einer bestehenden Challenge- oder Startzustand-Serie.
-            </p>
-          </div>
-
-          <div className="gallery-detail-timeline-list" data-gallery-detail-action-group="true">
-            {standaloneTimelineEntries.map(renderTimelineEntry)}
-          </div>
-        </section>
-      ) : null}
-
-    </div>
-  )
-
   const showTags = aiTags.length > 0 || aiTagging || canEditTags
-  const showSelector = view === 'compare' || view === 'medals' || (view === 'all' && choices.length > 1)
+  const showSelector = view !== 'all' || choices.length > 1
+  const wholeMotif = all && choices.length > 1
+  const chooseBoard = (id: string) => {
+    setList(defaultRunList)
+    setAll(!id)
+    setChoiceId(id || undefined)
+    setComparison({ run: '', against: '' })
+  }
 
   return (
     <AnimatedDialog
@@ -1220,9 +283,9 @@ export default function UploadGalleryDetailDialog({
       <header className="run-head">
         <h3 id="gallery-detail-title">
           Laufdetails
-          <span><i style={{ backgroundColor: STATS_DIFFICULTY_COLORS[level] }} />{formatDifficultyLabel(config)}</span>
+          {(!wholeMotif || view !== 'all') && <span><i style={{ backgroundColor: STATS_DIFFICULTY_COLORS[level] }} />{formatDifficultyLabel(config)}</span>}
         </h3>
-        <span id={descriptionId}>{timelineEntries.length} {timelineEntries.length === 1 ? 'Lauf' : 'Läufe'}</span>
+        <span id={descriptionId}>{timelineEntries.length} {timelineEntries.length === 1 ? 'Lauf' : 'Läufe'} insgesamt</span>
         <button ref={closeButtonRef} type="button" className="run-control" onClick={onClose}
           aria-label="Schließen" data-page-primary-focus={!canReplayMotif && !onCollectEntry ? 'true' : undefined}>
           <X aria-hidden="true" /><span>Schließen</span>
@@ -1235,18 +298,12 @@ export default function UploadGalleryDetailDialog({
             {detailImage ? (
               <img src={detailImage} alt={`Gelöstes Puzzle ${formatDifficultyLabel(representativeEntry.config)} vom ${formatDate(representativeEntry.completedAt)}`} />
             ) : 'Archiv'}
-            {activePalette && (
-              <span className="image-card-palette gallery-detail-palette" aria-hidden="true">
-                <span className="image-card-palette-swatch image-card-palette-swatch-primary" />
-                <span className="image-card-palette-swatch image-card-palette-swatch-accent" />
-                <span className="image-card-palette-swatch image-card-palette-swatch-glow" />
-              </span>
-            )}
+            {detailImage && <button className="run-control run-zoom" type="button" aria-label="Motiv vergrößern" onClick={() => setTool('photo')}><Maximize2 /></button>}
           </div>
           {showTags && (
             <button type="button" className="run-control run-tag-toggle" aria-label="Tags & Sortierung"
-              aria-pressed={view === 'tags'} onClick={() => setView(view === 'tags' ? 'compare' : 'tags')}>
-              <span><small>Motiv</small>
+              aria-haspopup="dialog" onClick={() => setTool('tags')}>
+              <span><small>Tags</small>
                 {aiTags.length ? aiTags.slice(0, 3).map(tag => '#' + tag.label).join('   ') : 'Tags & Sortierung'}
                 {aiTags.length > 3 && `  +${aiTags.length - 3}`}
               </span>
@@ -1254,11 +311,29 @@ export default function UploadGalleryDetailDialog({
             </button>
           )}
           {similarEntries.length > 0 && (
-            <button type="button" className="run-control run-similar" aria-pressed={view === 'similar'}
-              onClick={() => setView(view === 'similar' ? 'compare' : 'similar')}>
+            <button type="button" className="run-control run-similar" aria-haspopup="dialog"
+              onClick={() => setTool('similar')}>
               <Image aria-hidden="true" />Ähnliche Motive<ChevronRight aria-hidden="true" />
             </button>
           )}
+          <div className="run-actions" role="group" aria-label="Motivaktionen" data-gallery-detail-action-group="true">
+            {onCollectEntry && (
+              <button ref={collectButtonRef} type="button" className="run-control" onClick={() => onCollectEntry(entry)}
+                data-page-primary-focus={!canReplayMotif ? 'true' : undefined} onKeyDown={handleActionKeyDown}
+                aria-label={`Galerie-Bild ${formatDifficultyLabel(representativeEntry.config)} vom ${formatDate(representativeEntry.completedAt)} zu einer Sammlung hinzufügen`}>
+                <Layers aria-hidden="true" />Zur Sammlung hinzufügen
+              </button>
+            )}
+            <button ref={replayButtonRef} type="button" className="run-control run-new" disabled={!canReplayMotif}
+              onClick={() => motifReplayEntry && onReplayEntry(motifReplayEntry, 'motif')} onKeyDown={handleActionKeyDown}
+              aria-label={motifReplayEntry
+                ? `Motiv ${formatDifficultyLabel(motifReplayEntry.config)} vom ${formatDate(motifReplayEntry.completedAt)} komplett neu spielen`
+                : 'Motiv neu spielen derzeit nicht verfügbar'}
+              data-page-primary-focus={canReplayMotif ? 'true' : undefined}
+              data-app-tooltip="Motiv neu in den Zuschnitt laden. Schwierigkeit und Ausschnitt können angepasst werden.">
+              <Play aria-hidden="true" />Motiv neu konfigurieren
+            </button>
+          </div>
         </aside>
 
         <section className="run-main">
@@ -1270,16 +345,17 @@ export default function UploadGalleryDetailDialog({
               </button>
             ))}
           </div>
-          <div key={view} className={`run-panel run-${view}`}>
+          <div ref={panel} tabIndex={-1} className={`run-panel run-${view}`}>
             {choice && showSelector && (
               <div className="run-choice">
                 <label>
-                  <span aria-hidden="true">{choiceLabel} {choices.indexOf(choice) + 1} von {choices.length}</span>
-                  <select aria-label="Serie oder Lauf auswählen" value={choice.id} onChange={event => setChoiceId(event.target.value)}>
+                  <span aria-hidden="true">{wholeMotif && view === 'all' ? 'Alle Läufe des Motivs' : `${choice.practice ? 'Startbrett' : 'Lauf'} ${choices.indexOf(choice) + 1} von ${choices.length}`}</span>
+                  <select aria-label="Serie oder Lauf auswählen" value={wholeMotif && view === 'all' ? '' : choice.id} onChange={event => chooseBoard(event.target.value)}>
+                    {view === 'all' && <option value="">Alle Läufe des Motivs</option>}
                     {choices.map((item, index) => (
                       <option key={item.id} value={item.id}>
-                        {choiceLabel} {index + 1} von {choices.length}
-                        {choices.length > 1 && ` · ${formatDifficultyLabel(item.anchor.config)}`}
+                        {item.practice ? 'Startbrett' : 'Lauf'} {index + 1}
+                        {choices.length > 1 && ` · ${formatDifficultyLabel(item.anchor.config)} · ${formatDate(item.anchor.completedAt)}`}
                       </option>
                     ))}
                   </select>
@@ -1290,9 +366,32 @@ export default function UploadGalleryDetailDialog({
                 )}
               </div>
             )}
-            {view === 'compare' && choice && <GalleryRunComparison choice={choice} />}
+            {view === 'compare' && choice && (
+              <GalleryRunComparison
+                choice={choice}
+                entries={timelineEntries}
+                goal={currentMedalGoal}
+                selection={comparison}
+                onChange={setComparison}
+                records={choice.estimate?.medalRulesVersion === 2 ? getMedalSeriesRecords(timelineEntries, choice.estimate.entryId) : null}
+              />
+            )}
+            {(view === 'compare' || view === 'medals') && choice?.practice && (
+              <button type="button" className="run-control run-to-start" onClick={revealStartStateCard}>
+                <Crosshair aria-hidden="true" />Zum Startbrett
+              </button>
+            )}
             {view === 'medals' && (
-              choice?.history.length ? (
+              <>
+                <h4>Beste Medaillen dieses Motivs je Raster</h4>
+                <p className="run-medals-by-size" aria-label="Beste Medaillen je Raster">
+                  {DIFFICULTY_OPTIONS.map(({ rows, cols }) => {
+                    const medal = getBestChallengeMedal(timelineEntries.filter((run) => run.config.rows === rows && run.config.cols === cols))
+                    return <span key={`${rows}x${cols}`}>{rows}×{cols} {medal ? formatChallengeMedalLabel(medal) : '–'}</span>
+                  })}
+                </p>
+                <h4>Medaillenverlauf der ausgewählten Serie</h4>
+                {choice?.history.length ? (
                 <ol className="run-history" aria-label="Medaillen nach Datum">
                   {choice.history.map(({ attempt, attemptNumber, medal, trend }) => (
                     <li key={attempt.id}>
@@ -1303,10 +402,51 @@ export default function UploadGalleryDetailDialog({
                     </li>
                   ))}
                 </ol>
-              ) : <p>Für diesen Startzustand gibt es noch keine Medaillenläufe.</p>
+                ) : <p>Für diesen Startzustand gibt es noch keine Medaillenläufe.</p>}
+              </>
             )}
-            {view === 'all' && renderAllRuns()}
-            {view === 'tags' && (
+            <div key="overview" hidden={view !== 'all'} className="run-overview">
+            {choice ? (
+              <GalleryStartStateRuns
+                list={list}
+                onListChange={setList}
+                key={wholeMotif ? 'motif' : choice.id}
+                entries={timelineEntries}
+                choices={choices}
+                all={wholeMotif}
+                onCompare={(run, button) => {
+                  compareOrigin.current = button
+                  const owner = choices.find(item => item.entries.some(entry => entry.id === run.id))
+                  setChoiceId(owner?.id)
+                  setComparison({ run: run.id, against: '' })
+                  scroll.current.compare = 0
+                  setView('compare')
+                  panel.current?.focus()
+                }}
+                choice={choice}
+                goal={currentMedalGoal}
+                headingRef={startStateHeading}
+                onMedal={setPendingChallengeTarget}
+                onPractice={run => onReplayEntry(run, 'practice')}
+                onReplay={run => onReplayEntry(run, 'run')}
+                onActionKeyDown={handleActionKeyDown}
+              />
+            ) : <p>Für dieses Motiv sind keine Läufe gespeichert.</p>}
+            </div>
+          </div>
+        </section>
+      </div>
+      {tool && (
+        <AnimatedDialog overlayClassName="gallery-detail-overlay run-tool-overlay" dialogClassName="run-dialog run-tool"
+          titleId="run-tool-title" overlayStyle={detailPaletteStyle} dialogStyle={detailPaletteStyle}
+          onClose={() => setTool(null)} trapFocus closeOnEscape restoreFocus lockScroll>
+          <header className="run-head">
+            <h3 id="run-tool-title">{tool === 'photo' ? 'Motiv' : tool === 'tags' ? 'Tags bearbeiten' : 'Ähnliche Motive'}</h3>
+            <button type="button" className="run-control" aria-label="Zurück zu den Laufdetails" onClick={() => setTool(null)}><X /></button>
+          </header>
+          <div className="run-panel">
+            {tool === 'photo' && detailImage && <img className="run-full-image" src={detailImage} alt="Gelöstes Motiv" />}
+            {tool === 'tags' && (
             <section className="gallery-detail-ai" aria-labelledby="gallery-detail-ai-title">
               <div className="gallery-detail-replay-header">
                 <span id="gallery-detail-ai-title" className="saved-games-kicker">Tags & Sortierung</span>
@@ -1440,7 +580,7 @@ export default function UploadGalleryDetailDialog({
               ) : null}
             </section>
             )}
-            {view === 'similar' && (
+            {tool === 'similar' && (
             <section className="gallery-detail-similar-motifs" aria-labelledby="gallery-detail-similar-title">
               <div className="gallery-detail-replay-header">
                 <span id="gallery-detail-similar-title" className="saved-games-kicker">Ähnliche Motive</span>
@@ -1465,8 +605,10 @@ export default function UploadGalleryDetailDialog({
                       type="button"
                       className="gallery-detail-similar-motif"
                       onClick={() => {
-                        setChoiceId(undefined)
-                        setView('compare')
+                        focusSelectedMotif.current = true
+                        setTool(null)
+                        chooseBoard('')
+                        setView('all')
                         setManualTagInput('')
                         onOpenSimilarEntry?.(similarEntry)
                       }}
@@ -1498,47 +640,13 @@ export default function UploadGalleryDetailDialog({
             </section>
             )}
           </div>
-        </section>
-      </div>
-
-      <footer className="run-actions" data-gallery-detail-action-group="true">
-        {onCollectEntry && (
-          <button ref={collectButtonRef} type="button" className="run-control" onClick={() => onCollectEntry(entry)}
-            data-page-primary-focus={!canReplayMotif ? 'true' : undefined} onKeyDown={handleActionKeyDown}
-            aria-label={`Galerie-Bild ${formatDifficultyLabel(representativeEntry.config)} vom ${formatDate(representativeEntry.completedAt)} zu einer Sammlung hinzufügen`}>
-            <Layers aria-hidden="true" />Sammeln
-          </button>
-        )}
-        <button ref={replayButtonRef} type="button" className="run-control run-new" disabled={!canReplayMotif}
-          onClick={() => motifReplayEntry && onReplayEntry(motifReplayEntry, 'motif')} onKeyDown={handleActionKeyDown}
-          aria-label={motifReplayEntry
-            ? `Motiv ${formatDifficultyLabel(motifReplayEntry.config)} vom ${formatDate(motifReplayEntry.completedAt)} komplett neu spielen`
-            : 'Motiv neu spielen derzeit nicht verfügbar'}
-          data-page-primary-focus={canReplayMotif ? 'true' : undefined}
-          data-app-tooltip="Motiv neu in den Zuschnitt laden. Schwierigkeit und Ausschnitt können angepasst werden.">
-          <Play aria-hidden="true" />Neu spielen
-        </button>
-        {choice?.practice && (
-          <button type="button" className="run-control" onKeyDown={handleActionKeyDown}
-            onClick={() => choice.practice && onReplayEntry(choice.practice, 'practice')}>
-            <Crosshair aria-hidden="true" />Startzustand üben
-          </button>
-        )}
-        {choice?.challenge ? (
-          <button type="button" className="run-control run-primary" onKeyDown={handleActionKeyDown}
-            onClick={() => setPendingChallengeTarget(choice.challenge)}>
-            <Trophy aria-hidden="true" />Vorlage herausfordern
-          </button>
-        ) : choice?.qualification ? (
-          <button type="button" className="run-control run-primary" onKeyDown={handleActionKeyDown}
-            onClick={() => choice.qualification && onReplayEntry(choice.qualification, 'qualification')}>
-            <Target aria-hidden="true" />Qualifikationslauf starten
-          </button>
-        ) : null}
-      </footer>
-      {pendingChallengeTarget ? (
+        </AnimatedDialog>
+      )}
+      {pendingChallengeTarget && pendingMedalGoal ? (
         <GalleryChallengeStartDialog
           target={pendingChallengeTarget}
+          goal={pendingMedalGoal}
+          bestMedal={getBestMedalForSeries(timelineEntries, pendingMedalGoal.entryId)}
           onCancel={() => setPendingChallengeTarget(null)}
           onConfirm={() => {
             const target = pendingChallengeTarget

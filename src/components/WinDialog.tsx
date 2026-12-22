@@ -55,6 +55,7 @@ interface WinDialogProps {
   challengeMode?: ChallengeMode | null
   challengeMedal?: ChallengeMedal | null
   challengePreviousBestMedal?: ChallengeMedal | null
+  challengePreviousRecords?: { time: number; moves: number } | null
   challengeQualificationResult?: QualificationResult | null
   onRetryStats: () => void
   onReplaySameImage: () => void
@@ -244,6 +245,7 @@ export default function WinDialog({
   challengeMode = null,
   challengeMedal = null,
   challengePreviousBestMedal = null,
+  challengePreviousRecords = null,
   challengeQualificationResult = null,
   onReplaySameImage,
   onChallengeFollowUp,
@@ -252,6 +254,9 @@ export default function WinDialog({
   onNextDifficulty,
 }: WinDialogProps) {
   const replayButtonRef = useRef<HTMLButtonElement>(null)
+  const emphasizeNext = Boolean(nextDifficultyLabel)
+    && challengeTarget?.medalRulesVersion !== 2
+    && !(challengeQualificationResult === 'created-template' && onChallengeFollowUp)
   const motifParticleSelection = useMemo(
     () => resolveWinParticleSelection(imageTags, rejectedAiTags, tagCategoryCatalog),
     [imageTags, rejectedAiTags, tagCategoryCatalog]
@@ -277,6 +282,7 @@ export default function WinDialog({
   ].filter((badge): badge is string => badge !== null)
   const challengeMedalLabel = challengeMedal ? formatChallengeMedalLabel(challengeMedal) : null
   const isCleanChallengeRun = challengeTarget ? isChallengeCleanRun(stats) : false
+  const fixedMedals = challengeTarget?.medalRulesVersion === 2
   const challengeExplanation = challengeTarget
     ? challengeMode === 'soft'
       ? challengeQualificationResult === 'created-template'
@@ -294,7 +300,10 @@ export default function WinDialog({
     : null
   const nextChallengeMedalGoal = challengeTarget
     && (challengeMode === null || challengeMode === 'medal')
-    ? getNextChallengeMedalGoal(stats, challengeTarget, challengeMedal)
+    ? getNextChallengeMedalGoal(stats, challengeTarget,
+      fixedMedals && challengePreviousBestMedal
+        && (!challengeMedal || getChallengeMedalRank(challengePreviousBestMedal) > getChallengeMedalRank(challengeMedal))
+        ? challengePreviousBestMedal : challengeMedal)
     : null
   const challengeUpgradeLabel = challengeMedal
     ? challengePreviousBestMedal === null
@@ -322,7 +331,9 @@ export default function WinDialog({
           ? 'Medaillenlauf abgeschlossen'
           : 'Übung abgeschlossen'
   const challengeSummaryTitle =
-    challengeQualificationResult === 'created-template'
+    fixedMedals && !isCleanChallengeRun
+      ? 'Übung abgeschlossen'
+      : challengeQualificationResult === 'created-template'
       ? 'Echte Vorlage erstellt'
       : challengeMode === 'qualification'
         ? 'Keine Vorlage erstellt'
@@ -470,7 +481,7 @@ export default function WinDialog({
   const nextMedal = nextChallengeMedalGoal?.medal
   const goal = !challengeTarget
     ? difficultyStats && { time: difficultyStats.bestTime, moves: difficultyStats.bestMoves }
-    : nextMedal === 'diamond'
+    : fixedMedals ? null : nextMedal === 'diamond'
       ? getChallengeDiamondTargets(challengeTarget)
       : nextMedal === 'gold'
         ? getChallengeGoldTargets(challengeTarget)
@@ -486,6 +497,12 @@ export default function WinDialog({
     : `${formatCount(Math.abs(deltaMoves), 'Zug', 'Züge')} ${deltaMoves < 0 ? 'weniger' : 'mehr'}`
   const referenceText = challengeTarget ? estimated ? 'die Schätzung' : 'die Vorlage' : 'im letzten Lauf'
   const showDetails = Boolean(challengeTarget || comparisonCards.length)
+  const records = fixedMedals && isCleanChallengeRun
+    ? {
+        time: Math.min(stats.time, challengePreviousRecords?.time ?? Infinity),
+        moves: Math.min(stats.moves, challengePreviousRecords?.moves ?? Infinity),
+      }
+    : challengePreviousRecords
 
   return (
     <AnimatedDialog
@@ -515,12 +532,13 @@ export default function WinDialog({
           <thead>
             <tr>
               <th scope="col">Vergleich</th>
-              {reference && <th scope="col">{challengeTarget ? estimated ? 'Schätzung' : 'Vorlage' : 'Letzter Lauf'}</th>}
+              {reference && <th scope="col">{fixedMedals ? 'Goldziel' : challengeTarget ? estimated ? 'Schätzung' : 'Vorlage' : 'Letzter Lauf'}</th>}
               <th scope="col" className="win-current">Dein Lauf</th>
               {goal && <th scope="col">
                 {nextMedal === 'diamond' && <Gem aria-hidden />}
                 {nextMedal ? `Für ${formatChallengeMedalLabel(nextMedal)}` : 'Bestwerte'}
               </th>}
+              {fixedMedals && records && <th scope="col">Bestwert am Startbrett</th>}
             </tr>
           </thead>
           <tbody>
@@ -529,16 +547,23 @@ export default function WinDialog({
               {reference && <td>{formatTime(reference.time)}</td>}
               <td className="win-current">{formatTime(stats.time)}</td>
               {goal && <td>{goal.time == null ? '–' : formatTime(goal.time)}</td>}
+              {fixedMedals && records && <td>{formatTime(records.time)}
+                {isCleanChallengeRun && challengePreviousRecords && stats.time < challengePreviousRecords.time && ' · Neu'}
+              </td>}
             </tr>
             <tr>
               <th scope="row"><ArrowRightLeft aria-hidden />Netto-Züge</th>
               {reference && <td>{reference.moves}</td>}
               <td className="win-current">{stats.moves}</td>
               {goal && <td>{goal.moves ?? '–'}</td>}
+              {fixedMedals && records && <td>{records.moves}
+                {isCleanChallengeRun && challengePreviousRecords && stats.moves < challengePreviousRecords.moves && ' · Neu'}
+              </td>}
             </tr>
           </tbody>
         </table>
-        {reference && (
+        {fixedMedals && <p className="win-delta">{challengeExplanation}</p>}
+        {reference && !fixedMedals && (
           <p className={improved ? 'win-delta is-positive' : 'win-delta'}>
             {improved && <Check aria-hidden strokeWidth={4} />}
             {timeText} und {movesText} als {referenceText}.
@@ -561,7 +586,7 @@ export default function WinDialog({
           )}
         </div>
         <div id="win-details" hidden={!expanded}>
-          {challengeTarget && (
+          {challengeTarget && !fixedMedals && (
             <section className="win-breakdown">
               <strong>{challengeSummaryKicker}</strong>
               <p>{challengeExplanation}</p>
@@ -641,7 +666,7 @@ export default function WinDialog({
         <AnimatedButton
           onClick={onNextDifficulty}
           onKeyDown={handleActionKeyDown}
-          className="win-secondary-btn"
+          className={emphasizeNext ? 'win-primary-btn' : 'win-secondary-btn'}
           data-win-dialog-action="true"
           disabled={!nextDifficultyLabel}
           data-app-tooltip={nextDifficultyLabel ? `Nächste Schwierigkeit starten: ${nextDifficultyLabel}.` : 'Keine höhere Schwierigkeit verfügbar.'}
@@ -660,10 +685,11 @@ export default function WinDialog({
           onKeyDown={handleActionKeyDown}
           data-page-primary-focus="true"
           data-win-dialog-action="true"
-          className="win-primary-btn"
+          className={emphasizeNext ? 'win-secondary-btn' : 'win-primary-btn'}
           data-app-tooltip={challengeQualificationResult === 'created-template' && onChallengeFollowUp
             ? 'Neue echte Vorlage direkt als Medaillenlauf starten.'
-            : 'Gleiches Motiv erneut spielen und im Zuschnitt anpassen.'}
+            : fixedMedals ? 'Dasselbe Startbrett mit denselben Medaillenzielen erneut spielen.'
+              : 'Gleiches Motiv erneut spielen und im Zuschnitt anpassen.'}
           data-app-tooltip-position="top"
           reveal
           revealLevel="subtle"
@@ -671,7 +697,7 @@ export default function WinDialog({
           <RotateCw aria-hidden />
           {challengeQualificationResult === 'created-template' && onChallengeFollowUp
             ? 'Jetzt Medaille jagen'
-            : 'Nochmal spielen'}
+            : fixedMedals ? 'Startbrett wiederholen' : 'Nochmal spielen'}
         </AnimatedButton>
         <p id={keyboardHintId} className="win-actions-hint">
           Tastatur: Tab, Shift+Tab, Pfeile, Pos1 und Ende wechseln zwischen den Aktionen.

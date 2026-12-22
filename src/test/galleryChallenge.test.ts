@@ -8,6 +8,7 @@ import {
   getChallengeGoldTargets,
   getChallengeMedalAvailability,
   getChallengeMedalExplanation,
+  getFixedDiamondLimits,
   getNextChallengeMedalGoal,
   isChallengeDiamondAvailable,
   isChallengeGoldAvailable,
@@ -49,6 +50,38 @@ function createStats(overrides: Partial<WinStats> = {}): WinStats {
 }
 
 describe('galleryChallenge', () => {
+  it.each([
+    [120, 100, 'gold'],
+    [121, 100, 'silver'],
+    [120, 101, 'silver'],
+    [121, 101, 'bronze'],
+    [102, 100, 'diamond'],
+    [120, 85, 'diamond'],
+    [103, 86, 'gold'],
+    [102, 101, 'silver'],
+  ] as const)('vergibt bei %i Sekunden und %i Zügen %s nach der neuen Regel', (time, moves, medal) => {
+    const goal = { ...target, medalRulesVersion: 2 as const }
+    const stats = createStats({ time, moves })
+    expect(deriveChallengeMedal(stats, goal)).toBe(medal)
+    expect(deriveLiveChallengeForecast(stats, goal).medal).toBe(medal)
+  })
+
+  it('lässt die Diamant-Zeitroute offen und entwertet Läufe mit Spielhilfe', () => {
+    const goal = { ...target, medalRulesVersion: 2 as const, optimalStartMoveCount: 90 }
+    expect(getFixedDiamondLimits(goal)).toEqual({ time: 102, moves: null })
+    expect(deriveChallengeMedal(createStats({ time: 102, moves: 90 }), goal)).toBe('diamond')
+    expect(deriveChallengeMedal(createStats({ time: 102, moves: 90, ghostUsageCount: 1 }), goal)).toBeNull()
+    expect(deriveChallengeMedal(createStats({ time: 102, moves: 90, heatmapUsageCount: 1 }), goal)).toBeNull()
+    expect(deriveChallengeMedal(createStats({ time: 102, moves: 90, assistanceMode: 'auto-assisted' }), goal)).toBeNull()
+  })
+
+  it('shows the same resume goal without a target ID in the save list', () => {
+    const stats = createStats({ moves: 105, time: 125 })
+    const metrics = { moves: target.moves, time: target.time }
+    expect(getNextChallengeMedalGoal(stats, metrics, null))
+      .toEqual(getNextChallengeMedalGoal(stats, target, null))
+  })
+
   it('berechnet die 20-Prozent-Ziele mit ganzzahligen Grenzwerten', () => {
     expect(getChallengeGoldTargets(target)).toEqual({ time: 96, moves: 80 })
     expect(getChallengeGoldTargets({ ...target, time: 121, moves: 101 })).toEqual({ time: 96, moves: 80 })

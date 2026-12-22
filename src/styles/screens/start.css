@@ -5,17 +5,35 @@
   --start-paper: #fff;
   --start-ink: #102032;
   --start-muted: #405962;
-  --start-line: #bcd6d3;
-  --start-accent: #00684f;
-  --start-tint: color-mix(in srgb, var(--image-accent-solid) 5%, #f5fdfa);
+  --start-line: color-mix(in srgb, var(--motif-color, #bcd6d3) 38%, #bcd6d3);
+  --start-header: color-mix(in srgb, var(--motif-color, #fff) 12%, #fff);
+  --start-accent: var(--motif-accent-readable, #00684f);
+  --start-on-accent: #fff;
+  --start-tint: color-mix(in srgb, var(--motif-color, #f5fdfa) 14%, #f5fdfa);
 }
 [data-theme="dark"] :is(.start-screen, .selection-screen, .crop-screen, .saves-screen, .gallery-detail-overlay, .gallery-challenge-start-overlay, .collection-dialog-overlay, .gallery-tag-manager-overlay, .backup-browser-overlay, .win-overlay, .recovery-resume-overlay, .delete-confirm-overlay, .puzzle-confirm-overlay, .puzzle-context-menu, .error-toast-container, .status-toast-container, .app-tooltip-layer, .cursor-tooltip-portal, .app-screen-fallback, .app-background-activity, .upload-drop-overlay, .global-help-overlay, .command-palette-overlay, .music-overlay, .theme-switcher--welcome) {
   --start-paper: #132635;
   --start-ink: #f1faf9;
   --start-muted: #bed4df;
-  --start-line: #42606d;
-  --start-accent: #82e9cf;
-  --start-tint: color-mix(in srgb, var(--image-accent-solid) 8%, #08131d);
+  --start-line: color-mix(in srgb, var(--motif-color, #42606d) 40%, #42606d);
+  --start-header: color-mix(in srgb, var(--motif-color, #132635) 18%, #132635);
+  --start-accent: var(--motif-accent-readable, #82e9cf);
+  --start-on-accent: #0c1824;
+  --start-tint: color-mix(in srgb, var(--motif-color, #08131d) 18%, #08131d);
+}
+/* Resolve the accent within each palette scope, including dialogs rendered in portals. */
+:is(.start-screen, .selection-screen, .crop-screen, .saves-screen, .puzzle-screen,
+    .gallery-detail-overlay, .gallery-challenge-start-overlay, .collection-dialog-overlay,
+    .gallery-tag-manager-overlay, .backup-browser-overlay, .win-overlay, .recovery-resume-overlay,
+    .delete-confirm-overlay, .puzzle-confirm-overlay, .puzzle-context-menu, .error-toast-container,
+    .status-toast-container, .app-tooltip-layer, .cursor-tooltip-portal, .app-screen-fallback,
+    .app-background-activity, .upload-drop-overlay, .global-help-overlay, .command-palette-overlay,
+    .music-overlay, .theme-switcher) {
+  --motif-accent-readable: color-mix(in srgb, var(--motif-color) var(--motif-accent-weight, 36%), var(--motif-accent-base, #000));
+}
+[data-theme="dark"] {
+  --motif-accent-weight: 38%;
+  --motif-accent-base: #fff;
 }
 .start-screen {
   --start-space: clamp(18px, 2.7vw, 64px);
@@ -29,14 +47,14 @@
   display: flex;
   align-items: center;
   padding-inline: 2vw;
-  background: var(--start-paper);
+  background: var(--start-header);
 }
 .start-screen-brand h1 {
   display: flex; align-items: center; gap: 12px;
   font: 800 clamp(25px, 2.6vw, 44px)/1 var(--font-display);
   letter-spacing: -.04em;
 }
-.start-screen-brand svg { width: 1.15em; height: 1.15em; color: #0fa77a; fill: currentColor; }
+.start-screen-brand svg { width: 1.15em; height: 1.15em; color: var(--start-accent); fill: currentColor; }
 .start-screen-brand:has(.selection-home) { border-bottom: 1px solid var(--start-line); }
 .start-screen-brand:has(.selection-home) h1 {
   padding-right: 1.25vw;
@@ -111,7 +129,7 @@
 }
 .start-screen-panorama::before {
   content: ''; position: absolute; inset: 0; z-index: -1;
-  background: linear-gradient(90deg, #003a31ea, #003c3259 30%, transparent 53%);
+  background: linear-gradient(90deg, #041b2af0, #08222cb3 35%, transparent 72%);
 }
 .start-screen-session {
   align-self: flex-end; color: white; text-shadow: 0 2px 6px #002d28b3;
@@ -163,7 +181,7 @@
   min-width: 24%;
 }
 .start-screen-button svg { width: 1.18em; height: 1.18em; flex: none; }
-.start-screen .start-screen-button-primary { background: #007a55; color: white; border-color: transparent; min-width: 41.5%; }
+.start-screen .start-screen-button-primary { background: var(--start-accent); color: var(--start-on-accent); border-color: transparent; min-width: 41.5%; }
 .start-screen .start-screen-exit { min-width: 17.5%; margin-left: auto; font-size: clamp(18px,1.85vw,32px); }
 .start-screen-quit-hint { padding: 10px var(--start-space); font-weight: 650; }
 .start-screen-progress {
@@ -197,7 +215,7 @@
 .start-screen .start-screen-medal {
   display: flex; align-items: center; justify-content: center; gap: .28em;
   flex: auto; padding: .4em; border: 1px solid var(--start-line); border-radius: 11px;
-  background: var(--start-paper); color: var(--medal-color); box-shadow: none;
+  background: var(--start-paper); color: var(--medal-color); box-shadow: inset 0 -3px var(--medal-color);
   font-size: clamp(14px,1.5vw,26px); font-weight: 750; line-height: 1.15;
   min-height: clamp(44px,7.6dvh,80px);
 }

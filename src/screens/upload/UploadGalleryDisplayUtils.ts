@@ -1,13 +1,14 @@
-import { ChallengeMedal, PuzzleConfig, SolvedGalleryEntry } from '../../types/index'
+import { ChallengeMedal, GalleryChallengeTarget, PuzzleConfig, SolvedGalleryEntry } from '../../types/index'
 import {
   getBestChallengeMedal,
   getChallengeDiamondTargets,
   getChallengeGoldTargets,
   getChallengeMedalProgress,
   getChallengeMedalRank,
+  getFixedDiamondLimits,
   isChallengeCleanRun,
 } from '../../utils/galleryChallenge.ts'
-import { isGalleryChallengeTargetEligible } from '../../utils/galleryReplaySetup.ts'
+import { hasGalleryChallengeSetup, isGalleryChallengeTargetEligible } from '../../utils/galleryReplaySetup.ts'
 import {
   GalleryAssistanceFilter,
   GalleryDifficultyFilter,
@@ -135,10 +136,31 @@ interface AttemptUpgradeGap {
 
 function getAttemptUpgradeGap(
   attempt: SolvedGalleryEntry,
-  target: SolvedGalleryEntry,
+  target: Pick<GalleryChallengeTarget, 'time' | 'moves' | 'medalRulesVersion' | 'optimalStartMoveCount'>,
   nextMedal: ChallengeMedal
 ): AttemptUpgradeGap | null {
   const cleanPenalty = isChallengeCleanRun(attempt) ? 0 : 0.2
+  if (target.medalRulesVersion === 2) {
+    const gap = (time: number, moves: number): AttemptUpgradeGap => {
+      const missingTimeSeconds = Math.max(0, attempt.time - time)
+      const missingMoves = Math.max(0, attempt.moves - moves)
+      return {
+        missingTimeSeconds,
+        missingMoves,
+        proximityScore: normalizedGap(missingTimeSeconds, target.time)
+          + normalizedGap(missingMoves, target.moves) + cleanPenalty,
+      }
+    }
+    const easier = (a: AttemptUpgradeGap, b: AttemptUpgradeGap) => a.proximityScore <= b.proximityScore ? a : b
+    if (nextMedal === 'silver') return easier(gap(target.time, attempt.moves), gap(attempt.time, target.moves))
+    if (nextMedal === 'gold') return gap(target.time, target.moves)
+    if (nextMedal === 'diamond') {
+      const diamond = getFixedDiamondLimits(target)
+      const timeRoute = gap(diamond.time, target.moves)
+      return diamond.moves === null ? timeRoute : easier(timeRoute, gap(target.time, diamond.moves))
+    }
+    return null
+  }
 
   if (nextMedal === 'silver') {
     const missingTimeSeconds = Math.max(0, attempt.time - target.time + 1)
@@ -212,7 +234,9 @@ export function getGalleryMedalHuntStatus(
   if (bestMedal && nextMedal) {
     for (const attempt of allEntries) {
       if (attempt.challengeMedal !== bestMedal || !attempt.challengeTargetId) continue
-      const target = allEntries.find((candidate) => candidate.id === attempt.challengeTargetId)
+      const target = attempt.estimatedChallengeTarget?.medalRulesVersion === 2
+        ? attempt.estimatedChallengeTarget
+        : allEntries.find((candidate) => candidate.id === attempt.challengeTargetId)
       if (!target) continue
 
       const gap = getAttemptUpgradeGap(attempt, target, nextMedal)
@@ -263,7 +287,7 @@ export function getGalleryMedalHuntRecommendation(
   if (!status.hasStarted) {
     return {
       label: 'Erste Medaille holen',
-      detail: 'Unterbiete in einem absolut cleanen Lauf Zeit oder Züge einer Vorlage strikt, um Bronze zu sichern.',
+      detail: 'Löse das Puzzle ohne Spielhilfen für Bronze.',
       tone: 'new',
     }
   }
@@ -476,7 +500,8 @@ export function buildGalleryStartStateSeries(
       )
       const entriesByLatest = sortEntriesByLatest(startStateEntries)
       const cleanAnchorEntry = entriesByLatest.find(isGalleryChallengeTargetEligible) ?? null
-      if (startStateEntries.length < 2 && !cleanAnchorEntry) return []
+      if (startStateEntries.length < 2 && !cleanAnchorEntry &&
+        !entriesByLatest.some((entry) => hasGalleryChallengeSetup(entry) && (entry.sourceImage ?? entry.previewImage))) return []
 
       const displayEntries = cleanAnchorEntry
         ? [
@@ -605,7 +630,8 @@ export function buildGalleryChallengeSeries(entries: SolvedGalleryEntry[]): Gall
     )
     const attempts = linkedEntries.filter((entry) => entry.challengeMedal)
     const sortedAttempts = [...attempts].sort(compareChallengeAttempts)
-    const estimatedTarget = seriesGroups.find((group) => group.estimatedTarget)?.estimatedTarget ?? null
+    const fixedTarget = seriesGroups.find((group) => group.estimatedTarget?.medalRulesVersion === 2)?.estimatedTarget
+    const estimatedTarget = fixedTarget ?? seriesGroups.find((group) => group.estimatedTarget)?.estimatedTarget ?? null
     const templateEntry = seriesGroups.find((group) => group.templateEntry)?.templateEntry ?? null
     const targetEntryCandidates = seriesGroups
       .map((group) => group.targetEntry)
@@ -635,7 +661,7 @@ export function buildGalleryChallengeSeries(entries: SolvedGalleryEntry[]): Gall
         && entry.id !== templateEntry?.id
         && entry.id !== targetEntry?.id
         && (
-          Boolean(estimatedTarget && entry.estimatedChallengeTarget?.entryId === estimatedTarget.entryId)
+          Boolean(entry.estimatedChallengeTarget?.synthetic && entry.estimatedChallengeTarget.medalRulesVersion !== 2)
           || entry.challengeRunKind === 'qualification'
         )
       )

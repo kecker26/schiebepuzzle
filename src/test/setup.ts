@@ -5,11 +5,12 @@ import { afterEach, vi } from 'vitest'
 vi.mock('motion/react', async () => {
   const React = await import('react')
 
+  // Wie Motion selbst dieselbe Komponente pro Tag verwenden, damit Dialoginhalte beim Rendern erhalten bleiben.
   const motion = new Proxy(
-    {},
+    Object.create(null) as Record<string, unknown>,
     {
-      get: (_target, tagName: string) =>
-        React.forwardRef<HTMLElement, Record<string, unknown> & { children?: ReactNode }>(function MockMotionComponent(
+      get: (target, tagName: string) =>
+        target[tagName] ??= React.forwardRef<HTMLElement, Record<string, unknown> & { children?: ReactNode }>(function MockMotionComponent(
           props,
           ref
         ) {

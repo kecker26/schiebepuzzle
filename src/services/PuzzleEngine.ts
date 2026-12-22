@@ -78,17 +78,11 @@ export function buildPuzzleContextHint(
 }
 
 export default class PuzzleEngine {
-  private canvas: HTMLCanvasElement
-  private ctx: CanvasRenderingContext2D
+  private boardSize = { width: 0, height: 0 }
   private readonly tileCount: number
   private readonly emptyValue: number
 
   constructor(private imageSrc: string, private config: PuzzleConfig) {
-    this.canvas = document.createElement('canvas')
-    const ctx = this.canvas.getContext('2d')
-    if (!ctx) throw new Error('Canvas context not available')
-    this.ctx = ctx
-
     this.tileCount = this.config.rows * this.config.cols
     this.emptyValue = this.tileCount - 1
   }
@@ -110,13 +104,15 @@ export default class PuzzleEngine {
       targetWidth = targetHeight * intrinsicRatio
     }
 
-    this.canvas.width = Math.max(1, Math.round(targetWidth))
-    this.canvas.height = Math.max(1, Math.round(targetHeight))
-    this.ctx.drawImage(img, 0, 0, this.canvas.width, this.canvas.height)
+    // Tile slices and hit testing need only the dimensions. PuzzleRenderer owns the pixels.
+    this.boardSize = {
+      width: Math.max(1, Math.round(targetWidth)),
+      height: Math.max(1, Math.round(targetHeight)),
+    }
 
     const tiles: Tile[] = []
-    const tileWidth = this.canvas.width / this.config.cols
-    const tileHeight = this.canvas.height / this.config.rows
+    const tileWidth = this.boardSize.width / this.config.cols
+    const tileHeight = this.boardSize.height / this.config.rows
 
     for (let row = 0; row < this.config.rows; row++) {
       for (let col = 0; col < this.config.cols; col++) {
@@ -373,8 +369,8 @@ export default class PuzzleEngine {
   }
 
   getTileAtPosition(state: PuzzleState, canvasX: number, canvasY: number): string | null {
-    const tileWidth = this.canvas.width / this.config.cols
-    const tileHeight = this.canvas.height / this.config.rows
+    const tileWidth = this.boardSize.width / this.config.cols
+    const tileHeight = this.boardSize.height / this.config.rows
 
     const col = Math.floor(canvasX / tileWidth)
     const row = Math.floor(canvasY / tileHeight)
@@ -385,8 +381,8 @@ export default class PuzzleEngine {
     return this.getTileByPosition(state, row, col)?.id ?? null
   }
 
-  getCanvas(): HTMLCanvasElement {
-    return this.canvas
+  getBoardSize(): Readonly<{ width: number; height: number }> {
+    return this.boardSize
   }
 
   private async loadImage(src: string): Promise<HTMLImageElement> {

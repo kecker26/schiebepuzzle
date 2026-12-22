@@ -55,6 +55,21 @@
   overflow: hidden;
   text-align: left;
 }
+.selection-cards button.selection-card:enabled:hover { transform: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .selection-cards .selection-card {
+    transition: translate .32s cubic-bezier(.2, .8, .25, 1.14),
+      scale .32s cubic-bezier(.2, .8, .25, 1.14);
+  }
+  .selection-cards .selection-card:not(:disabled, [aria-busy="true"]):hover {
+    translate: 0 -5px;
+    scale: 1.016;
+  }
+  .selection-cards button.selection-card:enabled:active {
+    translate: 0 -1px;
+    scale: .988;
+  }
+}
 .selection-card > img {
   width: calc(100% + 2 * var(--pad));
   margin-inline: calc(-1 * var(--pad));
@@ -85,11 +100,10 @@
   letter-spacing: -.025em;
 }
 .selection-action svg { width: 1.35em; height: 1.35em; }
-.selection-file .selection-action { color: white; background: #007858; border-color: transparent; }
-.selection-file:hover .selection-action { background: #006649; }
-.selection-random { cursor: pointer; }
-.selection-random:hover .selection-action,
-.selection-prompt .selection-action:hover { background: var(--start-tint); }
+.selection-file .selection-action { color: var(--start-on-accent); background: var(--start-accent); border-color: transparent; }
+.selection-file:is(:hover, :focus-visible) .selection-action { text-decoration: underline; }
+.selection-random:has(.selection-action:enabled) { cursor: pointer; }
+.selection-card:is(:hover, :focus-within) button.selection-action:enabled { background: var(--start-tint); }
 .selection-drop {
   display: flex;
   flex-direction: column;
@@ -178,6 +192,15 @@
 }
 .selection-backup-actions button + button { border-left: 1px solid var(--stroke); padding-right: .4em; }
 .selection-backup-actions svg { width: 1.5em; height: 1.5em; color: var(--start-accent); }
+.selection-areas button:is(:hover, :focus-visible) strong,
+.selection-backup-actions button:enabled:is(:hover, :focus-visible) { color: var(--start-accent); }
+[data-motion="reduced"] .selection-shell button:enabled:hover { transform: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .selection-areas button > svg:last-child,
+  .selection-backup-actions button > svg { transition: translate .2s ease; }
+  .selection-areas button:enabled:hover > svg:last-child { translate: 3px 0; }
+  .selection-backup-actions button:enabled:hover > svg { translate: 0 -2px; }
+}
 @media (min-width: 971px) {
   .selection-backup {
     display: flex;

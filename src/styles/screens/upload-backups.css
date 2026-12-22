@@ -43,7 +43,11 @@
 .backup-picker button.backup-primary:hover:not(:disabled), .backup-modes button[aria-pressed=true]:hover:not(:disabled) { background: #00614b; }
 .backup-picker section { overflow: auto; min-height: 0; padding-block: .9em; scrollbar-width: thin; }
 .backup-picker p { color: var(--start-muted); margin-top: .6em; overflow-wrap: anywhere; }
-.backup-picker .backup-warning { color: var(--backup-warn); }
+.backup-picker .backup-warning {
+  color: var(--backup-warn); font-weight: 700;
+  padding: .55em .8em; border-left: 5px solid currentColor; border-radius: .5em;
+  background: color-mix(in srgb, #fbb443 14%, var(--start-paper));
+}
 .backup-picker .backup-trash, .backup-picker [role=alert] { color: var(--backup-danger); }
 .backup-picker .backup-trash { border-color: transparent; padding-inline: .2em; }
 .backup-cancel { margin-left: auto; }

@@ -4,7 +4,7 @@ import { Image, Shuffle, Sparkles, Upload, X } from 'lucide-react'
 import lake from '../../assets/selection-lake.webp'
 import fox from '../../assets/selection-fox.webp'
 import castle from '../../assets/selection-castle.webp'
-import AnimatedCardButton from '../../motion/AnimatedCardButton.tsx'
+import AnimatedButton from '../../motion/AnimatedButton.tsx'
 import AnimatedStaggerGroup from '../../motion/AnimatedStaggerGroup.tsx'
 import AsyncStatusPanel from '../../motion/AsyncStatusPanel.tsx'
 import BusyIndicator from '../../motion/BusyIndicator.tsx'
@@ -74,9 +74,10 @@ export default function UploadMenuCards({
 
   return (
     <AnimatedStaggerGroup className="selection-cards" level="medium" onKeyDown={handleDirectionalFocusNavigation}>
-      <AnimatedCardButton
+      <AnimatedButton
         ref={primaryActionRef}
         className="selection-card selection-file"
+        interaction="none"
         data-upload-context="image-card"
         data-page-primary-focus="true"
         onClick={() => fileInputRef.current?.click()}
@@ -93,10 +94,11 @@ export default function UploadMenuCards({
           <Image aria-hidden="true" />
           {isDragActive ? 'Jetzt ablegen' : 'Foto auswählen'}
         </span>
-      </AnimatedCardButton>
+      </AnimatedButton>
 
       <form
         className="selection-card selection-random"
+        aria-busy={isFetchingRandom}
         onClick={handleRandomCardClick}
         onSubmit={handleRandomSubmit}
       >
@@ -155,6 +157,7 @@ export default function UploadMenuCards({
 
       <form
         className="selection-card selection-prompt"
+        aria-busy={isGeneratingPromptImage}
         onSubmit={handlePromptSubmit}
       >
         <img src={castle} alt="" draggable={false} />

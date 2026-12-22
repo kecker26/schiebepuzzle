@@ -1,8 +1,9 @@
 import { createRef } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import PuzzleLeftPanel from '../screens/puzzle/PuzzleLeftPanel.tsx'
 import { isKeyboardShortcutBlockedTarget, MEDAL_RUN_LOCK_MESSAGE } from '../screens/puzzle/puzzleScreenUtils.ts'
+import { useMedalPracticeNotice } from '../screens/puzzle/useMedalPracticeNotice.ts'
 
 type PuzzleLeftPanelProps = Parameters<typeof PuzzleLeftPanel>[0]
 
@@ -95,6 +96,40 @@ function renderPuzzleLeftPanel(overrides: Partial<PuzzleLeftPanelProps> = {}) {
 }
 
 describe('puzzle round controls', () => {
+  it('meldet den Übergang einmal und unterdrückt den Hinweis bei Wiederaufnahme', () => {
+    vi.useFakeTimers()
+    try {
+      const notice = renderHook(({ practice }) => useMedalPracticeNotice(practice), { initialProps: { practice: false } })
+      expect(notice.result.current).toBe(false)
+      notice.rerender({ practice: true })
+      expect(notice.result.current).toBe(true)
+      act(() => vi.advanceTimersByTime(3500))
+      expect(notice.result.current).toBe(false)
+      notice.rerender({ practice: true })
+      expect(notice.result.current).toBe(false)
+      notice.unmount()
+      const resumed = renderHook(() => useMedalPracticeNotice(true))
+      expect(resumed.result.current).toBe(false)
+      resumed.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('zeigt bei gespeichertem Geisterbild-Einsatz den Übungsstatus außerhalb der Rundendetails', () => {
+    renderPuzzleLeftPanel({
+      challengeTarget: {
+        entryId: 'target', completedAt: '2026-06-19T20:00:00.000Z',
+        time: 120, moves: 80, actionMoves: 80, assistanceMode: 'clean', medalRulesVersion: 2,
+      },
+      ghostUsageCount: 1,
+    })
+    expect(screen.getByText('Übungslauf').closest('details')).toBeNull()
+    expect(screen.getByText('Medaillenwertung beendet')).toBeTruthy()
+    expect(screen.queryByText(/im Blick/)).toBeNull()
+    expect(screen.queryByText(/Gold 2:00/)).toBeNull()
+  })
+
   it('keeps main actions outside the disclosures and reserves navigation keys for the open details', () => {
     const onTogglePause = vi.fn()
     const onSuggestedMove = vi.fn()

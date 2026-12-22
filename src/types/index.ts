@@ -195,6 +195,8 @@ export interface SavedGameAiTitle {
   reusedFromSaveId?: string | null
 }
 
+export type SavedChallengeSummary = Omit<GalleryChallengeTarget, 'entryId'> & { entryId?: string }
+
 export interface SavedGameSummary {
   id: string
   name: string
@@ -205,7 +207,7 @@ export interface SavedGameSummary {
   moves: number
   elapsedTime: number
   runMetrics?: PuzzleRunMetrics
-  challengeTarget?: GalleryChallengeTarget | null
+  challengeTarget?: SavedChallengeSummary | null
   challengeMode?: ChallengeMode | null
   imageFingerprint?: string
   titleSource?: SavedGameTitleSource
@@ -286,6 +288,8 @@ export interface GalleryChallengeTarget {
   optimalStartMoveCount?: number | null
   optimalStartMoveCountKind?: OptimalStartMoveCountKind
   synthetic?: boolean
+  medalRulesVersion?: 2
+  medalCrop?: { cropTransform: CropTransform | null; useFullImage: boolean }
   estimate?: GalleryChallengeEstimate
 }
 
@@ -309,6 +313,7 @@ export interface ChallengeResult {
   mode?: ChallengeMode
   qualificationResult?: QualificationResult | null
   estimatedTarget?: GalleryChallengeTarget | null
+  previousRecords?: { time: number; moves: number } | null
 }
 
 export type GalleryTagSource = 'gemini' | 'imported' | 'manual'

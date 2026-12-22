@@ -43,7 +43,7 @@ interface GalleryGridProps {
 
 function MotifImage({ item }: { item: SolvedGalleryEntry }) {
   const [failed, setFailed] = useState<string[]>([])
-  const src = [item.sourceImage, item.previewImage].find(image => image && !failed.includes(image))
+  const src = [item.previewImage, item.sourceImage].find(image => image && !failed.includes(image))
   return src ? <img alt="" decoding="async" src={src} onError={() => setFailed(previous => [...previous, src])} />
     : <ImageOff aria-hidden="true" />
 }

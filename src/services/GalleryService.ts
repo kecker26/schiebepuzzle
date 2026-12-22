@@ -14,28 +14,34 @@ import {
   UpdateTagCategoryPayload,
 } from '../types/index'
 import { requestJson } from './api/apiClient.ts'
+import { unpackGallery, type CompactGallery } from './api/galleryTransport.ts'
+
+async function requestGallery(path: string, init?: RequestInit) {
+  const response = await requestJson<SolvedGallery | CompactGallery>(path + '?compact=1', init)
+  return unpackGallery(response)
+}
 
 export async function loadSolvedGallery(): Promise<SolvedGallery> {
-  return requestJson<SolvedGallery>('/api/gallery')
+  return requestGallery('/api/gallery')
 }
 
 export async function addSolvedGalleryEntry(
   payload: RecordSolvedGalleryEntryPayload
 ): Promise<SolvedGallery> {
-  return requestJson<SolvedGallery>('/api/gallery', {
+  return requestGallery('/api/gallery', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
 }
 
 export async function resetSolvedGallery(): Promise<SolvedGallery> {
-  return requestJson<SolvedGallery>('/api/gallery', {
+  return requestGallery('/api/gallery', {
     method: 'DELETE',
   })
 }
 
 export async function deleteSolvedGalleryEntries(entryIds: string[]): Promise<SolvedGallery> {
-  return requestJson<SolvedGallery>('/api/gallery/entries', {
+  return requestGallery('/api/gallery/entries', {
     method: 'DELETE',
     body: JSON.stringify({ ids: entryIds }),
   })
@@ -58,14 +64,14 @@ export async function analyzeWinEffectImage(
 }
 
 export async function updateSolvedGalleryTags(payload: UpdateSolvedGalleryTagsPayload): Promise<SolvedGallery> {
-  return requestJson<SolvedGallery>('/api/gallery/tags', {
+  return requestGallery('/api/gallery/tags', {
     method: 'PUT',
     body: JSON.stringify(payload),
   })
 }
 
 export async function editSolvedGalleryEntryTags(payload: EditSolvedGalleryEntryTagsPayload): Promise<SolvedGallery> {
-  return requestJson<SolvedGallery>('/api/gallery/tags', {
+  return requestGallery('/api/gallery/tags', {
     method: 'PATCH',
     body: JSON.stringify(payload),
   })

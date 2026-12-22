@@ -1,3 +1,4 @@
+import { packGallery } from './src/services/api/galleryTransport.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
@@ -264,6 +265,8 @@ interface StoredGalleryChallengeTarget {
   optimalStartMoveCount?: number | null
   optimalStartMoveCountKind?: 'exact' | 'lower-bound' | 'unavailable'
   synthetic?: boolean
+  medalRulesVersion?: 2
+  medalCrop?: { cropTransform: StoredCropTransform | null; useFullImage: boolean }
   estimate?: {
     version: 1
     method: 'heuristic-personal-v1'
@@ -2101,7 +2104,9 @@ function sanitizeProgress(progress: unknown): StoredSaveProgress {
   }
   if (challengeTarget) {
     normalizedProgress.challengeTarget = challengeTarget
-    if (challengeMode) {
+    if (challengeTarget.medalRulesVersion === 2) {
+      normalizedProgress.challengeMode = 'medal'
+    } else if (challengeMode) {
       normalizedProgress.challengeMode = challengeMode
     } else if (challengeTarget.synthetic) {
       normalizedProgress.challengeMode = 'soft'
@@ -2270,7 +2275,7 @@ async function writeStructuredSave(save: StoredSaveFile): Promise<void> {
   await writeFile(saveImagePath(save.id), save.image, 'utf-8')
   await writeFile(saveCroppedImagePath(save.id), save.croppedImage, 'utf-8')
   await writeFile(saveMetaPath(save.id), JSON.stringify(meta, null, 2), 'utf-8')
-  await writeFile(saveProgressPath(save.id), JSON.stringify(progressFile, null, 2), 'utf-8')
+  await writeFile(saveProgressPath(save.id), JSON.stringify(progressFile), 'utf-8')
   await rm(legacySaveFilePath(save.id), { force: true })
 }
 
@@ -2286,7 +2291,7 @@ async function updateSaveProgress(saveId: string, progress: StoredSaveProgress):
 
     await Promise.all([
       writeFile(saveMetaPath(saveId), JSON.stringify(nextMeta, null, 2), 'utf-8'),
-      writeFile(saveProgressPath(saveId), JSON.stringify({ progress: nextProgress }, null, 2), 'utf-8'),
+      writeFile(saveProgressPath(saveId), JSON.stringify({ progress: nextProgress }), 'utf-8'),
     ])
 
     return toSummary({
@@ -2344,7 +2349,7 @@ async function pruneSavesToRetentionLimit(limit: number): Promise<string[]> {
     return []
   }
 
-  const summaries = await listAllSaveSummaries()
+  const summaries = await listSaveCatalog('metadata')
   const savesToDelete = summaries.slice(limit)
   if (savesToDelete.length === 0) {
     return []
@@ -2354,36 +2359,38 @@ async function pruneSavesToRetentionLimit(limit: number): Promise<string[]> {
   return savesToDelete.map((save) => save.id)
 }
 
-async function listAllSaveSummaries(): Promise<SaveSummary[]> {
+function listSaveCatalog(mode: 'metadata'): Promise<StoredSaveMetaFile[]>
+function listSaveCatalog(mode: 'summary'): Promise<SaveSummary[]>
+async function listSaveCatalog(mode: 'metadata' | 'summary'): Promise<StoredSaveMetaFile[]> {
   await ensureSavesDir()
   const entries = await readdir(SAVES_DIR, { withFileTypes: true })
-  const summaries: SaveSummary[] = []
+  const summaries: StoredSaveMetaFile[] = []
 
-  for (const entry of entries) {
+  async function readSummary(entry: typeof entries[number]) {
     if (entry.isDirectory() && isValidSaveId(entry.name)) {
-      const meta = await readStructuredSaveMeta(entry.name)
-      if (!meta) continue
-      const progress = await readStructuredSaveProgress(entry.name)
-      summaries.push(
-        toSummary({
-          ...meta,
-          progress,
-        })
-      )
-      continue
+      if (mode === 'metadata') return readStructuredSaveMeta(entry.name)
+      const [meta, progress] = await Promise.all([
+        readStructuredSaveMeta(entry.name),
+        readStructuredSaveProgress(entry.name),
+      ])
+      return meta ? toSummary({ ...meta, progress }) : null
     }
 
     if (!entry.isFile() || !entry.name.endsWith('.json') || isReservedDataFilename(entry.name)) {
-      continue
+      return null
     }
 
     const saveId = entry.name.slice(0, -5)
-    if (!isValidSaveId(saveId)) continue
-
+    if (!isValidSaveId(saveId)) return null
     const legacy = await readLegacySaveById(saveId)
-    if (legacy) {
-      summaries.push(toSummary(legacy))
-    }
+    return legacy ? toSummary(legacy) : null
+  }
+
+  // Limit concurrent reads because legacy files also contain the full images.
+  const batchSize = 4
+  for (let i = 0; i < entries.length; i += batchSize) {
+    const batch = await Promise.all(entries.slice(i, i + batchSize).map(readSummary))
+    for (const summary of batch) if (summary) summaries.push(summary)
   }
 
   summaries.sort((a, b) => getIsoTimestampValue(b.updatedAt) - getIsoTimestampValue(a.updatedAt))
@@ -2391,7 +2398,7 @@ async function listAllSaveSummaries(): Promise<SaveSummary[]> {
 }
 
 async function listAllSaveData(): Promise<StoredSaveFile[]> {
-  const summaries = await listAllSaveSummaries()
+  const summaries = await listSaveCatalog('metadata')
   const loadedSaves = await Promise.all(summaries.map((summary) => readSaveById(summary.id)))
 
   return loadedSaves
@@ -2422,8 +2429,8 @@ function hasReusableSaveTitle(save: Pick<StoredSaveFile, 'name'> & Partial<Store
 async function findReusableSaveTitleByFingerprint(
   imageFingerprint: string,
   excludeSaveId?: string
-): Promise<SaveSummary | null> {
-  const saves = await listAllSaveSummaries()
+): Promise<StoredSaveMetaFile | null> {
+  const saves = await listSaveCatalog('metadata')
   return saves.find((save) => (
     save.id !== excludeSaveId
     && save.imageFingerprint === imageFingerprint
@@ -2630,7 +2637,7 @@ async function importBackupPayload(payload: {
 
   return {
     importedAt,
-    savedGames: (await listAllSaveSummaries()).slice(0, MAX_SAVED_GAMES),
+    savedGames: (await listSaveCatalog('summary')).slice(0, MAX_SAVED_GAMES),
     stats: toStatsResponse(importedStats),
     gallery: toGalleryResponse(importedGallery),
     collections: toCollectionsResponse(importedCollections),
@@ -3620,6 +3627,7 @@ function sanitizeGalleryChallengeTarget(value: unknown): StoredGalleryChallengeT
   const optimalStartMoveCount = sanitizeOptionalCount(input.optimalStartMoveCount)
   const optimalStartMoveCountKind = sanitizeOptimalStartMoveCountKind(input.optimalStartMoveCountKind)
   const estimate = sanitizeGalleryChallengeEstimate(input.estimate)
+  const medalCrop = input.medalCrop as Record<string, unknown> | null | undefined
 
   return {
     entryId: input.entryId,
@@ -3635,6 +3643,13 @@ function sanitizeGalleryChallengeTarget(value: unknown): StoredGalleryChallengeT
         : {}),
     ...(optimalStartMoveCountKind ? { optimalStartMoveCountKind } : {}),
     ...(input.synthetic === true ? { synthetic: true } : {}),
+    ...(input.synthetic === true && input.medalRulesVersion === 2 ? { medalRulesVersion: 2 as const } : {}),
+    ...(input.medalRulesVersion === 2 && medalCrop && typeof medalCrop.useFullImage === 'boolean' && {
+      medalCrop: {
+        cropTransform: sanitizeCropTransform(medalCrop.cropTransform) ?? null,
+        useFullImage: medalCrop.useFullImage,
+      },
+    }),
     ...(estimate ? { estimate } : {}),
   }
 }
@@ -4397,8 +4412,21 @@ async function readGalleryFile(): Promise<StoredGalleryFile> {
   return migratedGallery
 }
 
+// Only concurrent GETs share a snapshot. Mutations always read independently.
+let pendingGalleryRead: Promise<StoredGalleryFile> | undefined
+
+function readGalleryForDisplay() {
+  if (pendingGalleryRead) return pendingGalleryRead
+  const read = readGalleryFile().finally(() => {
+    if (pendingGalleryRead === read) pendingGalleryRead = undefined
+  })
+  pendingGalleryRead = read
+  return read
+}
+
 async function writeGalleryFile(gallery: StoredGalleryFile): Promise<void> {
   await ensureSavesDir()
+  pendingGalleryRead = undefined
   await writeFile(GALLERY_FILE, JSON.stringify(gallery, null, 2), 'utf-8')
 }
 
@@ -5653,13 +5681,20 @@ async function handleSaveApi(
     return
   }
 
+  // Synthetic target IDs can contain the entire image. Only a full load needs them.
+  const compact = url.searchParams.get('compact') === '1'
+  function summaryResponse(summary: SaveSummary) {
+    if (!compact || !summary.challengeTarget) return summary
+    return { ...summary, challengeTarget: { ...summary.challengeTarget, entryId: undefined } }
+  }
+
   const parts = url.pathname.split('/').filter(Boolean)
   const saveId = parts.length > 2 ? decodeURIComponent(parts[2]) : null
 
   try {
     if (req.method === 'GET' && parts.length === 2) {
-      const saves = await listAllSaveSummaries()
-      sendJson(res, 200, saves.slice(0, MAX_SAVED_GAMES))
+      const saves = await listSaveCatalog('summary')
+      sendJson(res, 200, saves.slice(0, MAX_SAVED_GAMES).map(summaryResponse))
       return
     }
 
@@ -5711,7 +5746,7 @@ async function handleSaveApi(
 
       await writeStructuredSave(save)
       await pruneSavesToRetentionLimit(MAX_SAVED_GAMES)
-      sendJson(res, 201, toSummary(save))
+      sendJson(res, 201, summaryResponse(toSummary(save)))
       return
     }
 
@@ -5768,7 +5803,7 @@ async function handleSaveApi(
         return
       }
 
-      sendJson(res, 200, updated)
+      sendJson(res, 200, summaryResponse(updated))
       return
     }
 
@@ -5801,7 +5836,7 @@ async function handleSaveApi(
             reusedFromSaveId: reusableTitle.id,
           },
         })
-        sendJson(res, 200, updated ?? toSummary(existing))
+        sendJson(res, 200, summaryResponse(updated ?? toSummary(existing)))
         return
       }
 
@@ -5816,7 +5851,7 @@ async function handleSaveApi(
         aiTitle: titleResult.aiTitle,
       })
 
-      sendJson(res, 200, updated ?? toSummary(existing))
+      sendJson(res, 200, summaryResponse(updated ?? toSummary(existing)))
       return
     }
 
@@ -5949,12 +5984,17 @@ async function handleGalleryApi(
     return
   }
 
+  function respond(gallery: StoredGalleryFile, status = 200) {
+    const response = toGalleryResponse(gallery)
+    sendJson(res, status, url.searchParams.get('compact') === '1' ? packGallery(response) : response)
+  }
+
   const parts = url.pathname.split('/').filter(Boolean)
 
   try {
     if (req.method === 'GET' && parts.length === 2) {
-      const gallery = await readGalleryFile()
-      sendJson(res, 200, toGalleryResponse(gallery))
+      const gallery = await readGalleryForDisplay()
+      respond(gallery)
       return
     }
 
@@ -6072,7 +6112,7 @@ async function handleGalleryApi(
       }
 
       const nextGallery = await updateGalleryTags(body)
-      sendJson(res, 200, toGalleryResponse(nextGallery))
+      respond(nextGallery)
       return
     }
 
@@ -6084,7 +6124,7 @@ async function handleGalleryApi(
       }
 
       const nextGallery = await editGalleryEntryTags(body)
-      sendJson(res, 200, toGalleryResponse(nextGallery))
+      respond(nextGallery)
       return
     }
 
@@ -6098,7 +6138,7 @@ async function handleGalleryApi(
       }
 
       const nextGallery = await editGalleryEntryTags(payload)
-      sendJson(res, 200, toGalleryResponse(nextGallery))
+      respond(nextGallery)
       return
     }
 
@@ -6110,7 +6150,7 @@ async function handleGalleryApi(
       }
 
       const nextGallery = await deleteGalleryEntries(body.ids)
-      sendJson(res, 200, toGalleryResponse(nextGallery))
+      respond(nextGallery)
       return
     }
 
@@ -6120,7 +6160,7 @@ async function handleGalleryApi(
         writeGalleryFile(emptyGallery),
         writeCollectionsFile(createEmptyCollectionsFile()),
       ])
-      sendJson(res, 200, toGalleryResponse(emptyGallery))
+      respond(emptyGallery)
       return
     }
 
@@ -6183,7 +6223,7 @@ async function handleGalleryApi(
       }
 
       await writeGalleryFile(nextGallery)
-      sendJson(res, 201, toGalleryResponse(nextGallery))
+      respond(nextGallery, 201)
       return
     }
 
@@ -6217,7 +6257,7 @@ async function handleCollectionsApi(
 
   try {
     if (req.method === 'GET' && parts.length === 2) {
-      sendJson(res, 200, toCollectionsResponse(await readCollectionsFile()))
+      sendJson(res, 200, toCollectionsResponse(await readCollectionsFile(await readGalleryForDisplay())))
       return
     }
 

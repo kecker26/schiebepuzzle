@@ -42,6 +42,28 @@
 .stats-screen .stats-analysis-back {
   align-self: flex-start; padding: .6em 1em; background: var(--start-paper); border: var(--save-border);
 }
+.stats-screen .stats-visual-kpi-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px;
+}
+@media (min-width: 1000px) {
+  .stats-screen .stats-visual-kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.stats-screen .stats-visual-kpi-card {
+  min-width: 0; max-width: none; min-height: 110px; padding: 12px 16px;
+  grid-template-rows: auto auto auto; gap: 6px; align-content: start;
+  background: var(--start-paper); color: var(--start-ink); border: var(--save-border);
+  border-radius: 13px; box-shadow: none; overflow-wrap: anywhere;
+}
+.stats-screen .stats-visual-kpi-card > * { text-align: left; justify-content: flex-start; }
+.stats-screen .stats-visual-kpi-card .saved-games-kicker {
+  font-size: 15px; letter-spacing: normal; text-transform: none; color: var(--start-muted);
+}
+.stats-screen .stats-visual-kpi-card .stats-report-card-value { font-size: 27px; color: var(--start-accent); }
+.stats-screen .stats-visual-kpi-card .stats-report-card-copy { font-size: 14px; line-height: 1.2; color: var(--start-muted); }
+.stats-screen .stats-visual-kpi-grid + .stats-analysis-back { align-self: stretch; color: var(--start-accent); }
+.trend-view .recharts-line-curve { stroke-width: 3px; }
+[data-theme="light"] .trend-view .recharts-line { filter: brightness(.65) saturate(1.5); }
+.stats-screen .trend-view .recharts-cartesian-axis-tick text { fill: var(--start-muted); font-weight: 600; }
 .stats-screen :is(.stats-levels,.stats-footer,.stats-visual-nav) svg {
   color: var(--start-accent); width: 1.35em; height: 1.35em; flex: none;
 }
@@ -710,14 +732,16 @@
 .raw-levels tr > :not(:first-child) { text-align: right; padding-left: .35em; }
 .raw-levels tr > :last-child { padding-right: .25em; }
 .raw-levels :is(thead th,tbody td) { font-weight: 750; }
+.raw-levels thead th { color: var(--start-accent); }
 .raw-levels tbody tr:first-child td { color: var(--start-accent); }
 .raw-levels small { display: block; margin-top: .12em; }
 .raw-table { min-width: 700px; font-size: .96em; }
 .raw-table :is(th,td) { text-align: left; padding: .4em .75em; border-bottom: var(--save-border); }
 .raw-table thead th {
   position: sticky; top: 0; z-index: 3; background: var(--start-paper); white-space: nowrap;
-  color: var(--start-ink); font-weight: 750;
+  color: var(--start-accent); font-weight: 750;
 }
+.raw-table tbody tr:nth-child(even):not(:hover) > * { background: var(--start-tint); }
 .raw-table tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--start-paper); border-right: var(--save-border); }
 .raw-table thead th:first-child { z-index: 4; }
 .raw-table tbody tr:hover > * { background: var(--raw-fill); }

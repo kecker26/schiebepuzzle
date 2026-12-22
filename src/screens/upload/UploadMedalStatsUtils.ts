@@ -45,6 +45,7 @@ export interface MotifAscent {
 }
 
 export interface MotifChallengeSeries {
+  fixedGoal?: boolean
   targetId: string
   targetTime: number | null
   targetMoves: number | null
@@ -225,20 +226,25 @@ export function buildGroupedMotifCards(entries: SolvedGalleryEntry[]): GroupedMo
         const bestAttempt = series.bestAttempt
         const bestMedal = series.bestMedal
         if (!bestAttempt || !bestMedal || getGalleryMotifKey(bestAttempt) !== motifKey) return []
+        const fixedTarget = bestAttempt.estimatedChallengeTarget?.medalRulesVersion === 2
+          ? bestAttempt.estimatedChallengeTarget : null
+        const reference = fixedTarget ?? series.targetEntry
+        const referenceConfig = fixedTarget ? bestAttempt.config : series.targetEntry?.config
 
         return [{
+          ...(fixedTarget && { fixedGoal: true }),
           targetId: series.targetId,
-          targetTime: series.targetEntry?.time ?? null,
-          targetMoves: series.targetEntry?.moves ?? null,
-          targetConfig: series.targetEntry ? formatConfig(series.targetEntry.config) : null,
-          targetDifficultyLabel: series.targetEntry ? formatDifficultyLabel(series.targetEntry.config) : null,
+          targetTime: reference?.time ?? null,
+          targetMoves: reference?.moves ?? null,
+          targetConfig: referenceConfig ? formatConfig(referenceConfig) : null,
+          targetDifficultyLabel: referenceConfig ? formatDifficultyLabel(referenceConfig) : null,
           bestAttemptId: bestAttempt.id,
           bestAttemptTime: bestAttempt.time,
           bestAttemptMoves: bestAttempt.moves,
           bestMedal,
           attemptCount: series.attempts.length,
-          timeDeltaToTarget: series.targetEntry ? bestAttempt.time - series.targetEntry.time : null,
-          movesDeltaToTarget: series.targetEntry ? bestAttempt.moves - series.targetEntry.moves : null,
+          timeDeltaToTarget: reference ? bestAttempt.time - reference.time : null,
+          movesDeltaToTarget: reference ? bestAttempt.moves - reference.moves : null,
         }]
       })
 

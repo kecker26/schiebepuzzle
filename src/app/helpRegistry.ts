@@ -489,7 +489,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
             label: 'Wähle ein Motiv im Raster aus. Ein weiterer Klick oder „Laufdetails“ öffnet die Details. Das Symbol neben den Seitenzahlen wechselt zur großen Vorschau. Die Tag-Suche grenzt die Liste ein. Mehrere gewählte Tags müssen alle zutreffen.',
           },
           {
-            label: 'Wähle in den Laufdetails eine Serie für den Vergleich. „Alle Läufe“ zeigt auch Übungen und ältere Läufe. Der Stift am Motiv öffnet die Tags.',
+            label: 'Die Übersicht zeigt alle Läufe des Motivs. Wähle ein Startbrett oder filtere nach Ergebnis und Regelwerk. Klicke auf eine Spalte zum Sortieren oder öffne einen Lauf zum Vergleichen. Der Stift am Motiv öffnet die Tags.',
           },
           {
             label: 'Unter „Weitere Filter“ findest du Medaillen-Ziel und Laufart. Über die drei Punkte kannst du das aktuelle Motiv nach Bestätigung löschen.',
@@ -541,19 +541,19 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         icon: 'medal',
         items: [
           {
-            label: 'Bronze: Absolut clean genau ein Ziel der Vorlage strikt unterbieten.',
+            label: 'Bronze gibt es für einen Abschluss ohne Spielhilfen.',
           },
           {
-            label: 'Silber: Absolut clean Zeit und Züge strikt unterbieten.',
+            label: 'Für Silber genügt das Zeit- oder das Zugziel. Ein Gleichstand zählt.',
           },
           {
-            label: 'Gold: Absolut clean Zeit und Züge jeweils um mindestens 20 % unterbieten.',
+            label: 'Für Gold musst du beide Ziele einhalten.',
           },
           {
-            label: 'Diamant: Gold erreichen und zusätzlich exakt solver-optimal lösen.',
+            label: 'Für Diamant musst du beide Ziele einhalten und eines um mindestens 15 % unterbieten.',
           },
           {
-            label: 'Gold oder Diamant können für einzelne Vorlagen mathematisch nicht erreichbar sein.',
+            label: 'Alle Medaillen sind schon beim ersten Spiel möglich. Jedes Startbrett hat feste Ziele.',
           },
           {
             keys: ['F8'],
@@ -775,16 +775,16 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         icon: 'medal',
         items: [
           {
-            label: 'Die Live-Prognose zeigt die beste Medaille, die mit dem aktuellen Stand noch erreichbar ist.',
+            label: 'Die Medaillenanzeige vergleicht deinen aktuellen Stand mit den festen Zeit- und Zugzielen.',
           },
           {
-            label: 'Geschätzte Vergleiche erlauben Hilfen; der Lauf zählt dann als unterstützt.',
+            label: 'Bei der ersten Spielhilfe erscheint ein kurzer Hinweis. Der Status „Übungslauf“ bleibt danach auch beim Fortsetzen sichtbar.',
           },
           {
-            label: 'Qualifikations- und Medaillenläufe sperren alle Spielhilfen.',
+            label: 'Auch Medaillenläufe werden gespeichert und lassen sich fortsetzen.',
           },
           {
-            label: 'Silber verbessert beide Ziele, Gold beide um mindestens 20 % und Diamant beide um mindestens 40 %.',
+            label: 'Silber braucht ein Ziel, Gold beide und Diamant zusätzlich 15 % Verbesserung in einer Disziplin.',
           },
         ],
       },
@@ -840,7 +840,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
         icon: 'medal',
         items: [
           {
-            label: 'Die Tabelle zeigt die Vorlage, deinen Lauf und die Ziele für die nächste Medaille. Im Stufenvergleich siehst du auch, ob du aufgestiegen bist.',
+            label: 'Die Tabelle zeigt die Goldziele und deine getrennten Bestwerte für Zeit und Züge am selben Startbrett.',
           },
           {
             label: 'Das nächste Medaillenziel nennt konkret, welche Zeit, Zugzahl oder Hilfe-Bedingung noch fehlt.',

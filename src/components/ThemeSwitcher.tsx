@@ -130,7 +130,7 @@ export default function ThemeSwitcher({
   saveStatus = null,
   paletteStyle,
 }: ThemeSwitcherProps) {
-  const { emotionThemeEnabled, imagePalette, mode, toggleEmotionTheme, toggleMode } = useTheme()
+  const { emotionThemeEnabled, mode, toggleEmotionTheme, toggleMode } = useTheme()
   const isMusicMuted = useMusicMuted()
   const selectedMusicStyle = useSelectedMusicStyle()
   const [activePopover, setActivePopover] = useState<ThemeSwitcherPopover>(null)
@@ -143,8 +143,6 @@ export default function ThemeSwitcher({
   const popoverFocusPlacementRef = useRef<PopoverFocusPlacement>('selected')
   const layerIdRef = useRef(Symbol('theme-switcher-popover'))
   const selectedMusicStyleDefinition = getMusicStyleDefinition(selectedMusicStyle)
-  const moodLabel = imagePalette?.moodLabel ?? 'Standard'
-  const moodSourceLabel = imagePalette?.source === 'local-color' ? 'lokale Analyse' : 'Fallback'
   const shouldReduceMotion = useReducedMotionPreference()
   const isMusicPopoverOpen = activePopover === 'music'
   const isStylePickerOpen = activePopover === 'style'
@@ -575,7 +573,7 @@ export default function ThemeSwitcher({
   ].filter(Boolean).join(' ')
 
   const switcher = (
-    <div className={switcherClassName} ref={switcherRef} style={paletteStyle}>
+    <div className={switcherClassName} ref={switcherRef} style={toolbarHost ? undefined : paletteStyle}>
       <div className="theme-switcher-shell">
         <div className="theme-switcher-rail-head">
           <span className="theme-switcher-rail-mark" aria-hidden="true">SP</span>
@@ -696,16 +694,21 @@ export default function ThemeSwitcher({
             className={`theme-toggle-btn theme-toggle-btn-style theme-toggle-btn-emotion${emotionThemeEnabled ? ' is-active' : ''}`}
             onClick={toggleEmotionTheme}
             aria-label={emotionThemeEnabled
-              ? `Emotion-Theme deaktivieren. Aktuelle Bildstimmung: ${moodLabel}. Quelle: ${moodSourceLabel}.`
+              ? 'Emotion-Theme deaktivieren. Motivfarben sind aktiv.'
               : 'Emotion-Theme aktivieren. Standard-Farbgebung ist aktiv.'}
             aria-pressed={emotionThemeEnabled}
             data-app-tooltip={emotionThemeEnabled
-              ? `Bildstimmungs-Theme aktiv: ${moodLabel} (${moodSourceLabel}).`
-              : 'Bildstimmungs-Theme aktivieren, sobald ein Motiv analysiert wurde.'}
+              ? 'Motivfarben sind eingeschaltet. Zum Ausschalten drücken.'
+              : 'Motivfarben einschalten.'}
             data-app-tooltip-position={layout === 'floating' ? 'right' : 'bottom'}
           >
-            <Palette className="theme-toggle-icon" />
-            <span className="theme-toggle-btn-label">{emotionThemeEnabled ? moodLabel : 'Standard'}</span>
+            <Palette className="theme-toggle-icon" aria-hidden="true" />
+            <span className="theme-toggle-btn-label">Motivfarben</span>
+            {emotionThemeEnabled && (
+              <span className="motif-color-swatches" aria-hidden="true">
+                <i /><i /><i />
+              </span>
+            )}
           </button>
           <button
             type="button"

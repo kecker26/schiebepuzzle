@@ -142,12 +142,12 @@ describe('galleryReplayActions', () => {
         id: 'current',
         label: 'Spielen',
         entry: { id: 'current' },
-        description: expect.stringContaining('cleane Medaillen-Vorlage'),
+        description: expect.stringContaining('festen Medaillenzielen'),
       },
     ])
   })
 
-  it('beschreibt assistierte Startzustände als Übung ohne Medaille', () => {
+  it('bietet auch für früher assistierte Startbretter einen neuen Medaillenlauf an', () => {
     const current = createEntry('current', {
       assistanceMode: 'auto-assisted',
       replaySetup: {
@@ -168,7 +168,7 @@ describe('galleryReplayActions', () => {
         id: 'current',
         label: 'Spielen',
         entry: { id: 'current' },
-        description: expect.stringContaining('Übung ohne Medaille'),
+        description: expect.stringContaining('festen Medaillenzielen'),
       },
     ])
   })

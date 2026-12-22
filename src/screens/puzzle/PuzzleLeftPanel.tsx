@@ -25,6 +25,7 @@ import {
   deriveLiveChallengeForecast,
   formatChallengeMedalLabel,
   getChallengeGoldTargets,
+  getFixedDiamondLimits,
 } from '../../utils/galleryChallenge.ts'
 import { formatDifficultyLabel, formatPuzzleSize } from '../../utils/puzzleDifficulty.ts'
 import {
@@ -285,7 +286,8 @@ export default function PuzzleLeftPanel({
     : playableTileCount
   const progressStatusLabel = getProgressStatusLabel(progressMetrics?.progressPercent)
   const effectiveChallengeMode = challengeMode ?? (challengeTarget ? 'medal' : null)
-  const areGameAidsLocked = effectiveChallengeMode === 'qualification' || effectiveChallengeMode === 'medal'
+  const fixedMedals = challengeTarget?.medalRulesVersion === 2
+  const areGameAidsLocked = !fixedMedals && (effectiveChallengeMode === 'qualification' || effectiveChallengeMode === 'medal')
   const canUseBoardTools = progressMetrics !== null && !isPaused && !areGameAidsLocked
   const canTriggerSuggestion = canUseBoardTools && !isInteractionLocked
   const activeGhostPreviewMode =
@@ -309,18 +311,21 @@ export default function PuzzleLeftPanel({
         heatmapUsageCount,
       }, challengeTarget)
     : null
-  const challengeGoldTargets = challengeTarget ? getChallengeGoldTargets(challengeTarget) : null
+  const isMedalPractice = fixedMedals && challengeForecast?.isClean === false
+  const challengeGoldTargets = challengeTarget && !fixedMedals ? getChallengeGoldTargets(challengeTarget) : null
+  const diamondLimits = challengeTarget && fixedMedals ? getFixedDiamondLimits(challengeTarget) : null
   const challengeForecastLabel = challengeForecast?.medal
     ? formatChallengeMedalLabel(challengeForecast.medal)
     : 'Keine Medaille'
   const challengeModeLabel =
-    effectiveChallengeMode === 'soft'
+    fixedMedals ? 'Medaillenziel' : effectiveChallengeMode === 'soft'
       ? 'Geschätzter Vergleich'
       : effectiveChallengeMode === 'qualification'
         ? 'Qualifikation'
         : 'Medaillenlauf'
   const challengeModeCopy =
-    effectiveChallengeMode === 'soft'
+    fixedMedals ? 'Bronze für einen Abschluss ohne Spielhilfen.'
+      : effectiveChallengeMode === 'soft'
       ? challengeForecast?.isClean
         ? challengeForecast.medal
           ? 'Clean bleiben, um diese Prognose zu sichern.'
@@ -333,7 +338,9 @@ export default function PuzzleLeftPanel({
             ? `${challengeForecastLabel} bleibt erreichbar, solange der Lauf clean bleibt.`
             : 'Keine Medaille mehr erreichbar; Lauf wird Übung.'
           : 'Keine Medaille mehr erreichbar; Lauf wird Übung.'
-  const challengeAccessibilityLabel = areGameAidsLocked
+  const challengeAccessibilityLabel = fixedMedals
+    ? (challengeForecast?.isClean ? `Medaillenziel. Aktuell im Bereich für ${challengeForecastLabel}.` : 'Übungslauf. Spielhilfe verwendet.')
+    : areGameAidsLocked
     ? effectiveChallengeMode === 'qualification'
       ? `${MEDAL_RUN_LOCK_MESSAGE} Qualifikation für eine echte Vorlage.`
       : `${MEDAL_RUN_LOCK_MESSAGE} Beste noch erreichbare Medaille: ${challengeForecastLabel}.`
@@ -373,25 +380,28 @@ export default function PuzzleLeftPanel({
                 ? `${progressStatusLabel}. Noch ${remainingCorrectableTiles} Kacheln offen.`
                 : `${difficultyLabel} mit ${playableTileCount} Kacheln.`}
             </p>
-            <div className="puzzle-header-shortcuts" aria-label="Wichtige Tastaturbefehle">
-              <span className="puzzle-header-shortcut">
-                <span className="puzzle-header-shortcut-key" aria-hidden="true">P</span>
-                <span className="puzzle-header-shortcut-copy">Pause</span>
-              </span>
-              <span className="puzzle-header-shortcut">
-                <span className="puzzle-header-shortcut-key" aria-hidden="true">B</span>
-                <span className="puzzle-header-shortcut-copy">Brettfokus</span>
-              </span>
-              <span className="puzzle-header-shortcut">
-                <span className="puzzle-header-shortcut-key" aria-hidden="true">Pfeile / WASD</span>
-                <span className="puzzle-header-shortcut-copy">Bewegen</span>
-              </span>
-              <span className="puzzle-header-shortcut">
-                <span className="puzzle-header-shortcut-key" aria-hidden="true">F1 / ?</span>
-                <span className="puzzle-header-shortcut-copy">Hilfe</span>
-              </span>
-            </div>
-            {challengeTarget && (
+            <details>
+              <summary data-tab-actionable="true">Wichtige Tastaturbefehle</summary>
+              <div className="puzzle-header-shortcuts" aria-label="Wichtige Tastaturbefehle">
+                <span className="puzzle-header-shortcut">
+                  <span className="puzzle-header-shortcut-key" aria-hidden="true">P</span>
+                  <span className="puzzle-header-shortcut-copy">Pause</span>
+                </span>
+                <span className="puzzle-header-shortcut">
+                  <span className="puzzle-header-shortcut-key" aria-hidden="true">B</span>
+                  <span className="puzzle-header-shortcut-copy">Brettfokus</span>
+                </span>
+                <span className="puzzle-header-shortcut">
+                  <span className="puzzle-header-shortcut-key" aria-hidden="true">Pfeile / WASD</span>
+                  <span className="puzzle-header-shortcut-copy">Bewegen</span>
+                </span>
+                <span className="puzzle-header-shortcut">
+                  <span className="puzzle-header-shortcut-key" aria-hidden="true">F1 / ?</span>
+                  <span className="puzzle-header-shortcut-copy">Hilfe</span>
+                </span>
+              </div>
+            </details>
+            {challengeTarget && !isMedalPractice && (
               <div
                 className={`puzzle-challenge-badge is-${challengeForecast?.medal ?? 'none'}`}
                 aria-label={challengeAccessibilityLabel}
@@ -406,7 +416,8 @@ export default function PuzzleLeftPanel({
                 >
                   <span className="puzzle-challenge-badge-status">
                     <Medal aria-hidden="true" size={18} strokeWidth={2.4} />
-                    {effectiveChallengeMode === 'qualification'
+                    {fixedMedals ? `${challengeForecastLabel} im Blick`
+                      : effectiveChallengeMode === 'qualification'
                       ? 'Vorlage möglich'
                       : effectiveChallengeMode === 'soft'
                         ? `Prognose: ${challengeForecastLabel}`
@@ -414,16 +425,22 @@ export default function PuzzleLeftPanel({
                   </span>
                 </AnimatedStateSwap>
                 <span className={`puzzle-challenge-badge-detail${challengeForecast?.movesReached ? ' is-positive' : ' is-negative'}`}>
-                  Netto-Züge: {challengeMovesBudgetLabel}
+                    {fixedMedals ? `Züge ${moveCount} / ${challengeTarget.moves}` : `Netto-Züge: ${challengeMovesBudgetLabel}`}
                 </span>
                 <span className={`puzzle-challenge-badge-detail${challengeForecast?.timeReached ? ' is-positive' : ' is-negative'}`}>
-                  Zeit: {challengeTimeBudgetLabel}
+                    {fixedMedals ? `Zeit ${formatElapsedTime(elapsedTime)} / ${formatElapsedTime(challengeTarget.time)}` : `Zeit: ${challengeTimeBudgetLabel}`}
                 </span>
                 {challengeGoldTargets && challengeForecast?.medal !== 'diamond' ? (
                   <span className="puzzle-challenge-badge-detail is-muted">
                     Gold: höchstens {formatElapsedTime(challengeGoldTargets.time)} und {challengeGoldTargets.moves} Züge
                   </span>
                 ) : null}
+                {diamondLimits && challengeForecast?.isClean && (
+                  <span className="puzzle-challenge-badge-detail is-muted">
+                    Silber für ein Ziel, Gold für beide. Für Diamant zusätzlich höchstens {formatElapsedTime(diamondLimits.time)}
+                    {diamondLimits.moves !== null ? ` oder ${diamondLimits.moves} Züge` : ''}.
+                  </span>
+                )}
                 <span className={`puzzle-challenge-badge-detail${challengeForecast?.isClean ? ' is-positive' : ' is-negative'}`}>
                   {challengeModeCopy}
                 </span>
@@ -432,9 +449,9 @@ export default function PuzzleLeftPanel({
                     Diamant braucht Zeit und Züge mindestens 40 % unter der Vorlage.
                   </span>
                 ) : null}
-                <span className="puzzle-challenge-badge-detail is-muted">
+                {!fixedMedals && <span className="puzzle-challenge-badge-detail is-muted">
                   Aktionen: {actionMoves} / {challengeTarget.actionMoves}
-                </span>
+                </span>}
               </div>
             )}
             <span className="puzzle-stat-detail" data-app-tooltip="Deine Netto-Züge im Vergleich zum berechneten Optimalweg." data-app-tooltip-align="start">
@@ -484,67 +501,70 @@ export default function PuzzleLeftPanel({
               )}
             </AnimatePresence>
             {boardCaption && <p>{boardCaption}</p>}
-            <div className="round-hint-details">
-              <div className="puzzle-hint-header">
-                <span className="puzzle-panel-kicker">
-                  <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
-                    <PuzzleScreenIcon name="lightbulb" className="puzzle-panel-kicker-icon" />
+            {hintPreview || isComputingSuggestion ? (
+              <div className="round-hint-details">
+                <div className="puzzle-hint-header">
+                  <span className="puzzle-panel-kicker">
+                    <span className="puzzle-panel-kicker-icon-shell" aria-hidden="true">
+                      <PuzzleScreenIcon name="lightbulb" className="puzzle-panel-kicker-icon" />
+                    </span>
+                    <span className="puzzle-hint-kicker">Nächster Hinweis</span>
                   </span>
-                  <span className="puzzle-hint-kicker">Nächster Hinweis</span>
-                </span>
-                {hintPreview && (
-                  <span
-                    className="puzzle-hint-details"
-                    data-app-tooltip={`${hintPreview.sourceLabel}. Sicherheit ${hintPreview.confidenceLabel}.`}
-                    data-app-tooltip-align="start"
-                  >
-                    Hinweisdetails
-                  </span>
+                  {hintPreview && (
+                    <span
+                      className="puzzle-hint-details"
+                      data-app-tooltip={`${hintPreview.sourceLabel}. Sicherheit ${hintPreview.confidenceLabel}.`}
+                      data-app-tooltip-align="start"
+                    >
+                      Hinweisdetails
+                    </span>
+                  )}
+                </div>
+
+                {hintPreview ? (
+                  <>
+                    <div className="puzzle-hint-direction-row">
+                      <span className="puzzle-hint-arrow" aria-hidden="true">
+                        <HintDirectionIcon direction={hintPreview.direction} />
+                      </span>
+                      <div className="puzzle-hint-copy">
+                        <strong>{hintPreview.actionLabel}</strong>
+                        <span>{hintPreview.description}</span>
+                        <span className="puzzle-hint-strategy-label">{hintPreview.strategyLabel}</span>
+                      </div>
+                    </div>
+                    {hintPreview.objectiveLabel && (
+                      <div className="puzzle-hint-objective">
+                        <span className="puzzle-hint-objective-kicker">Teilziel</span>
+                        <strong>{hintPreview.objectiveLabel}</strong>
+                        {hintPreview.objectiveDetail && <span>{hintPreview.objectiveDetail}</span>}
+                      </div>
+                    )}
+                    <div className="puzzle-hint-position-card">
+                      <HintPositionGrid config={config} hintPreview={hintPreview} />
+                      <div className="puzzle-hint-position-copy">
+                        <span><strong>Aktuell:</strong> {hintPreview.currentPositionLabel}</span>
+                        <span><strong>Ziel:</strong> {hintPreview.targetPositionLabel}</span>
+                        <span>
+                          <strong>Entfernung:</strong>{' '}
+                          {hintPreview.distance} {hintPreview.distance === 1 ? 'Feld' : 'Felder'}
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="puzzle-hint-empty puzzle-hint-empty--computing" aria-live="polite">
+                    <span className="puzzle-hint-spinner" aria-hidden="true" />
+                    <span>Berechne den nächsten Zug ...</span>
+                  </div>
                 )}
               </div>
-
-              {hintPreview ? (
-                <>
-                  <div className="puzzle-hint-direction-row">
-                    <span className="puzzle-hint-arrow" aria-hidden="true">
-                      <HintDirectionIcon direction={hintPreview.direction} />
-                    </span>
-                    <div className="puzzle-hint-copy">
-                      <strong>{hintPreview.actionLabel}</strong>
-                      <span>{hintPreview.description}</span>
-                      <span className="puzzle-hint-strategy-label">{hintPreview.strategyLabel}</span>
-                    </div>
-                  </div>
-                  {hintPreview.objectiveLabel && (
-                    <div className="puzzle-hint-objective">
-                      <span className="puzzle-hint-objective-kicker">Teilziel</span>
-                      <strong>{hintPreview.objectiveLabel}</strong>
-                      {hintPreview.objectiveDetail && <span>{hintPreview.objectiveDetail}</span>}
-                    </div>
-                  )}
-                  <div className="puzzle-hint-position-card">
-                    <HintPositionGrid config={config} hintPreview={hintPreview} />
-                    <div className="puzzle-hint-position-copy">
-                      <span><strong>Aktuell:</strong> {hintPreview.currentPositionLabel}</span>
-                      <span><strong>Ziel:</strong> {hintPreview.targetPositionLabel}</span>
-                      <span>
-                        <strong>Entfernung:</strong>{' '}
-                        {hintPreview.distance} {hintPreview.distance === 1 ? 'Feld' : 'Felder'}
-                      </span>
-                    </div>
-                  </div>
-                </>
-              ) : isComputingSuggestion ? (
-                <div className="puzzle-hint-empty puzzle-hint-empty--computing" aria-live="polite">
-                  <span className="puzzle-hint-spinner" aria-hidden="true" />
-                  <span>Berechne den nächsten Zug ...</span>
-                </div>
-              ) : (
-                <p className="puzzle-hint-empty">
-                  <span>Markiert die beste Kachel direkt auf dem Brett. Nutze den Hinweis, wenn du kurz festhängst.</span>
-                </p>
-              )}
-            </div>
+            ) : !areGameAidsLocked && (
+              <details>
+                <summary data-tab-actionable="true">Nächster Hinweis</summary>
+                <p className="puzzle-hint-empty">Markiert die beste Kachel direkt auf dem Brett. Nutze den Hinweis, wenn du kurz festhängst.</p>
+              </details>
+            )}
             <button type="button" className="secondary" ref={actionButtonRefs.helpTrigger} onClick={onOpenHelp}>
               Hilfe und Tastenkürzel
             </button>
@@ -561,10 +581,15 @@ export default function PuzzleLeftPanel({
             <strong><SpringNumber value={moveCount} /></strong>
           </div>
         </div>
-        {challengeTarget && (
+        {isMedalPractice ? (
+          <div className="round-budget round-practice">
+            <strong>Übungslauf</strong>
+            <span>Medaillenwertung beendet</span>
+          </div>
+        ) : challengeTarget && (
           <div className="round-budget" aria-label={challengeAccessibilityLabel}>
             <span>{effectiveChallengeMode === 'soft' ? 'Schätzung' : challengeModeLabel}{effectiveChallengeMode !== 'qualification' && <> · {challengeForecastLabel}</>}</span>
-            <span>Ziel {formatElapsedTime(challengeTarget.time)} · {challengeTarget.moves} Züge</span>
+            <span>{fixedMedals ? 'Gold' : 'Ziel'} {formatElapsedTime(challengeTarget.time)} · {challengeTarget.moves} Züge</span>
           </div>
         )}
         {!isPaused ? (
@@ -690,6 +715,11 @@ export default function PuzzleLeftPanel({
         className={`round-views puzzle-tools-shell${areGameAidsLocked ? ' is-game-aids-locked' : ''}`}
         aria-label="Ansicht und Hilfen"
       >
+        {areGameAidsLocked && (
+          <div className="round-lock-note">
+            <LockKeyhole aria-hidden="true" />{challengeModeLabel} · Spielhilfen gesperrt
+          </div>
+        )}
         <AnimatedStaggerGroup className="round-view-actions" level="subtle">
           <AnimatedButton
             ref={actionButtonRefs.preview}

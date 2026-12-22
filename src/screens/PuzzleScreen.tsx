@@ -1,7 +1,8 @@
 import { AnimatePresence } from 'motion/react'
-import { type ChangeEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ChangeEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type AppContextMenuHandler, type AppContextMenuRequest } from '../app/appContextMenu.ts'
 import { useAccessibilityAnnouncer } from '../app/accessibilityAnnouncer.tsx'
+import { useMedalPracticeNotice } from './puzzle/useMedalPracticeNotice.ts'
 import { type HelpContext } from '../app/helpRegistry.ts'
 import { getPuzzleHelpContextForTarget, isPuzzleHelpTarget } from '../app/helpContextTargets.ts'
 import {
@@ -311,7 +312,8 @@ export default function PuzzleScreen({
 }: PuzzleScreenProps) {
   const announceAccessibility = useAccessibilityAnnouncer()
   const effectiveChallengeMode = challengeMode ?? (challengeTarget ? 'medal' : null)
-  const areGameAidsLocked = effectiveChallengeMode === 'qualification' || effectiveChallengeMode === 'medal'
+  const areGameAidsLocked = challengeTarget?.medalRulesVersion !== 2
+    && (effectiveChallengeMode === 'qualification' || effectiveChallengeMode === 'medal')
   const puzzleRootRef = useRef<HTMLDivElement>(null)
   const initialProgressRef = useRef(initialProgress)
   const initialReplaySetupRef = useRef(initialReplaySetup)
@@ -382,7 +384,12 @@ export default function PuzzleScreen({
   const [knownStartSolutionMoveCount, setKnownStartSolutionMoveCount] = useState<number | null>(null)
   const [isImprovingStartSolution, setIsImprovingStartSolution] = useState(false)
   const [hoveredSearchTileId, setHoveredSearchTileId] = useState<string | null>(null)
-  const [runMetrics, setRunMetrics] = useState<PuzzleRunMetrics>(createEmptyRunMetrics)
+  const [runMetrics, setRunMetrics] = useState(() =>
+    normalizeRunMetrics(initialProgressRef.current?.runMetrics, initialProgressRef.current?.moveCount ?? 0)
+  )
+  const assistanceMode = deriveAssistanceModeFromRunMetrics(runMetrics)
+  const isMedalPractice = challengeTarget?.medalRulesVersion === 2 && assistanceMode !== 'clean'
+  const showPracticeNotice = useMedalPracticeNotice(isMedalPractice)
   const [moveHistory, setMoveHistory] = useState<PuzzleState[]>([])
   const [redoHistory, setRedoHistory] = useState<PuzzleState[]>([])
   const [isPreviewVisible, setIsPreviewVisible] = useState(true)
@@ -608,12 +615,15 @@ export default function PuzzleScreen({
     showBoardToolHelp('tile-numbers')
     endActiveBoardHelp()
     setAreTileNumbersVisible(true)
+    if (challengeTarget?.medalRulesVersion === 2) {
+      setRunMetrics((current) => ({ ...current, hintCount: current.hintCount + 1 }))
+    }
     startTileNumberCorrectnessPulse()
     tileNumbersTimeoutRef.current = window.setTimeout(() => {
       tileNumbersTimeoutRef.current = null
       hideTileNumbers()
     }, TILE_NUMBER_PREVIEW_MS)
-  }, [areGameAidsLocked, endActiveBoardHelp, hideTileNumbers, isPaused, puzzleState, showBoardToolHelp, startTileNumberCorrectnessPulse])
+  }, [areGameAidsLocked, challengeTarget?.medalRulesVersion, endActiveBoardHelp, hideTileNumbers, isPaused, puzzleState, showBoardToolHelp, startTileNumberCorrectnessPulse])
 
   const mapTileValueToId = useCallback((state: PuzzleState, tileValue: number): string | null => {
     const directTile = state.tiles[tileValue]
@@ -1171,8 +1181,8 @@ export default function PuzzleScreen({
         }
       }
 
-      const engineCanvas = engine.getCanvas()
-      const ratio = engineCanvas.width > 0 && engineCanvas.height > 0 ? engineCanvas.width / engineCanvas.height : 1
+      const boardSize = engine.getBoardSize()
+      const ratio = boardSize.width > 0 && boardSize.height > 0 ? boardSize.width / boardSize.height : 1
       setImageRatio(ratio)
 
       const renderer = new PuzzleRenderer(canvasRef.current, config, image, ratio)
@@ -1672,9 +1682,9 @@ export default function PuzzleScreen({
       return
     }
 
-    const engineCanvas = engineRef.current.getCanvas()
-    const canvasX = (pointerPosition.clientX - rect.left) * (engineCanvas.width / rect.width)
-    const canvasY = (pointerPosition.clientY - rect.top) * (engineCanvas.height / rect.height)
+    const boardSize = engineRef.current.getBoardSize()
+    const canvasX = (pointerPosition.clientX - rect.left) * (boardSize.width / rect.width)
+    const canvasY = (pointerPosition.clientY - rect.top) * (boardSize.height / rect.height)
     const tileId = engineRef.current.getTileAtPosition(puzzleState, canvasX, canvasY)
     const playableTile = getPlayableTileById(puzzleState, tileId)
     updateHoveredSearchTileId(playableTile?.id ?? null)
@@ -1715,7 +1725,8 @@ export default function PuzzleScreen({
   }, [clearHintAutoHideTimeout, hintPreview])
 
   const persistedElapsedTime = elapsedTime
-  const createCurrentProgressSnapshot = useCallback((snapshotElapsedTime: number): PersistedPuzzleProgress | null => {
+  // Timer ticks can reuse the normalized board and both history snapshots.
+  const progressBase = useMemo(() => {
     if (!puzzleState || puzzleState.isSolved) {
       return null
     }
@@ -1724,7 +1735,7 @@ export default function PuzzleScreen({
       state: puzzleState,
       config,
       moveCount,
-      elapsedTime: snapshotElapsedTime,
+      elapsedTime: 0,
       isPaused,
       optimalStartMoveCount:
         optimalStartMoveCountState.status === 'loading'
@@ -1753,10 +1764,6 @@ export default function PuzzleScreen({
       heatmapMode,
       heatmapIntensity,
       heatmapDistancesVisible: areHeatmapDistancesVisible,
-      solverProgress: {
-        shuffleMoves: [...shuffleMovesRef.current],
-        reducedMovePath: [...reducedMovePathRef.current],
-      },
       challengeTarget,
       challengeMode: effectiveChallengeMode,
       historyLimit: PERSISTED_HISTORY_LIMIT,
@@ -1785,6 +1792,19 @@ export default function PuzzleScreen({
     redoHistory,
     runMetrics,
   ])
+
+  const createCurrentProgressSnapshot = useCallback((snapshotElapsedTime: number): PersistedPuzzleProgress | null => {
+    if (!progressBase) return null
+    // Solver paths can change independently of React state.
+    return {
+      ...progressBase,
+      elapsedTime: snapshotElapsedTime,
+      solverProgress: {
+        shuffleMoves: [...shuffleMovesRef.current],
+        reducedMovePath: [...reducedMovePathRef.current],
+      },
+    }
+  }, [progressBase])
 
   const commitCurrentProgressSnapshot = useCallback((snapshotElapsedTime = elapsedTime) => {
     if (!onProgressChange) return
@@ -2214,9 +2234,9 @@ export default function PuzzleScreen({
     const rect = canvasRef.current.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return null
 
-    const engineCanvas = engineRef.current.getCanvas()
-    const canvasX = (event.clientX - rect.left) * (engineCanvas.width / rect.width)
-    const canvasY = (event.clientY - rect.top) * (engineCanvas.height / rect.height)
+    const boardSize = engineRef.current.getBoardSize()
+    const canvasX = (event.clientX - rect.left) * (boardSize.width / rect.width)
+    const canvasY = (event.clientY - rect.top) * (boardSize.height / rect.height)
 
     return engineRef.current.getTileAtPosition(puzzleState, canvasX, canvasY)
   }
@@ -2875,9 +2895,9 @@ export default function PuzzleScreen({
   return (
     <div ref={puzzleRootRef} className="puzzle-screen" data-page-focus-root="true" onContextMenu={handleScreenContextMenu}>
       <div className="puzzle-wrapper">
-        {showRestoredNotice && (
-          <div className="restore-notice" role="status" aria-live="polite">
-            Spielstand wiederhergestellt.
+        {(showPracticeNotice || showRestoredNotice) && (
+          <div className={`restore-notice${showPracticeNotice ? ' practice-notice' : ''}`} role="status">
+            {showPracticeNotice ? 'Spielhilfe verwendet. Diese Partie zählt ab jetzt als Übung.' : 'Spielstand wiederhergestellt.'}
           </div>
         )}
 
@@ -2902,7 +2922,7 @@ export default function PuzzleScreen({
             isImprovingStartSolution={isImprovingStartSolution}
             challengeTarget={challengeTarget}
             challengeMode={effectiveChallengeMode}
-            assistanceMode={deriveAssistanceModeFromRunMetrics(runMetrics)}
+            assistanceMode={assistanceMode}
             elapsedTime={elapsedTime}
             progressMetrics={progressMetrics}
             hintPreview={hintPreview}

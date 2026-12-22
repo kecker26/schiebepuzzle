@@ -1966,11 +1966,15 @@ export default function UploadStatsVisualReport({
   const [selectedLevel, setSelectedLevel] = useState<string | null>(() =>
     latestCompletion ? getStatsDifficultyKey(latestCompletion.config) : null
   )
-  const [showAnalysis, setShowAnalysis] = useState(false)
+  const [analysis, setAnalysis] = useState<'metrics' | 'charts' | null>(null)
   const analysisBackRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (showAnalysis) analysisBackRef.current?.focus()
-  }, [showAnalysis])
+    if (analysis) {
+      const back = analysisBackRef.current
+      back?.focus({ preventScroll: true })
+      back?.closest('.stats-visual-panel-swap')?.scrollTo?.(0, 0)
+    }
+  }, [analysis])
   const reportRef = useRef<HTMLElement>(null)
   const [trendMetric, setTrendMetric] = useState<TrendMetric>('actions')
   const [trendRange, setTrendRange] = useState<HistoryRange>('all')
@@ -2381,7 +2385,7 @@ export default function UploadStatsVisualReport({
   }, [onAddCollectionImages])
 
   const changeView = (view: VisualStatsView) => {
-    setShowAnalysis(false)
+    setAnalysis(null)
     onActiveViewChange(view)
     reportRef.current?.querySelector<HTMLButtonElement>(`#stats-tab-${view}`)?.focus({ preventScroll: true })
   }
@@ -2396,7 +2400,7 @@ export default function UploadStatsVisualReport({
           role="tabpanel"
           aria-labelledby={`stats-tab-${activeView}`}
         >
-          {activeView === 'overview' && !showAnalysis ? (
+          {activeView === 'overview' && !analysis ? (
             <UploadStatsOverview
               rows={difficultyRows}
               history={completionHistory}
@@ -2414,19 +2418,29 @@ export default function UploadStatsVisualReport({
                 changeView('raw')
               }}
               onAnalysis={() => {
-                setShowAnalysis(true)
+                setAnalysis('metrics')
                 setOverviewDifficultyKey(null)
               }}
             />
           ) : null}
-          {activeView === 'overview' && showAnalysis ? (
+          {activeView === 'overview' && analysis === 'metrics' ? (
             <>
               <button type="button" ref={analysisBackRef} className="stats-analysis-back" onClick={() => changeView('overview')}>
                 <ArrowLeft aria-hidden="true" />Zurück zum Stufenvergleich
               </button>
               {summary}
               {renderKpiCards(kpiCards)}
-
+              <button type="button" className="stats-analysis-back" onClick={() => setAnalysis('charts')}>
+                <ChartColumn aria-hidden="true" />Diagramme und Verteilungen
+              </button>
+            </>
+          ) : null}
+          {activeView === 'overview' && analysis === 'charts' ? (
+            <>
+              <button type="button" ref={analysisBackRef} className="stats-analysis-back" onClick={() => setAnalysis('metrics')}>
+                <ArrowLeft aria-hidden="true" />Zurück zu den Kennzahlen
+              </button>
+              {summary}
               <div className="stats-visual-dashboard-grid">
                 <article className="stats-report-card stats-visual-donut-card">
                   <div className="stats-visual-card-head">
