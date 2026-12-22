@@ -5,17 +5,19 @@ import {
 } from '../app/medalRunPersistence.ts'
 
 describe('medal run persistence', () => {
-  it('disables autosave while a challenge target is active', () => {
+  it('saves new medal runs and respects the restrictions of legacy targets', () => {
     expect(shouldAutosavePuzzleRun(null)).toBe(true)
     expect(shouldAutosavePuzzleRun(undefined)).toBe(true)
-    expect(shouldAutosavePuzzleRun({
+    const target = {
       entryId: 'target-entry',
       completedAt: '2026-06-19T20:00:00.000Z',
       time: 120,
       moves: 80,
       actionMoves: 80,
-      assistanceMode: 'clean',
-    })).toBe(false)
+      assistanceMode: 'clean' as const,
+    }
+    expect(shouldAutosavePuzzleRun(target, 'medal')).toBe(false)
+    expect(shouldAutosavePuzzleRun({ ...target, medalRulesVersion: 2 }, 'medal')).toBe(true)
   })
 
   it('deletes an existing challenge save when the run is discarded', async () => {

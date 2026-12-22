@@ -50,16 +50,17 @@
 .tag-categories button, .tag-rows button {
   width: 100%; border-color: transparent; justify-content: flex-start; text-align: left;
 }
-.tag-categories button { padding: .55em .4em; margin-bottom: .22em; }
+.tag-categories button { padding: .3em .45em; margin-bottom: 3px; min-height: 38px; }
 .tag-categories small, .tag-rows small { margin-left: auto; font-size: .95em; color: var(--start-muted); }
 .tag-results > div:first-child { justify-content: space-between; }
 .tag-results .gallery-tag-manager-sort-button { font-size: .83em; flex: none; }
 .tag-results .tag-empty-hint { color: var(--start-muted); font-size: .9em; }
-.tag-rows > div { gap: 0; border: 1px solid var(--start-line); border-radius: .55em; margin-bottom: .42em; }
+.tag-rows > div { gap: 0; border: 1px solid var(--start-line); border-radius: .55em; margin-bottom: 4px; }
+.tag-rows > div.is-active { box-shadow: inset 5px 0 var(--start-accent); }
 .tag-rows label { display: grid; place-items: center; width: 2.6em; align-self: stretch; flex: none; cursor: pointer; }
 .tag-rows input { width: 1.15em; height: 1.15em; min-height: 0; margin: 0; accent-color: var(--start-accent); cursor: pointer; }
-.tag-rows button { padding: .35em .7em .35em 0; min-height: 3.2em; }
-.tag-rows img { width: 4.1em; height: 2.55em; border-radius: .3em; object-fit: cover; }
+.tag-rows button { padding: 3px 8px 3px 0; min-height: 45px; }
+.tag-rows img { width: 3.1em; height: 1.95em; border-radius: .3em; object-fit: cover; }
 .gallery-tag-manager-dialog button[aria-pressed=true], .tag-rows > .is-active {
   background: var(--tag-active); border-color: var(--start-accent); box-shadow: inset 0 0 0 1px var(--start-accent);
 }

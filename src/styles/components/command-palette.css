@@ -5,15 +5,15 @@
 }
 .command-palette-filters span { margin-left: auto; color: var(--start-muted); font-size: .92em; }
 .command-palette-results {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 1.3em; align-content: start;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45em .75em; align-content: start;
 }
 .command-palette-view .command-palette-item {
   text-align: left; justify-content: space-between; padding: .65em .7em;
-  border-color: transparent; border-top-color: var(--start-line); border-radius: 0;
+  border: 1px solid var(--start-line); border-radius: .6em;
 }
-.command-palette-item small { display: block; color: var(--start-muted); font-size: .85em; font-weight: 520; }
+.command-palette-item small { display: block; color: var(--start-accent); font-size: .85em; font-weight: 680; }
 .command-palette-view .command-palette-item[aria-selected=true] {
-  background: var(--start-tint); color: var(--start-accent); box-shadow: inset 3px 0 var(--start-accent);
+  background: var(--start-tint); color: var(--start-accent); border-color: var(--start-accent); box-shadow: inset 3px 0 var(--start-accent);
 }
 .command-palette-empty { grid-column: 1 / -1; }
 .command-palette-empty-title { display: block; font-weight: 750; }

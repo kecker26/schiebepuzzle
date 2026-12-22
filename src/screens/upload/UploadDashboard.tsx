@@ -1,3 +1,4 @@
+import { useUploadImagePalette } from './uploadImagePalette.ts'
 import type { SaveTitleActions } from '../../app/useSaveTitles.ts'
 import {
   PuzzleCompletionRecord,
@@ -5,6 +6,7 @@ import {
   PuzzleStats,
   SavedGameSummary,
   SolvedGallery,
+  SolvedGalleryEntry,
   ImageCollection,
 } from '../../types/index'
 import { motion } from 'motion/react'
@@ -173,6 +175,8 @@ export default function UploadDashboard({
   onDeleteRequest,
   onDeleteAllRequest,
 }: UploadDashboardProps) {
+  const [selectedSave, setSelectedSave] = useState<SavedGameSummary>()
+  const [selectedGalleryMotif, setSelectedGalleryMotif] = useState<SolvedGalleryEntry>()
   const [statsVisualView, setStatsVisualView] = useState<VisualStatsView>('overview')
   const [requestedGalleryTagFilterLabel, setRequestedGalleryTagFilterLabel] = useState<string | null>(null)
   const [consumedGalleryCommandRequestId, setConsumedGalleryCommandRequestId] = useState<number | null>(null)
@@ -207,6 +211,14 @@ export default function UploadDashboard({
   const statsUpdatedLabel = stats?.lastUpdatedAt ? formatDate(stats.lastUpdatedAt) : 'Noch keine Statistikdaten'
   const isStatsWindow = activeWindow === 'stats'
   const isGalleryWindow = activeWindow === 'gallery'
+  const selectedMotif = isGalleryWindow
+    ? selectedGalleryMotif
+    : activeWindow === 'savedGames' ? selectedSave : undefined
+  const { paletteStyle: selectedPaletteStyle } = useUploadImagePalette({
+    paletteSource: selectedMotif?.previewImage ?? (isGalleryWindow ? selectedGalleryMotif?.sourceImage : null),
+    storedPalette: selectedMotif?.imageTheme,
+  })
+  const windowPaletteStyle = selectedPaletteStyle ?? paletteStyle
   const isCollectionsWindow = activeWindow === 'collections'
   const galleryCommandRequest = isGalleryWindow && commandRequest?.id !== consumedGalleryCommandRequestId
     ? commandRequest
@@ -610,7 +622,7 @@ export default function UploadDashboard({
       trapFocus
       restoreFocus
       lockScroll
-      overlayStyle={paletteStyle}
+      overlayStyle={windowPaletteStyle}
       initialFocusRef={
         activeWindow === 'savedGames'
           ? savedGamesNavButtonRef
@@ -731,6 +743,7 @@ export default function UploadDashboard({
           ) : isGalleryWindow ? (
             <UploadGalleryPanel
               primaryFilterRef={galleryPrimaryFilterRef}
+              onMotifSelect={setSelectedGalleryMotif}
               gallery={gallery}
               collections={collections}
               isLoadingGallery={isLoadingGallery}
@@ -753,7 +766,7 @@ export default function UploadDashboard({
               onRetryTagging={onRetryGalleryTagging}
               onCreateCollection={onCreateImageCollection}
               onAddCollectionImages={onAddImageCollectionImages}
-              paletteStyle={paletteStyle}
+              paletteStyle={windowPaletteStyle}
               footerActions={
                 <AnimatedButton
                   className="gallery-reset"
@@ -796,11 +809,12 @@ export default function UploadDashboard({
               onEditEntryTags={handleEditGalleryEntryTags}
               titleId="workspace-window-title"
               panelRole="region"
-              paletteStyle={paletteStyle}
+              paletteStyle={windowPaletteStyle}
             />
           ) : (
             <UploadSavedGamesPanel
               primaryActionRef={savedGamesPrimaryActionRef}
+              onMotifSelect={setSelectedSave}
               isLoadingSavedGames={isLoadingSavedGames}
               saveTitles={saveTitles}
               savedGames={savedGames}

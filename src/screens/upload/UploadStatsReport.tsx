@@ -1,7 +1,7 @@
-import type { ReactNode, RefObject } from 'react'
+import { lazy, Suspense, type ReactNode, type RefObject } from 'react'
 import AnimatedStateSwap from '../../motion/AnimatedStateSwap.tsx'
 import { ImageCollection, PuzzleCompletionRecord, PuzzleDifficultyStats, PuzzleStats, SolvedGallery } from '../../types/index'
-import UploadStatsVisualReport, { type VisualStatsView } from './UploadStatsVisualReport.tsx'
+import type { VisualStatsView } from './UploadStatsVisualReport.tsx'
 import UploadStateNotice from './UploadStateNotice.tsx'
 import type { GalleryReplayRequestHandler } from './galleryReplayRequest.ts'
 import {
@@ -9,6 +9,8 @@ import {
   HistoryFilterDefinition,
   StandardDifficultyStatsEntry,
 } from './uploadUtils.ts'
+
+const UploadStatsVisualReport = lazy(() => import('./UploadStatsVisualReport.tsx'))
 
 interface UploadStatsReportProps {
   isLoadingStats: boolean
@@ -77,6 +79,17 @@ export default function UploadStatsReport({
       ? 'empty'
       : 'content'
 
+  const loadingNotice = (
+    <UploadStateNotice
+      icon="" iconName="barChart2"
+      title="Statistik wird geladen ..."
+      detail="Vergleichswerte, Rekorde und Verlauf werden gerade vorbereitet."
+      role="status"
+      ariaLive="polite"
+      busy
+    />
+  )
+
   return (
     <AnimatedStateSwap
       stateKey={reportStateKey}
@@ -84,14 +97,7 @@ export default function UploadStatsReport({
     >
       {reportStateKey !== 'content' && footer}
       {isLoadingStats ? (
-        <UploadStateNotice
-          icon="" iconName="barChart2"
-          title="Statistik wird geladen ..."
-          detail="Vergleichswerte, Rekorde und Verlauf werden gerade vorbereitet."
-          role="status"
-          ariaLive="polite"
-          busy
-        />
+        loadingNotice
       ) : completionHistory.length === 0 ? (
         <UploadStateNotice
           icon="" iconName="barChart2" role="status" ariaLive="polite"
@@ -99,35 +105,37 @@ export default function UploadStatsReport({
           detail="Nach dem ersten Sieg erscheinen hier automatisch Vergleichswerte, Schwierigkeitsdetails und dein kompletter Verlauf."
         />
       ) : (
-        <UploadStatsVisualReport
-          footer={footer}
-          summary={summary}
-          primaryFocusRef={primaryFocusRef}
-          stats={stats}
-          gallery={gallery}
-          latestCompletion={latestCompletion}
-          favoriteDifficulty={favoriteDifficulty}
-          fastestDifficulty={fastestDifficulty}
-          completionHistory={completionHistory}
-          filteredHistory={filteredHistory}
-          historyFilter={historyFilter}
-          historyFilterOptions={historyFilterOptions}
-          standardDifficultyStats={standardDifficultyStats}
-          onHistoryFilterChange={onHistoryFilterChange}
-          onReloadView={onReloadView}
-          onBackToStart={onBackToStart}
-          activeView={activeVisualView}
-          onActiveViewChange={onActiveVisualViewChange}
-          collections={collections}
-          isLoadingCollections={isLoadingCollections}
-          onReplayGalleryEntry={onReplayGalleryEntry}
-          onOpenGalleryTagFilter={onOpenGalleryTagFilter}
-          onFetchRandomImage={onFetchRandomImage}
-          onEditGalleryEntryTags={onEditGalleryEntryTags}
-          onRetryGalleryTagging={onRetryGalleryTagging}
-          onCreateCollection={onCreateCollection}
-          onAddCollectionImages={onAddCollectionImages}
-        />
+        <Suspense fallback={loadingNotice}>
+          <UploadStatsVisualReport
+            footer={footer}
+            summary={summary}
+            primaryFocusRef={primaryFocusRef}
+            stats={stats}
+            gallery={gallery}
+            latestCompletion={latestCompletion}
+            favoriteDifficulty={favoriteDifficulty}
+            fastestDifficulty={fastestDifficulty}
+            completionHistory={completionHistory}
+            filteredHistory={filteredHistory}
+            historyFilter={historyFilter}
+            historyFilterOptions={historyFilterOptions}
+            standardDifficultyStats={standardDifficultyStats}
+            onHistoryFilterChange={onHistoryFilterChange}
+            onReloadView={onReloadView}
+            onBackToStart={onBackToStart}
+            activeView={activeVisualView}
+            onActiveViewChange={onActiveVisualViewChange}
+            collections={collections}
+            isLoadingCollections={isLoadingCollections}
+            onReplayGalleryEntry={onReplayGalleryEntry}
+            onOpenGalleryTagFilter={onOpenGalleryTagFilter}
+            onFetchRandomImage={onFetchRandomImage}
+            onEditGalleryEntryTags={onEditGalleryEntryTags}
+            onRetryGalleryTagging={onRetryGalleryTagging}
+            onCreateCollection={onCreateCollection}
+            onAddCollectionImages={onAddCollectionImages}
+          />
+        </Suspense>
       )}
     </AnimatedStateSwap>
   )

@@ -5,7 +5,7 @@
   --crop-radius: clamp(10px, 1.2vw, 22px);
   --crop-control: clamp(40px, 5.8dvh, 64px);
   --crop-text: clamp(16px, min(1.55vw, 2.85dvh), 28px);
-  --crop-green: #007858;
+  --crop-accent: var(--start-accent);
   --crop-selected: color-mix(in srgb, var(--start-accent) 10%, var(--start-paper));
   color: var(--start-ink);
   background: var(--start-tint);
@@ -81,8 +81,8 @@
   font-size: 1.1em;
 }
 .crop-mode button[aria-pressed="true"], .crop-actions .crop-play, .crop-replay-banner .is-active {
-  background: var(--crop-green);
-  color: white;
+  background: var(--crop-accent);
+  color: var(--start-on-accent);
   border-color: transparent;
 }
 
@@ -185,7 +185,7 @@
   flex: 1;
   min-width: 0;
   height: var(--crop-control);
-  accent-color: var(--crop-green);
+  accent-color: var(--crop-accent);
   cursor: pointer;
 }
 .crop-toolbar-rotate { gap: 1.6vw; }

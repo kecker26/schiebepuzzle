@@ -1,8 +1,5 @@
 import { SolvedGalleryEntry } from '../../types/index'
-import {
-  hasGalleryChallengeSetup,
-  isGalleryChallengeTargetEligible,
-} from '../../utils/galleryReplaySetup.ts'
+import { hasGalleryChallengeSetup } from '../../utils/galleryReplaySetup.ts'
 import { formatDifficultyLabel } from '../../utils/puzzleDifficulty.ts'
 import type { GalleryDisplayEntry } from './UploadGalleryDisplayUtils.ts'
 import { formatDate, formatTime } from './uploadUtils.ts'
@@ -26,9 +23,7 @@ function createReplaySummary(entry: SolvedGalleryEntry): string {
 function createReplayDescription(entry: SolvedGalleryEntry, fallback: string): string {
   if (!hasGalleryChallengeSetup(entry)) return fallback
 
-  return isGalleryChallengeTargetEligible(entry)
-    ? `Startet die cleane Medaillen-Vorlage vom ${formatDate(entry.completedAt)} erneut.`
-    : `Wiederholt den gespeicherten Startzustand vom ${formatDate(entry.completedAt)} als Übung ohne Medaille.`
+  return `Wiederholt das Startbrett vom ${formatDate(entry.completedAt)} mit festen Medaillenzielen.`
 }
 
 export function getGalleryReplayActions(entry: GalleryDisplayEntry): GalleryReplayAction[] {

@@ -49,6 +49,13 @@
 .album-grid { display: grid; min-height: 0; grid-template-columns: repeat(3,minmax(0,1fr)); grid-template-rows: repeat(2,minmax(0,1fr)); gap: var(--album-gap); }
 .album-grid .album-tile { position: relative; overflow: hidden; background: var(--start-tint); }
 .album-tile img { width: 100%; height: 100%; object-fit: cover; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .album-grid img { transition: scale .24s ease; }
+  .album-grid:not(.is-single) .album-tile:enabled:hover img { scale: 1.045; }
+}
+.album-grid.is-single { grid-template: minmax(0,1fr) / minmax(0,1fr); }
+.album-grid.is-single .album-tile { background: var(--start-paper); }
+.album-grid.is-single img { object-fit: contain; }
 .album-grid .album-tile[aria-pressed=true] { outline: .16em solid var(--start-accent); outline-offset: -.16em; }
 .album-grid .album-tile:focus-visible { outline: 3px dashed white; outline-offset: -6px; }
 .album-tile .image-card-palette { top: .55em; left: .55em; bottom: auto; right: auto; opacity: 0; }

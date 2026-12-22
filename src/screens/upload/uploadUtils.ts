@@ -199,10 +199,12 @@ function loadHtmlImage(source: string): Promise<HTMLImageElement> {
 }
 
 export async function optimizeImageForPuzzle(file: File): Promise<string> {
-  const rawDataUrl = await readFileAsDataUrl(file)
+  let url: string | undefined
+  let canvas: HTMLCanvasElement | undefined
 
   try {
-    const image = await loadHtmlImage(rawDataUrl)
+    url = URL.createObjectURL(file)
+    const image = await loadHtmlImage(url)
 
     if (image.width <= 0 || image.height <= 0) {
       throw new Error('Das Bild hat keine gültigen Abmessungen.')
@@ -214,13 +216,13 @@ export async function optimizeImageForPuzzle(file: File): Promise<string> {
     const targetWidth = Math.max(1, Math.round(image.width * scale))
     const targetHeight = Math.max(1, Math.round(image.height * scale))
 
-    const canvas = document.createElement('canvas')
+    canvas = document.createElement('canvas')
     canvas.width = targetWidth
     canvas.height = targetHeight
     const context = canvas.getContext('2d')
 
     if (!context) {
-      return rawDataUrl
+      return readFileAsDataUrl(file)
     }
 
     context.fillStyle = '#ffffff'
@@ -229,12 +231,15 @@ export async function optimizeImageForPuzzle(file: File): Promise<string> {
 
     const result = canvas.toDataURL('image/jpeg', 0.88)
     if (!result || result === 'data:,') {
-      return rawDataUrl
+      return readFileAsDataUrl(file)
     }
 
     return result
   } catch {
-    return rawDataUrl
+    return readFileAsDataUrl(file)
+  } finally {
+    if (url) URL.revokeObjectURL(url)
+    if (canvas) canvas.width = 0
   }
 }
 

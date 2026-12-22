@@ -126,19 +126,19 @@ import {
 import {
   deriveChallengeMedal,
   formatChallengeMedalLabel,
+  getBestMedalForSeries,
   getNextChallengeMedalGoal,
   getPreviousBestChallengeMedalForMotif,
 } from './utils/galleryChallenge.ts'
 import { DEFAULT_PUZZLE_CONFIG, getNextDifficultyOption } from './utils/puzzleDifficulty.ts'
 import {
-  createGalleryChallengeTarget,
-  isGalleryChallengeTargetEligible,
   isGalleryReplaySetupCompatible,
 } from './utils/galleryReplaySetup.ts'
 import {
   createCropKey,
-  estimateGalleryChallengeTarget,
-  hasGallerySeriesForEstimatedTarget,
+  getFixedMedalTarget,
+  getMedalSeriesRecords,
+  getMedalTargetForRun,
   isCleanRunBeatingEstimatedTarget,
 } from './utils/puzzleEstimates.ts'
 import { buildMedalDistribution } from './screens/upload/UploadMedalStatsUtils.ts'
@@ -191,7 +191,7 @@ function formatResumeChallengeGoalRequirement(label: string): string {
 }
 
 function getSavedGameResumeChallengeDetail(save: SavedGameSummary): string | null {
-  if (!isCleanPersistedChallengeTarget(save.challengeTarget)) {
+  if (save.challengeTarget?.assistanceMode !== 'clean') {
     return null
   }
 
@@ -341,11 +341,10 @@ function useSelectedMusicStyle() {
   return useSyncExternalStore(subscribe, getSnapshot)
 }
 
-const loadUploadScreen = () => import('./screens/UploadScreen.tsx')
 const loadCropScreen = () => import('./screens/CropScreen.tsx')
 const loadPuzzleScreen = () => import('./screens/PuzzleScreen.tsx')
 
-const UploadScreen = lazy(loadUploadScreen)
+const UploadScreen = lazy(() => import('./screens/UploadScreen.tsx'))
 const CropScreen = lazy(loadCropScreen)
 const PuzzleScreen = lazy(loadPuzzleScreen)
 const APP_CONTEXT_MENU_BLOCKERS = '.puzzle-context-menu, [aria-modal="true"], [role="dialog"], [role="alertdialog"]'
@@ -667,12 +666,6 @@ export default function App() {
         // Search and replay tags remain usable when early image analysis is unavailable.
       })
   }, [appState, config, croppedImage, image, randomImageQuery])
-
-  useEffect(() => {
-    if (appState === 'welcome') {
-      void loadUploadScreen()
-    }
-  }, [appState])
 
   useEffect(() => {
     if (appState === 'idle') {
@@ -1941,12 +1934,13 @@ export default function App() {
         return
       }
 
-      setSavedProgress(progress)
       if (
         progress
         && progress.moveCount === 0
         && !activeGalleryChallengeTarget
         && !activeGalleryChallengeMode
+        && !activeGalleryReplaySetup
+        && !currentSaveIdRef.current
       ) {
         const replaySetup = createReplaySetupFromProgress(progress)
         const completedCropSnapshot = confirmedCropSnapshotRef.current ?? cropDraftSnapshotRef.current
@@ -1956,7 +1950,7 @@ export default function App() {
           && motifKey
           && isGalleryReplaySetupCompatible(replaySetup, config)
         ) {
-          const softTarget = estimateGalleryChallengeTarget({
+          const target = getFixedMedalTarget({
             config,
             motifKey,
             cropKey: createCropKey({
@@ -1964,14 +1958,18 @@ export default function App() {
               useFullImage: completedCropSnapshot?.useFullImage ?? false,
             }),
             replaySetup,
+            medalCrop: {
+              cropTransform: completedCropSnapshot?.transform ?? null,
+              useFullImage: completedCropSnapshot?.useFullImage ?? false,
+            },
             galleryEntries: gallery?.entries ?? [],
           })
-          if (!hasGallerySeriesForEstimatedTarget(gallery?.entries ?? [], softTarget)) {
-            setActiveGalleryChallengeTarget(softTarget)
-            setActiveGalleryChallengeMode('soft')
-          }
+          setActiveGalleryChallengeTarget(target)
+          setActiveGalleryChallengeMode('medal')
+          progress = { ...progress, challengeTarget: target, challengeMode: 'medal' }
         }
       }
+      setSavedProgress(progress)
       if (!progress || !shouldAutosavePuzzleRun(activeGalleryChallengeTarget, activeGalleryChallengeMode)) {
         clearScheduledSave()
         return
@@ -1985,6 +1983,7 @@ export default function App() {
     [
       activeGalleryChallengeMode,
       activeGalleryChallengeTarget,
+      activeGalleryReplaySetup,
       clearScheduledSave,
       config,
       croppedImage,
@@ -2022,6 +2021,7 @@ export default function App() {
       challengeResult: ChallengeResult | null = null
     ): Promise<RecordSolvedGalleryEntryPayload> => {
       const completedCropSnapshot = confirmedCropSnapshotRef.current ?? cropDraftSnapshotRef.current
+      const medalCrop = challengeResult?.estimatedTarget?.medalCrop
 
       return {
         id: createClientId('gallery'),
@@ -2033,8 +2033,8 @@ export default function App() {
         hasDetailedProfile: true,
         previewImage: croppedImage ? await createGalleryPreviewImage(croppedImage) : null,
         sourceImage: completedCropSnapshot?.image ?? image ?? croppedImage ?? null,
-        cropTransform: completedCropSnapshot?.transform ?? null,
-        useFullImage: completedCropSnapshot?.useFullImage ?? false,
+        cropTransform: medalCrop ? medalCrop.cropTransform : completedCropSnapshot?.transform ?? null,
+        useFullImage: medalCrop?.useFullImage ?? completedCropSnapshot?.useFullImage ?? false,
         replaySetup: stats.replaySetup,
         imageTheme: activeImageThemePalette,
         ...(challengeResult
@@ -2097,6 +2097,7 @@ export default function App() {
         Boolean(
           activeGalleryChallengeTarget
           && activeGalleryChallengeTarget.synthetic
+          && activeGalleryChallengeTarget.medalRulesVersion !== 2
           && (activeGalleryChallengeMode === 'soft' || activeGalleryChallengeMode === 'qualification')
           && isCleanRunBeatingEstimatedTarget(stats, activeGalleryChallengeTarget)
         )
@@ -2105,10 +2106,13 @@ export default function App() {
           ? {
               targetId: activeGalleryChallengeTarget.entryId,
               medal: forecastMedal,
-              previousBestMedal: getPreviousBestChallengeMedalForMotif(
-                gallery?.entries ?? [],
-                activeGalleryChallengeTarget.entryId
-              ),
+              previousBestMedal: activeGalleryChallengeTarget.medalRulesVersion === 2
+                ? getBestMedalForSeries(gallery?.entries ?? [], activeGalleryChallengeTarget.entryId)
+                : getPreviousBestChallengeMedalForMotif(gallery?.entries ?? [], activeGalleryChallengeTarget.entryId),
+              ...(activeGalleryChallengeTarget.medalRulesVersion === 2 && {
+                estimatedTarget: activeGalleryChallengeTarget,
+                previousRecords: getMedalSeriesRecords(gallery?.entries ?? [], activeGalleryChallengeTarget.entryId),
+              }),
               mode: 'medal',
             }
           : {
@@ -2288,7 +2292,9 @@ export default function App() {
     const replaySetup = isGalleryReplaySetupCompatible(entry.replaySetup, entry.config)
       ? entry.replaySetup
       : null
-    const canStartGalleryChallenge = isGalleryChallengeTargetEligible(entry)
+    const medalTarget = replaySetup && mode !== 'practice' && mode !== 'motif'
+      ? getMedalTargetForRun(entry, gallery?.entries ?? [])
+      : null
 
     if ((mode === 'run' || mode === 'practice' || mode === 'qualification') && replaySetup) {
       scrollViewportToTop()
@@ -2329,20 +2335,8 @@ export default function App() {
           setPendingGalleryChallengeTarget(null)
           setPendingGalleryChallengeMode(null)
           setActiveGalleryReplaySetup(replaySetup)
-          setActiveGalleryChallengeTarget(
-            mode === 'run' && canStartGalleryChallenge
-              ? createGalleryChallengeTarget(entry)
-              : mode === 'qualification' && entry.estimatedChallengeTarget
-                ? entry.estimatedChallengeTarget
-                : null
-          )
-          setActiveGalleryChallengeMode(
-            mode === 'run' && canStartGalleryChallenge
-              ? 'medal'
-              : mode === 'qualification' && entry.estimatedChallengeTarget
-                ? 'qualification'
-                : null
-          )
+          setActiveGalleryChallengeTarget(medalTarget)
+          setActiveGalleryChallengeMode(medalTarget ? 'medal' : null)
           setWinEffectTags(entry.tags ?? [])
           setConfig(entry.config)
           setImagePalette(entry.imageTheme ?? null)
@@ -2387,8 +2381,8 @@ export default function App() {
     setPendingGalleryReplayConfig(mode === 'run' ? entry.config : null)
     setPendingGalleryReplayUseFullImage(mode === 'run' ? (entry.useFullImage ?? false) : null)
     setPendingGalleryReplaySetup(mode === 'run' ? replaySetup : null)
-    setPendingGalleryChallengeTarget(mode === 'run' && replaySetup && canStartGalleryChallenge ? createGalleryChallengeTarget(entry) : null)
-    setPendingGalleryChallengeMode(mode === 'run' && replaySetup && canStartGalleryChallenge ? 'medal' : null)
+    setPendingGalleryChallengeTarget(medalTarget)
+    setPendingGalleryChallengeMode(medalTarget ? 'medal' : null)
     setActiveGalleryReplaySetup(null)
     setActiveGalleryChallengeTarget(null)
     setActiveGalleryChallengeMode(null)
@@ -2407,6 +2401,7 @@ export default function App() {
     beginSession,
     clearGalleryChallengeState,
     commitCropDraftSnapshot,
+    gallery,
     resetRunArtifacts,
     restartPuzzleRun,
     setImagePalette,
@@ -2763,23 +2758,17 @@ export default function App() {
       source: null,
     }
   }, [latestGalleryEntry, latestSavedGame])
-  const startScreenPaletteCandidate = useMemo<{
-    palette: ImageThemePalette | null
-    source: string | null
-  }>(() => {
-    if (latestPlayedPaletteCandidate.palette || latestPlayedPaletteCandidate.source) {
-      return latestPlayedPaletteCandidate
-    }
-
-    return {
-      palette: activeImageThemePalette,
-      source: startScreenHeroImage,
-    }
-  }, [activeImageThemePalette, latestPlayedPaletteCandidate, startScreenHeroImage])
+  const startScreenPaletteCandidate = startScreenHeroImage
+    ? { palette: null, source: startScreenHeroImage }
+    : latestPlayedPaletteCandidate
   const globalOverlayPaletteCandidate = useMemo<{
     palette: ImageThemePalette | null
     source: string | null
   }>(() => {
+    if (appState === 'welcome' && startScreenHeroImage) {
+      return { palette: null, source: startScreenHeroImage }
+    }
+
     if (analyzedImageThemePalette) {
       return {
         palette: analyzedImageThemePalette,
@@ -2804,6 +2793,7 @@ export default function App() {
     }
   }, [
     analyzedImageThemePalette,
+    appState,
     croppedImage,
     image,
     latestPlayedPaletteCandidate,
@@ -3117,10 +3107,15 @@ export default function App() {
   const handleReplaySameImage = () => {
     if (!croppedImage) return
 
+    const sameStart = appState === 'solved' && activeGalleryChallengeTarget?.medalRulesVersion === 2
+      ? winStats?.replaySetup
+      : null
     beginSession()
     restartPuzzleRun()
     resetRunArtifacts()
-    if (activeGalleryChallengeTarget && !activeGalleryReplaySetup) {
+    if (sameStart && isGalleryReplaySetupCompatible(sameStart, config)) {
+      setActiveGalleryReplaySetup(sameStart)
+    } else if (activeGalleryChallengeTarget && !activeGalleryReplaySetup) {
       clearGalleryChallengeState()
     }
     ignorePuzzleProgressRef.current = false
@@ -3370,6 +3365,7 @@ export default function App() {
             challengeMode={activeGalleryChallengeMode}
             challengeMedal={winChallengeResult?.medal}
             challengePreviousBestMedal={winChallengeResult?.previousBestMedal}
+            challengePreviousRecords={winChallengeResult?.previousRecords}
             challengeQualificationResult={winChallengeResult?.qualificationResult}
             onRetryStats={handleRetryStats}
             onReplaySameImage={handleReplaySameImage}

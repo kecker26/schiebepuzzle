@@ -256,3 +256,86 @@ export function hasGallerySeriesForEstimatedTarget(
     || (typeof estimatedTarget !== 'string' && isCleanGalleryRunBeatingEstimatedTarget(entry, estimatedTarget))
   )
 }
+
+const MEDAL_BASELINES: Record<string, PuzzleEstimateFloor & { boardScore: number }> = {
+  '3x3': { moves: 55, time: 80, boardScore: 24.5 },
+  '4x4': { moves: 125, time: 180, boardScore: 51 },
+  '5x5': { moves: 220, time: 300, boardScore: 75 },
+  '6x6': { moves: 340, time: 450, boardScore: 96 },
+}
+
+export function getMedalTargetId(context: Pick<PuzzleEstimateContext, 'config' | 'motifKey' | 'cropKey' | 'replaySetup'>): string {
+  return createSyntheticChallengeTargetId(context).replace(/estimate-v1$/, 'medals-v2')
+}
+
+function getMedalContextForRun(entry: SolvedGalleryEntry) {
+  const motifKey = entry.sourceImage ?? entry.previewImage
+  if (!motifKey || !entry.replaySetup) return null
+  return {
+    motifKey,
+    config: entry.config,
+    cropKey: createCropKey(entry),
+    replaySetup: entry.replaySetup,
+  }
+}
+
+export function getMedalTargetForRun(entry: SolvedGalleryEntry, entries: SolvedGalleryEntry[]): GalleryChallengeTarget | null {
+  const context = getMedalContextForRun(entry)
+  if (!context) return null
+  if (entry.estimatedChallengeTarget?.medalRulesVersion === 2) return entry.estimatedChallengeTarget
+  return getFixedMedalTarget({
+    ...context,
+    galleryEntries: entries,
+    medalCrop: { cropTransform: entry.cropTransform ?? null, useFullImage: entry.useFullImage ?? false },
+  })
+}
+
+export function getMedalSeriesRecords(entries: SolvedGalleryEntry[], targetId: string): PuzzleEstimateFloor | null {
+  let time = Infinity
+  let moves = Infinity
+  for (const entry of entries) {
+    if (!entry.hasDetailedProfile || !isChallengeCleanRun(entry)) continue
+    if (entry.challengeTargetId !== targetId) {
+      const context = getMedalContextForRun(entry)
+      if (!context || getMedalTargetId(context) !== targetId) continue
+    }
+    time = Math.min(entry.time, time)
+    moves = Math.min(entry.moves, moves)
+  }
+  return Number.isFinite(time) && Number.isFinite(moves) ? { time, moves } : null
+}
+
+export function getFixedMedalTarget({
+  config, motifKey, cropKey, replaySetup, galleryEntries = [], createdAt = new Date().toISOString(), medalCrop,
+}: PuzzleEstimateContext & Pick<GalleryChallengeTarget, 'medalCrop'>): GalleryChallengeTarget {
+  const entryId = getMedalTargetId({ config, motifKey, cropKey, replaySetup })
+  const saved = galleryEntries.find((entry) => entry.estimatedChallengeTarget?.entryId === entryId
+    && entry.estimatedChallengeTarget.medalRulesVersion === 2)?.estimatedChallengeTarget
+  if (saved) return saved
+
+  const cells = config.rows * config.cols
+  const baseline = MEDAL_BASELINES[getConfigKey(config)] ?? {
+    moves: cells * 9, time: cells * 13, boardScore: cells * 2.8,
+  }
+  const manhattan = getTileManhattanScore(replaySetup.startBoard, config)
+  const boardScore = manhattan + 1.5 * getMisplacedTileCount(replaySetup.startBoard, config)
+  const adjustment = Math.min(1.25, Math.max(0.75, boardScore / baseline.boardScore))
+  const knownMinimum = replaySetup.optimalStartMoveCountKind === 'unavailable'
+    ? 0
+    : replaySetup.optimalStartMoveCount ?? 0
+  const moves = Math.max(1, manhattan, knownMinimum, Math.round(baseline.moves * adjustment))
+
+  return {
+    entryId,
+    completedAt: createdAt,
+    moves,
+    time: Math.max(1, Math.round(baseline.time * adjustment)),
+    actionMoves: moves,
+    assistanceMode: 'clean',
+    optimalStartMoveCount: Math.max(manhattan, knownMinimum),
+    optimalStartMoveCountKind: replaySetup.optimalStartMoveCountKind === 'exact' ? 'exact' : 'lower-bound',
+    synthetic: true,
+    medalRulesVersion: 2,
+    medalCrop,
+  }
+}

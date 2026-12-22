@@ -11,6 +11,9 @@ export function createUploadImagePaletteStyle(
   if (!palette) return undefined
 
   return {
+    '--motif-color': palette.accentSolid,
+    '--motif-primary': palette.primaryColor,
+    '--motif-glow': palette.glow,
     '--image-accent-solid': palette.accentSolid,
     '--image-accent-soft': palette.accentSoft,
     '--image-accent-strong': palette.accentStrong,
@@ -37,16 +40,11 @@ export function useUploadImagePalette({
 }) {
   const theme = useOptionalTheme()
   const emotionThemeEnabled = theme?.emotionThemeEnabled ?? true
-  const [fallbackPalette, setFallbackPalette] = useState<ImageThemePalette | null>(null)
+  const [fallback, setFallback] = useState<{ source: string; palette: ImageThemePalette } | null>(null)
 
   useEffect(() => {
-    if (!emotionThemeEnabled || storedPalette) {
-      setFallbackPalette(null)
-      return
-    }
-
-    if (!paletteSource) {
-      setFallbackPalette(null)
+    if (!emotionThemeEnabled || storedPalette || !paletteSource) {
+      setFallback(null)
       return
     }
 
@@ -54,7 +52,7 @@ export function useUploadImagePalette({
 
     extractLocalImageThemePalette(paletteSource).then((palette) => {
       if (!isCancelled) {
-        setFallbackPalette(palette)
+        setFallback(palette ? { source: paletteSource, palette } : null)
       }
     })
 
@@ -63,7 +61,7 @@ export function useUploadImagePalette({
     }
   }, [emotionThemeEnabled, paletteSource, storedPalette])
 
-  const rawPalette = storedPalette ?? fallbackPalette
+  const rawPalette = storedPalette ?? (fallback && fallback.source === paletteSource ? fallback.palette : null)
   const activePalette = theme ? theme.resolveImagePalette(rawPalette) : rawPalette
   const paletteStyle = useMemo(() => createUploadImagePaletteStyle(activePalette), [activePalette])
 

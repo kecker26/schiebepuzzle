@@ -18,6 +18,7 @@ interface UploadSavedGamesPanelProps {
   loadingSaveId: string | null
   deletingSaveId: string | null
   isDeletingAllSavedGames: boolean
+  onMotifSelect?: (save: SavedGameSummary | undefined) => void
   onLoadSave: (saveId: string) => void
   onDeleteRequest: (save: SavedGameSummary) => void
   onDeleteAllRequest: () => void
@@ -36,6 +37,7 @@ export default function UploadSavedGamesPanel({
   loadingSaveId,
   deletingSaveId,
   isDeletingAllSavedGames,
+  onMotifSelect,
   onLoadSave,
   onDeleteRequest,
   onDeleteAllRequest,
@@ -53,6 +55,7 @@ export default function UploadSavedGamesPanel({
   // Nach dem Löschen rückt die nächste Partie nach, am Listenende die vorherige.
   const index = found >= 0 ? found : Math.max(0, Math.min(selection.index, savedGames.length - 1))
   const save = savedGames[index]
+  useEffect(() => { onMotifSelect?.(save) }, [onMotifSelect, save])
   const page = Math.floor(index / SAVED_GAMES_PER_PAGE) + 1
   const start = (page - 1) * SAVED_GAMES_PER_PAGE
   const visible = savedGames.slice(start, start + SAVED_GAMES_PER_PAGE)

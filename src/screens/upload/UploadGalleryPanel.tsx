@@ -66,6 +66,7 @@ interface UploadGalleryPanelProps {
   requestedMedalFilterId?: number | null
   requestedMedalHuntFilter?: GalleryMedalHuntFilter | null
   requestedMedalHuntFilterId?: number | null
+  onMotifSelect?: (entry: SolvedGalleryEntry | undefined) => void
   onDeleteEntries: (entryIds: string[]) => Promise<void>
   onUpdateTags?: (action: 'rename' | 'remove', sourceLabel: string, targetLabel?: string) => Promise<void>
   onEditEntryTags?: (entryIds: string[], add?: string[], remove?: string[]) => Promise<void>
@@ -158,6 +159,7 @@ export default function UploadGalleryPanel({
   requestedMedalFilterId = null,
   requestedMedalHuntFilter = null,
   requestedMedalHuntFilterId = null,
+  onMotifSelect,
   onDeleteEntries,
   onUpdateTags = async () => undefined,
   onEditEntryTags = async () => undefined,
@@ -345,6 +347,8 @@ export default function UploadGalleryPanel({
   )
   const activeIndex = Math.min(currentIndex, Math.max(0, visibleEntries.length - 1))
   const activeEntry = visibleEntries[activeIndex]
+  const activeMotif = activeEntry?.representativeEntry
+  useEffect(() => { onMotifSelect?.(activeMotif) }, [activeMotif, onMotifSelect])
   const showMedalHunt = shouldShowMedalHuntGroups(medalHuntFilter, sortOption)
   const huntMedals = useMemo(() => showMedalHunt
     ? visibleEntries.map(entry => getGalleryMedalHuntStatus(entry).nextMedal)

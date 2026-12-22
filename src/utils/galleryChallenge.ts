@@ -21,7 +21,17 @@ const CHALLENGE_GOLD_TARGET_FACTOR = (100 - CHALLENGE_GOLD_IMPROVEMENT_PERCENT) 
 export const CHALLENGE_DIAMOND_IMPROVEMENT_PERCENT = 40
 const CHALLENGE_DIAMOND_TARGET_FACTOR = (100 - CHALLENGE_DIAMOND_IMPROVEMENT_PERCENT) / 100
 
-type ChallengeTargetMetrics = Pick<GalleryChallengeTarget, 'time' | 'moves'>
+type ChallengeTargetMetrics = Pick<GalleryChallengeTarget, 'time' | 'moves' | 'medalRulesVersion' | 'optimalStartMoveCount'>
+export const FIXED_DIAMOND_IMPROVEMENT_PERCENT = 15
+
+export function getFixedDiamondLimits(target: ChallengeTargetMetrics) {
+  const factor = (100 - FIXED_DIAMOND_IMPROVEMENT_PERCENT) / 100
+  const moves = Math.floor(target.moves * factor)
+  return {
+    time: Math.floor(target.time * factor),
+    moves: moves >= Math.max(1, target.optimalStartMoveCount ?? 0) ? moves : null,
+  }
+}
 
 export type ChallengeMedalAvailability = Record<ChallengeMedal, boolean>
 
@@ -65,6 +75,9 @@ function canBeatChallengeMoves(target: ChallengeTargetMetrics): boolean {
 }
 
 export function getChallengeMedalAvailability(target: ChallengeTargetMetrics): ChallengeMedalAvailability {
+  if (target.medalRulesVersion === 2) {
+    return { bronze: true, silver: true, gold: true, diamond: true }
+  }
   const goldTargets = getChallengeGoldTargets(target)
   const diamondTargets = getChallengeDiamondTargets(target)
   const canBeatTime = canBeatChallengeTime(target)
@@ -86,6 +99,8 @@ export function deriveChallengeMedal(
   stats: WinStats,
   target: GalleryChallengeTarget
 ): ChallengeMedal | null {
+  if (target.medalRulesVersion === 2) return deriveLiveChallengeForecast(stats, target).medal
+
   const isClean = isChallengeCleanRun(stats)
   const availability = getChallengeMedalAvailability(target)
   const beatTime = canBeatChallengeTime(target) && stats.time < target.time
@@ -138,6 +153,27 @@ export function deriveLiveChallengeForecast(
 ): LiveChallengeForecast {
   const isClean = isChallengeCleanRun(metrics)
   const availability = getChallengeMedalAvailability(target)
+  if (target.medalRulesVersion === 2) {
+    const timeReached = metrics.time <= target.time
+    const movesReached = metrics.moves <= target.moves
+    const diamond = getFixedDiamondLimits(target)
+    const both = timeReached && movesReached
+    const diamondReached = metrics.time <= diamond.time || (diamond.moves !== null && metrics.moves <= diamond.moves)
+    const medal = !isClean ? null : both && diamondReached ? 'diamond' : both ? 'gold'
+      : timeReached || movesReached ? 'silver' : 'bronze'
+    return {
+      medal,
+      diamondAvailable: true,
+      goldAvailable: true,
+      isClean,
+      timeReached,
+      movesReached,
+      timeBeaten: metrics.time < target.time,
+      movesBeaten: metrics.moves < target.moves,
+      goldTimeReached: timeReached,
+      goldMovesReached: movesReached,
+    }
+  }
   const timeReached = canBeatChallengeTime(target) && metrics.time <= target.time
   const movesReached = canBeatChallengeMoves(target) && metrics.moves <= target.moves
   const timeBeaten = canBeatChallengeTime(target) && metrics.time < target.time
@@ -183,17 +219,40 @@ export interface ChallengeMedalGoal {
   label: string
 }
 
+export function getNextAvailableMedal(
+  target: ChallengeTargetMetrics,
+  medal: ChallengeMedal | null
+): ChallengeMedal | null {
+  const availability = getChallengeMedalAvailability(target)
+  const currentRank = medal ? getChallengeMedalRank(medal) : 0
+  return CHALLENGE_MEDALS_ASCENDING.find(
+    (candidate) => getChallengeMedalRank(candidate) > currentRank && availability[candidate]
+  ) ?? null
+}
+
 export function getNextChallengeMedalGoal(
   stats: WinStats,
-  target: GalleryChallengeTarget,
+  target: ChallengeTargetMetrics,
   medal: ChallengeMedal | null
 ): ChallengeMedalGoal {
   const isClean = isChallengeCleanRun(stats)
-  const availability = getChallengeMedalAvailability(target)
-  const currentRank = medal ? getChallengeMedalRank(medal) : 0
-  const nextAvailableMedal = CHALLENGE_MEDALS_ASCENDING.find(
-    (candidate) => getChallengeMedalRank(candidate) > currentRank && availability[candidate]
-  ) ?? null
+  const nextAvailableMedal = getNextAvailableMedal(target, medal)
+  if (target.medalRulesVersion === 2) {
+    const diamond = getFixedDiamondLimits(target)
+    const labels: Record<ChallengeMedal, string> = {
+      bronze: 'Löse das Puzzle ohne Spielhilfen.',
+      silver: 'Halte mindestens eines der beiden Goldziele ein.',
+      gold: 'Halte Zeit- und Zugziel ein.',
+      diamond: diamond.moves === null
+        ? `Halte beide Goldziele ein und löse in höchstens ${diamond.time} Sekunden.`
+        : `Halte beide Goldziele ein und löse in höchstens ${diamond.time} Sekunden oder ${diamond.moves} Zügen.`,
+    }
+    return {
+      medal: nextAvailableMedal,
+      label: !isClean ? 'Für eine Medaille löse die nächste Partie ohne Spielhilfen.'
+        : nextAvailableMedal ? labels[nextAvailableMedal] : 'Höchste Medaillenstufe erreicht.',
+    }
+  }
   const timeGapToBeat = Math.max(0, stats.time - target.time + 1)
   const movesGapToBeat = Math.max(0, stats.moves - target.moves + 1)
   const goldTargets = getChallengeGoldTargets(target)
@@ -280,6 +339,12 @@ export function getChallengeMedalExplanation(
   if (!isChallengeCleanRun(stats)) {
     return 'Mit Hilfe abgeschlossen: Dieser Lauf bleibt eine Übung und erhält keine Medaille.'
   }
+  if (target.medalRulesVersion === 2) {
+    if (medal === 'diamond') return 'Beide Goldziele erreicht und mindestens eines um 15 % unterboten.'
+    if (medal === 'gold') return 'Zeit- und Zugziel erreicht.'
+    if (medal === 'silver') return 'Eines der beiden Ziele erreicht.'
+    return 'Puzzle ohne Spielhilfen gelöst.'
+  }
   if (!CHALLENGE_MEDALS_ASCENDING.some((candidate) => getChallengeMedalAvailability(target)[candidate])) {
     return 'Challenge abgeschlossen, aber diese Vorlage enthält keine erreichbaren Medaillenziele.'
   }
@@ -330,6 +395,10 @@ export function getPreviousBestChallengeMedalForMotif(
   )
 }
 
+export function getBestMedalForSeries(entries: SolvedGalleryEntry[], targetId: string): ChallengeMedal | null {
+  return getBestChallengeMedal(entries.filter((entry) => entry.challengeTargetId === targetId))
+}
+
 export function formatChallengeMedalLabel(medal: ChallengeMedal): string {
   switch (medal) {
     case 'diamond':
@@ -376,9 +445,9 @@ export interface ChallengeMedalProgress {
 }
 
 export function getChallengeMedalProgress(
-  entries: Pick<SolvedGalleryEntry, 'id' | 'time' | 'moves' | 'challengeMedal' | 'challengeTargetId' | 'replaySetup'>[]
+  entries: Pick<SolvedGalleryEntry, 'id' | 'time' | 'moves' | 'challengeMedal' | 'challengeTargetId' | 'replaySetup' | 'estimatedChallengeTarget'>[]
 ): ChallengeMedalProgress {
-  let bestMedalEntry: Pick<SolvedGalleryEntry, 'id' | 'time' | 'moves' | 'challengeMedal' | 'challengeTargetId' | 'replaySetup'> | null = null
+  let bestMedalEntry: typeof entries[number] | null = null
 
   for (const entry of entries) {
     const medal = entry.challengeMedal
@@ -400,11 +469,12 @@ export function getChallengeMedalProgress(
         medal,
         status: medal === 'bronze' ? 'next' : 'locked',
       })),
-      label: 'Noch keine Challenge-Medaille. Erstes Ziel: Bronze durch einen absolut cleanen Lauf, der einen Zielwert strikt unterbietet.',
+      label: 'Noch keine Challenge-Medaille. Bronze gibt es für einen Abschluss ohne Spielhilfen.',
     }
   }
 
-  const target = bestMedalEntry?.challengeTargetId
+  const target = bestMedalEntry?.estimatedChallengeTarget?.medalRulesVersion === 2
+    ? bestMedalEntry.estimatedChallengeTarget : bestMedalEntry?.challengeTargetId
     ? entries.find((entry) => entry.id === bestMedalEntry?.challengeTargetId)
     : null
   const targetAvailability = target ? getChallengeMedalAvailability(target) : null

@@ -300,10 +300,11 @@ export default function UploadCollectionsPanel({
                   </div>
                 </header>
                 {selectedImage ? (
-                  <div className="album-grid" role="group" aria-label="Motive in dieser Sammlung"
+                  <div className={selectedDisplayEntry.entries.length === 1 ? 'album-grid is-single' : 'album-grid'}
+                    role="group" aria-label="Motive in dieser Sammlung"
                     onKeyDown={event => handleDirectionalFocusNavigation(event, { requireCrossAxisOverlap: true })}>
                     {pagedCollectionEntries.map((item, index) => (
-                      <AlbumTile key={item.id} entry={item} selected={selectedImage.id === item.id}
+                      <AlbumTile key={item.id} thumbnail={selectedDisplayEntry.entries.length > 1} entry={item} selected={selectedImage.id === item.id}
                         onSelect={() => { setSelectedImageId(item.id); setSelectionIndex(index) }}
                         onOpen={() => handleOpenImageDetails(item)} />
                     ))}
@@ -445,7 +446,8 @@ function AlbumLevel({ entry }: { entry: SolvedGalleryEntry }) {
   return <span><i style={{ backgroundColor: STATS_DIFFICULTY_COLORS[level] }} />{formatDifficultyLabel(entry.config).replace('x', '×')}</span>
 }
 
-function AlbumTile({ entry, selected, onSelect, onOpen }: {
+function AlbumTile({ entry, thumbnail, selected, onSelect, onOpen }: {
+  thumbnail: boolean
   entry: SolvedGalleryEntry
   selected: boolean
   onSelect: () => void
@@ -459,7 +461,7 @@ function AlbumTile({ entry, selected, onSelect, onOpen }: {
     <button className="album-tile" type="button" style={paletteStyle} aria-pressed={selected}
       data-app-tooltip={`${selected ? 'Details öffnen' : 'Motiv auswählen'} · ${formatDate(entry.completedAt)} · ${formatTime(entry.time)} · ${entry.moves} Netto-Züge`}
       onClick={selected ? onOpen : onSelect}>
-      <AlbumImage entry={entry} />
+      <AlbumImage entry={entry} thumbnail={thumbnail} />
       {selected && <Check className="album-check" aria-hidden="true" />}
       {activePalette && <span className="image-card-palette" aria-hidden="true">
         <span className="image-card-palette-swatch image-card-palette-swatch-primary" />

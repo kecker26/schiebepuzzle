@@ -25,7 +25,7 @@ interface SaveRequestOptions {
 }
 
 export async function listSavedGames(): Promise<SavedGameSummary[]> {
-  return requestJson<SavedGameSummary[]>('/api/saves')
+  return requestJson<SavedGameSummary[]>('/api/saves?compact=1')
 }
 
 export async function loadSavedGame(id: string): Promise<SavedGameData> {
@@ -40,7 +40,7 @@ export async function createSavedGame(
   payload: CreateSavePayload,
   options?: SaveRequestOptions
 ): Promise<SavedGameSummary> {
-  return requestJson<SavedGameSummary>('/api/saves', {
+  return requestJson<SavedGameSummary>('/api/saves?compact=1', {
     method: 'POST',
     body: JSON.stringify(payload),
     keepalive: options?.keepalive,
@@ -52,7 +52,7 @@ export async function updateSavedGame(
   payload: UpdateSavePayload,
   options?: SaveRequestOptions
 ): Promise<SavedGameSummary> {
-  return requestJson<SavedGameSummary>(`/api/saves/${encodeURIComponent(id)}`, {
+  return requestJson<SavedGameSummary>(`/api/saves/${encodeURIComponent(id)}?compact=1`, {
     method: 'PUT',
     body: JSON.stringify(payload),
     keepalive: options?.keepalive,
@@ -60,7 +60,7 @@ export async function updateSavedGame(
 }
 
 export async function generateSavedGameTitle(id: string): Promise<SavedGameSummary> {
-  return requestJson<SavedGameSummary>(`/api/saves/${encodeURIComponent(id)}/title`, {
+  return requestJson<SavedGameSummary>(`/api/saves/${encodeURIComponent(id)}/title?compact=1`, {
     method: 'POST',
   })
 }

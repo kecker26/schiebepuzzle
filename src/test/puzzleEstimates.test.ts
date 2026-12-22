@@ -4,6 +4,9 @@ import {
   createCropKey,
   createSyntheticChallengeTargetId,
   estimateGalleryChallengeTarget,
+  getFixedMedalTarget,
+  getMedalSeriesRecords,
+  getMedalTargetForRun,
   getPuzzleEstimateFloor,
   hasGallerySeriesForEstimatedTarget,
   isCleanGalleryRunBeatingEstimatedTarget,
@@ -39,6 +42,36 @@ function createEntry(
 }
 
 describe('puzzleEstimates', () => {
+  it('passt neue Ziele an das Startbrett an und verwendet bei Wiederholung die gespeicherten Grenzen', () => {
+    const config = { rows: 4, cols: 4 }
+    const context = { config, motifKey: 'source', cropKey: 'crop:no-transform', replaySetup }
+    const easy = getFixedMedalTarget({
+      ...context,
+      replaySetup: { ...replaySetup, startBoard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 14], emptyIndex: 14 },
+    })
+    const goal = getFixedMedalTarget(context)
+    expect(easy.moves).toBeLessThan(goal.moves)
+    expect(easy.time).toBeLessThan(goal.time)
+    const fixed = { ...goal, time: goal.time - 5 }
+    const entry = createEntry('finished', 70, 105, {
+      replaySetup, estimatedChallengeTarget: fixed, challengeTargetId: fixed.entryId,
+    })
+    expect(getFixedMedalTarget({ ...context, galleryEntries: [entry] })).toEqual(fixed)
+    expect(getMedalTargetForRun(entry, [])).toEqual(fixed)
+  })
+
+  it('ermittelt Zeit- und Zugbestwerte getrennt am selben Startbrett', () => {
+    const goal = getFixedMedalTarget({
+      config: { rows: 4, cols: 4 }, motifKey: 'source', cropKey: 'crop:no-transform', replaySetup,
+    })
+    expect(getMedalSeriesRecords([
+      createEntry('fast', 101, 80, { replaySetup }),
+      createEntry('efficient', 87, 100, { replaySetup }),
+      createEntry('otherCrop', 70, 60, { replaySetup, useFullImage: true }),
+      createEntry('practice', 50, 40, { replaySetup, assistanceMode: 'hinted' }),
+    ], goal.entryId)).toEqual({ time: 80, moves: 87 })
+  })
+
   it('nutzt feste Floors je Raster', () => {
     expect(getPuzzleEstimateFloor({ rows: 3, cols: 3 })).toEqual({ moves: 66, time: 99 })
     expect(getPuzzleEstimateFloor({ rows: 4, cols: 4 })).toEqual({ moves: 132, time: 220 })

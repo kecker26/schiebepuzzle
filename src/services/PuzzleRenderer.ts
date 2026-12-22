@@ -100,8 +100,11 @@ export default class PuzzleRenderer {
     this.logicalWidth = nextWidth
     this.logicalHeight = nextHeight
     this.dpr = nextDpr
-    this.canvas.width = Math.max(1, Math.round(nextWidth * nextDpr))
-    this.canvas.height = Math.max(1, Math.round(nextHeight * nextDpr))
+    // Assigning even the same dimensions clears the canvas and resets its context.
+    const pixelWidth = Math.round(nextWidth * nextDpr)
+    const pixelHeight = Math.round(nextHeight * nextDpr)
+    if (this.canvas.width !== pixelWidth) this.canvas.width = pixelWidth
+    if (this.canvas.height !== pixelHeight) this.canvas.height = pixelHeight
     this.ctx.setTransform(nextDpr, 0, 0, nextDpr, 0, 0)
     this.tileWidth = nextWidth / config.cols
     this.tileHeight = nextHeight / config.rows
@@ -907,26 +910,27 @@ export default class PuzzleRenderer {
       return null
     }
 
-    const sourceImageData = sourceCtx.getImageData(0, 0, this.logicalWidth, this.logicalHeight)
+    const imageData = sourceCtx.getImageData(0, 0, this.logicalWidth, this.logicalHeight)
+    sourceCanvas.width = 0
     const outputCanvas = document.createElement('canvas')
     outputCanvas.width = this.logicalWidth
     outputCanvas.height = this.logicalHeight
     const outputCtx = outputCanvas.getContext('2d')
     if (!outputCtx) return null
 
-    const outputImageData = outputCtx.createImageData(this.logicalWidth, this.logicalHeight)
-    const sourcePixels = sourceImageData.data
-    const outputPixels = outputImageData.data
+    const pixels = imageData.data
     const luminance = new Float32Array(this.logicalWidth * this.logicalHeight)
 
     for (let index = 0; index < luminance.length; index += 1) {
       const offset = index * 4
       luminance[index] =
-        sourcePixels[offset] * 0.299
-        + sourcePixels[offset + 1] * 0.587
-        + sourcePixels[offset + 2] * 0.114
+        pixels[offset] * 0.299
+        + pixels[offset + 1] * 0.587
+        + pixels[offset + 2] * 0.114
     }
 
+    // The filter now reads only luminance. Reuse the RGBA buffer with transparent borders.
+    pixels.fill(0)
     for (let row = 1; row < this.logicalHeight - 1; row += 1) {
       for (let col = 1; col < this.logicalWidth - 1; col += 1) {
         const index = row * this.logicalWidth + col
@@ -951,10 +955,10 @@ export default class PuzzleRenderer {
 
           const alpha = Math.min(0.92, Math.pow(contourStrength, 0.72))
           const brightness = 168 + contourStrength * 62
-          outputPixels[offset] = Math.max(140, Math.round(brightness - 18))
-          outputPixels[offset + 1] = Math.min(255, Math.round(brightness + 24))
-          outputPixels[offset + 2] = 255
-          outputPixels[offset + 3] = Math.round(alpha * 255)
+          pixels[offset] = Math.max(140, Math.round(brightness - 18))
+          pixels[offset + 1] = Math.min(255, Math.round(brightness + 24))
+          pixels[offset + 2] = 255
+          pixels[offset + 3] = Math.round(alpha * 255)
           continue
         }
 
@@ -963,14 +967,14 @@ export default class PuzzleRenderer {
 
         const alpha = Math.min(1, Math.pow(edgeStrength, 1.34))
         const brightness = 214 + edgeStrength * 34
-        outputPixels[offset] = Math.round(brightness)
-        outputPixels[offset + 1] = Math.round(brightness)
-        outputPixels[offset + 2] = 255
-        outputPixels[offset + 3] = Math.round(alpha * 255)
+        pixels[offset] = Math.round(brightness)
+        pixels[offset + 1] = Math.round(brightness)
+        pixels[offset + 2] = 255
+        pixels[offset + 3] = Math.round(alpha * 255)
       }
     }
 
-    outputCtx.putImageData(outputImageData, 0, 0)
+    outputCtx.putImageData(imageData, 0, 0)
 
     if (mode === 'contours') {
       const softenedCanvas = document.createElement('canvas')
@@ -985,6 +989,7 @@ export default class PuzzleRenderer {
       softenedCtx.globalAlpha = 0.72
       softenedCtx.drawImage(outputCanvas, 0, 0)
       softenedCtx.globalAlpha = 1
+      outputCanvas.width = 0
       return softenedCanvas
     }
 

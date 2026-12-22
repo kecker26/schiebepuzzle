@@ -58,9 +58,9 @@
   text-align: left; gap: .22em; padding: .78em .9em;
 }
 .music-window .music-style-picker-button.is-selected {
-  background: var(--start-tint); border-color: var(--start-accent); color: var(--start-accent);
-  box-shadow: inset 3px 0 var(--start-accent);
+  background: var(--start-accent); border-color: var(--start-accent); color: var(--start-paper);
 }
+.music-style-picker-button.is-selected .music-style-picker-copy { color: inherit; }
 .music-style-picker-label { font-weight: 780; }
 .music-style-picker-copy { color: var(--start-muted); font-size: .92em; font-weight: 520; }
 @media (max-width: 920px) {

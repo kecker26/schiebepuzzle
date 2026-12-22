@@ -164,6 +164,14 @@ export function renderCropPreview(
   return bounded
 }
 
+function encodeAndReleaseCanvas(canvas: HTMLCanvasElement, mimeType: string, quality: number): string {
+  try {
+    return canvas.toDataURL(mimeType, quality)
+  } finally {
+    canvas.width = 0
+  }
+}
+
 export function exportCroppedImage(
   image: HTMLImageElement,
   aspectRatio: number,
@@ -198,7 +206,7 @@ export function exportCroppedImage(
   const bounded = clampCropTransform(image, exportSize.width, exportSize.height, scaledTransform)
   drawCropFrame(exportCtx, image, exportSize.width, exportSize.height, bounded.transform, '#ffffff')
 
-  return exportCanvas.toDataURL(mimeType, quality)
+  return encodeAndReleaseCanvas(exportCanvas, mimeType, quality)
 }
 
 export function exportFullImage(
@@ -233,7 +241,7 @@ export function exportFullImage(
   exportCtx.drawImage(image, -image.width / 2, -image.height / 2)
   exportCtx.restore()
 
-  return exportCanvas.toDataURL(mimeType, quality)
+  return encodeAndReleaseCanvas(exportCanvas, mimeType, quality)
 }
 
 export function createDefaultCropTransform(): CropTransform {

@@ -222,6 +222,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.setAttribute('data-theme', mode)
     root.setAttribute('data-emotion-theme', emotionThemeEnabled ? 'on' : 'off')
 
+    const motif = emotionThemeEnabled ? imagePalette : null
+    for (const [property, value] of [
+      ['--motif-color', motif?.accentSolid],
+      ['--motif-primary', motif?.primaryColor],
+      ['--motif-glow', motif?.glow],
+    ] as const) {
+      if (value) root.style.setProperty(property, value)
+      else root.style.removeProperty(property)
+    }
+
     root.setAttribute('data-image-mood', activeImagePalette.mood)
     root.setAttribute('data-image-palette-source', activeImagePalette.source)
     root.style.setProperty('--image-accent-solid', activeImagePalette.accentSolid)
@@ -237,7 +247,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       '--text-on-primary',
       getTextOnPrimaryColor(activeImagePalette.primaryColor, activeImagePalette.primaryHover)
     )
-  }, [activeImagePalette, emotionThemeEnabled, mode])
+  }, [activeImagePalette, emotionThemeEnabled, imagePalette, mode])
 
   return (
     <ThemeContext.Provider value={{

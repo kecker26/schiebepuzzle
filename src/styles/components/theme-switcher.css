@@ -1095,3 +1095,30 @@
 [data-motion="reduced"] .theme-switcher-save-status-copy {
   transition: none;
 }
+
+/* Keep the palette visible even where the toolbar hides its labels. */
+.theme-toggle-btn-emotion[aria-pressed="true"] {
+  color: var(--motif-accent-readable, var(--text-secondary)) !important;
+  border-color: var(--motif-accent-readable, var(--card-border));
+}
+.theme-toggle-btn-emotion[aria-pressed="true"] .theme-toggle-icon {
+  transform: translateY(-3px);
+}
+.motif-color-swatches {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 4px;
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  pointer-events: none;
+}
+.motif-color-swatches i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--motif-color, #8b9fac);
+  outline: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+}
+.motif-color-swatches i:nth-child(2) { background: var(--motif-primary, #668092); }
+.motif-color-swatches i:nth-child(3) { background: var(--motif-glow, #c0cdd4); }

@@ -4,7 +4,7 @@ export function shouldAutosavePuzzleRun(
   challengeTarget: GalleryChallengeTarget | null | undefined,
   challengeMode: ChallengeMode | null | undefined = null
 ): boolean {
-  return !challengeTarget || challengeMode === 'soft'
+  return !challengeTarget || challengeTarget.medalRulesVersion === 2 || challengeMode === 'soft'
 }
 
 export type DiscardMedalRunSaveResult =
