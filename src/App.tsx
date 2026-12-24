@@ -92,7 +92,7 @@ import {
 } from './services/CollectionService.ts'
 import audioService from './services/AudioService.ts'
 import { recordPuzzleCompletion } from './services/StatsService.ts'
-import { useTheme } from './contexts/ThemeContext.tsx'
+import { THEME_INTENSITIES, useTheme } from './contexts/ThemeContext.tsx'
 import { getMusicStyleDefinition, MUSIC_STYLE_DEFINITIONS } from './services/musicStyles.ts'
 import { type UploadCommandRequest, type UploadCommandRequestAction } from './screens/upload/uploadCommandRequest.ts'
 import { type GalleryReplayMode } from './screens/upload/galleryReplayRequest.ts'
@@ -407,7 +407,10 @@ export default function App() {
   useGlobalGlowTracking()
 
   const announceAccessibility = useAccessibilityAnnouncer()
-  const { imagePalette: themeImagePalette, mode, setImagePalette, toggleMode } = useTheme()
+  const {
+    imagePalette: themeImagePalette, mode, setImagePalette, toggleMode,
+    intensity, setIntensity, emotionThemeEnabled, setEmotionThemeEnabled,
+  } = useTheme()
   const isMusicMuted = useMusicMuted()
   const selectedMusicStyle = useSelectedMusicStyle()
   const [appState, setAppState] = useState<AppState>('welcome')
@@ -3038,6 +3041,21 @@ export default function App() {
       }
     )
 
+    THEME_INTENSITIES.forEach(({ id, label, percent }) => {
+      commands.push({
+        id: 'theme-intensity-' + id,
+        title: 'Motivfarben · ' + label,
+        detail: percent + ' %' + (!emotionThemeEnabled ? ' · Schaltet Motivfarben ein' : intensity === id ? ' · Aktiv' : ''),
+        section: 'Musik und Ansicht',
+        icon: 'zap',
+        keywords: ['intensität', 'farbintensität', 'palette', 'emotion', 'theme', 'leuchten'],
+        onSelect: () => {
+          setIntensity(id)
+          if (!emotionThemeEnabled) setEmotionThemeEnabled(true)
+        },
+      })
+    })
+
     MUSIC_STYLE_DEFINITIONS.forEach((style) => {
       commands.push({
         id: `music-style-${style.id}`,
@@ -3083,6 +3101,10 @@ export default function App() {
     selectedMusicStyleDefinition,
     statsOverview?.totalSolved,
     toggleMode,
+    intensity,
+    setIntensity,
+    emotionThemeEnabled,
+    setEmotionThemeEnabled,
     restartPuzzleRun,
     resetRunArtifacts,
     savedGames.length,

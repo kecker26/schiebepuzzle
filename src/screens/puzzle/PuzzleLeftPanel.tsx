@@ -1,8 +1,9 @@
+import { emptyTileLevels, type EmptyTileLevel } from './EmptyTileMarker.tsx'
 import { AnimatePresence } from 'motion/react'
 import type { ChangeEvent, RefObject } from 'react'
 import {
   ChartNoAxesColumn, ChevronDown, Eye, Grid2X2, LayoutGrid, Lightbulb, LockKeyhole,
-  Medal, Play, Puzzle, Redo2, Settings2, SquareDashed, Trophy, Undo2,
+  Maximize2, Medal, Minimize2, Play, Puzzle, Redo2, Settings2, SquareDashed, Trophy, Undo2,
 } from 'lucide-react'
 import PuzzleScreenIcon from '../../components/PuzzleScreenIcon.tsx'
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
@@ -95,6 +96,10 @@ interface PuzzleLeftPanelProps {
   onToggleHeatmapTargetPath: () => void
   onUndo: () => void
   onRedo: () => void
+  emptyTileLevel: EmptyTileLevel
+  onEmptyTileLevelChange: (level: EmptyTileLevel) => void
+  focusMode: boolean
+  onToggleFocusMode: () => void
   onQuit: () => void
   onOpenHelp: () => void
   actionButtonRefs: {
@@ -275,6 +280,10 @@ export default function PuzzleLeftPanel({
   onToggleHeatmapTargetPath,
   onUndo,
   onRedo,
+  emptyTileLevel,
+  onEmptyTileLevelChange,
+  focusMode,
+  onToggleFocusMode,
   onQuit,
   onOpenHelp,
   actionButtonRefs,
@@ -350,6 +359,15 @@ export default function PuzzleLeftPanel({
     <>
       <header className="puzzle-gamebar">
         <h2><Puzzle aria-hidden="true" />Schiebepuzzle</h2>
+        <AnimatedButton
+          className="secondary puzzle-focus-mode"
+          aria-pressed={focusMode}
+          aria-label={focusMode ? 'Fokus beenden' : 'Fokusmodus'}
+          onClick={onToggleFocusMode}
+        >
+          {focusMode ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
+          <span>{focusMode ? 'Fokus beenden' : 'Fokusmodus'}</span>
+        </AnimatedButton>
         <AnimatedButton
           className="secondary puzzle-back"
           ref={actionButtonRefs.quit}
@@ -808,12 +826,25 @@ export default function PuzzleLeftPanel({
             <span className="puzzle-button-hotkey" aria-hidden="true">N</span>
           </AnimatedButton>
         </AnimatedStaggerGroup>
-        {(isGhostPreviewVisible || isHeatmapOverlayVisible) && canUseBoardTools && (
+        {!isPaused && (
           <details className="round-options">
             <summary data-tab-actionable="true"><Settings2 aria-hidden="true" /> Darstellung anpassen <ChevronDown aria-hidden="true" /></summary>
             <div className="round-options-body">
+              <label className="empty-tile-option">
+                Leerfeld
+                <select
+                  data-tab-actionable="true"
+                  value={emptyTileLevel}
+                  onChange={event => {
+                    const level = emptyTileLevels[event.currentTarget.selectedIndex]
+                    if (level) onEmptyTileLevelChange(level)
+                  }}
+                >
+                  {emptyTileLevels.map(level => <option key={level}>{level}</option>)}
+                </select>
+              </label>
               <AnimatePresence initial={false}>
-                {isGhostPreviewVisible && (
+                {canUseBoardTools && isGhostPreviewVisible && (
                   <AnimatedReveal
                     key="puzzle-ghost-slider"
                     className="puzzle-ghost-slider"
@@ -914,7 +945,7 @@ export default function PuzzleLeftPanel({
               </AnimatePresence>
 
               <AnimatePresence initial={false}>
-                {isHeatmapOverlayVisible && (
+                {canUseBoardTools && isHeatmapOverlayVisible && (
                   <AnimatedReveal
                     key="puzzle-heatmap-controls"
                     className="puzzle-ghost-slider puzzle-heatmap-controls"

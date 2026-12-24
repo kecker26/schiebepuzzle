@@ -32,7 +32,7 @@
   font: inherit; letter-spacing: inherit; text-transform: none; cursor: pointer; transform: none;
 }
 .run-control::before { display: none; }
-:is(.run-dialog, .gallery-challenge-start-dialog, .collection-picker) .run-control:hover:not(:disabled), :is(.run-dialog, .gallery-challenge-start-dialog, .collection-picker) .run-control[aria-pressed=true] {
+:is(.run-dialog, .gallery-challenge-start-dialog, .collection-picker) .run-control:hover:not(:disabled, .run-zoom), :is(.run-dialog, .gallery-challenge-start-dialog, .collection-picker) .run-control[aria-pressed=true] {
   background: var(--start-tint); color: var(--start-accent); transform: none; box-shadow: none;
 }
 :is(.run-dialog, .gallery-challenge-start-dialog, .collection-picker) :is(button, select, input):focus-visible {
@@ -285,6 +285,7 @@
 .run-dialog .run-photo { min-height: 100px; }
 .run-photo .run-control.run-zoom { position: absolute; inset: 0; width: 100%; align-items: end; justify-content: end; cursor: zoom-in; }
 .run-photo .run-zoom svg { color: white; background: #051823b3; padding: .35em; border-radius: .4em; box-sizing: content-box; }
+.run-photo .run-zoom:is(:hover, :focus-visible) svg { background: #051823; box-shadow: inset 0 0 0 2px white; }
 .run-dialog .run-actions { flex: none; display: grid; grid-template-columns: 1fr; gap: .45em; padding-block: .6em; }
 .run-dialog .run-actions .run-control { margin: 0; padding: .6em; white-space: normal; }
 .run-views .run-control { flex: 1; color: var(--start-muted); }

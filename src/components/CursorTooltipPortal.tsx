@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -29,23 +28,43 @@ function clamp(value: number, min: number, max: number): number {
 
 export default function CursorTooltipPortal({ active, children }: CursorTooltipPortalProps) {
   const tooltipRef = useRef<HTMLDivElement>(null)
-  const [cursor, setCursor] = useState(latestCursor)
+  const anchorRef = useRef<HTMLSpanElement>(null)
+  const [cursor, setCursor] = useState<typeof latestCursor | null>(null)
   const [style, setStyle] = useState<CSSProperties>({ left: -9999, top: -9999 })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return
+    const chart = anchorRef.current?.closest<HTMLElement>('.recharts-wrapper')
+    if (!chart) return
+
+    const hide = () => setCursor(null)
+    if (chart.matches(':hover')) setCursor(latestCursor)
+    else if (chart.matches(':focus-within')) {
+      const rect = chart.getBoundingClientRect()
+      setCursor({ x: rect.left, y: rect.top })
+    }
 
     const handlePointerMove = (event: PointerEvent) => {
       setCursor({ x: event.clientX, y: event.clientY })
     }
 
-    document.addEventListener('pointermove', handlePointerMove, true)
-    return () => document.removeEventListener('pointermove', handlePointerMove, true)
+    chart.addEventListener('pointermove', handlePointerMove)
+    chart.addEventListener('pointerleave', hide)
+    chart.addEventListener('pointercancel', hide)
+    window.addEventListener('blur', hide)
+    window.addEventListener('scroll', hide, true)
+    return () => {
+      chart.removeEventListener('pointermove', handlePointerMove)
+      chart.removeEventListener('pointerleave', hide)
+      chart.removeEventListener('pointercancel', hide)
+      window.removeEventListener('blur', hide)
+      window.removeEventListener('scroll', hide, true)
+    }
   }, [active])
 
   useLayoutEffect(() => {
     const tooltip = tooltipRef.current
-    if (!active || !tooltip || cursor.x < 0 || cursor.y < 0) return
+    if (!active || !tooltip || !cursor || cursor.x < 0 || cursor.y < 0) return
 
     const rect = tooltip.getBoundingClientRect()
     let left = cursor.x + CURSOR_GAP
@@ -66,10 +85,13 @@ export default function CursorTooltipPortal({ active, children }: CursorTooltipP
 
   if (!active) return null
 
-  return createPortal(
+  return <>
+    <span ref={anchorRef} hidden />
+    {cursor && createPortal(
     <div ref={tooltipRef} className="cursor-tooltip-portal" role="tooltip" style={style}>
       {children}
     </div>,
     document.body
-  )
+    )}
+  </>
 }

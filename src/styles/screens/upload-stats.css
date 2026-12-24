@@ -642,6 +642,71 @@
 }
 
 /* Rohdaten und Details */
+.stats-screen .workspace-window-shell.is-stats .workspace-window-view-inner:has(.raw-history[data-full=true]) {
+  grid-template-rows: minmax(0,1fr);
+  padding-block: 1dvh;
+}
+.stats-screen .workspace-window-view-inner:has(.raw-history[data-full=true])
+  :is(.saves-topbar,.saves-nav,.stats-footer,.stats-visual-nav,.raw-tabs) { display: none; }
+.stats-screen .raw-view:has(#stats-report-history) {
+  font-size: clamp(13px,min(1.34vw,1.98dvh),21px);
+}
+.raw-view:has(#stats-report-history) :is(.raw-tools,.raw-toolbar) { padding: .3em .65em; flex-wrap: wrap; }
+.raw-view #stats-report-history .raw-tools { font-size: 1em; gap: .35em; }
+.raw-view #stats-report-history :is(button,select) { min-height: 1.94em; padding: .2em .6em; }
+.raw-view #stats-report-history svg { width: 1.1em; height: 1.1em; }
+.raw-view .run-results { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.raw-view .run-filters,.raw-view .run-pages,.run-pages form {
+  display: flex; align-items: center; justify-content: center; gap: .45em; flex-wrap: wrap;
+}
+.raw-view .run-filters {
+  padding: .4em; border-bottom: var(--save-border); background: var(--raw-fill);
+  max-height: 25dvh; overflow: auto; flex: none;
+}
+.run-filters label > span { display: none; }
+.raw-view #stats-report-history .run-filters select,.run-pages input {
+  color: var(--start-ink); background: var(--start-paper); border: var(--save-border);
+  font: inherit; border-radius: .5em; padding: .25em .4em;
+}
+.raw-view #stats-report-history .run-filters select.selected { border-color: var(--start-accent); color: var(--start-accent); }
+.raw-view .run-pages { border-top: var(--save-border); padding: .22em; font-size: .94em; }
+.raw-view #stats-report-history .run-pages button { min-width: 2em; border-radius: .5em; }
+.run-pages input { width: 5em; text-align: center; }
+.run-pages button:disabled { opacity: .45; }
+.raw-view #stats-report-history .raw-runs :is(td,th) { padding: .08em .65em; white-space: nowrap; }
+.raw-view .raw-runs .stats-assistance-badge { min-height: 0; white-space: normal; }
+.stats-screen .stats-report-scroll:has(#stats-report-history) .stats-footer { min-height: max(42px,6dvh); }
+.raw-view #stats-report-history .raw-runs button.run-detail {
+  min-height: 1.48em; min-width: 1.45em; border: 0; padding: 0; color: var(--start-accent);
+}
+.raw-runs tbody tr { cursor: pointer; }
+.raw-view .raw-runs td:first-child :is(.stats-data-cell-main,.stats-data-cell-copy) { display: inline; margin-right: .4em; }
+.raw-runs tr[data-expanded=false] :is(.stats-data-badges,.stats-assistance-badge-copy small,td:nth-child(5) .stats-data-cell-copy) { display: none; }
+.raw-view .raw-runs tr[data-expanded=true] td { background: var(--raw-fill); white-space: normal; }
+.raw-runs td[data-medal] { font-weight: 750; }
+.raw-runs td[data-medal=diamond] { color: #00647d; }
+.raw-runs td[data-medal=gold] { color: #865900; }
+.raw-runs td[data-medal=silver] { color: #506075; }
+.raw-runs td[data-medal=bronze] { color: #954519; }
+[data-theme="dark"] .raw-runs td[data-medal=diamond] { color: #67e8f9; }
+[data-theme="dark"] .raw-runs td[data-medal=gold] { color: #ffcd52; }
+[data-theme="dark"] .raw-runs td[data-medal=silver] { color: #cbd5e1; }
+[data-theme="dark"] .raw-runs td[data-medal=bronze] { color: #fb923c; }
+@media (min-width: 940px) {
+  .raw-view .raw-body .raw-history[data-full=true] { flex-direction: row; }
+  .raw-history[data-full=true] .run-filters {
+    display: flex; flex-flow: column nowrap; align-items: stretch; justify-content: start; gap: .75em;
+    padding: .85em; width: 13em; max-height: none; border-right: var(--save-border); border-bottom: 0;
+  }
+  .raw-history[data-full=true] .run-filters label > span { display: block; margin-bottom: .28em; color: var(--start-muted); }
+  .raw-view #stats-report-history .raw-history[data-full=true] select { width: 100%; }
+}
+@media (max-width: 800px) {
+  .raw-view #stats-report-history .dashboard-filter-row { order: 2; width: 100%; overflow: auto; }
+  .raw-view #stats-report-history .dashboard-filter-chip { flex: none; }
+  .raw-view #stats-report-history .raw-tools .raw-jump { display: none; }
+  .raw-view .run-pages { gap: .25em; }
+}
 .raw-view, .raw-view :is(.raw-swap,.raw-content,.raw-sheet,.raw-body,.raw-history,.raw-history-swap,.stats-history-focus-scope,.raw-history-table) {
   display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0;
 }

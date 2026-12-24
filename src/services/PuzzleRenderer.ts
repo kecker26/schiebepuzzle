@@ -125,30 +125,70 @@ export default class PuzzleRenderer {
     ghostPreview: GhostPreviewOptions | null = null,
     heatmapOverlay: HeatmapOverlayOptions | null = null,
     invalidTileFeedback: InvalidTileFeedbackAnimation | null = null,
-    hoveredTileId: string | null = null
+    hover: { tileId: string; progress: number; reducedMotion?: boolean } | null = null
   ): void {
     if (this.logicalWidth <= 0 || this.logicalHeight <= 0) return
 
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
     this.ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight)
-    this.ctx.fillStyle = '#f5f5f5'
+    this.ctx.fillStyle = '#081217'
     this.ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight)
 
     const animatedTileId = moveAnimation?.tileId ?? null
     const invalidTileId = invalidTileFeedback?.tileId ?? null
+    const raised = hover && !moveAnimation && !state.isSolved && hover.tileId !== invalidTileId
+      ? state.tiles.find(tile => tile.id === hover.tileId) : undefined
     let invalidFeedbackTile: Tile | null = null
     state.tiles.forEach((tile) => {
-      if (tile.id === animatedTileId) return
+      if (tile.id === animatedTileId || tile === raised) return
       if (tile.id === invalidTileId) {
         invalidFeedbackTile = tile
         return
       }
 
-      this.renderTile(tile, state, showTileNumbers, tileNumberCorrectnessPulseProgress, hoveredTileId)
+      this.renderTile(tile, showTileNumbers, tileNumberCorrectnessPulseProgress)
     })
 
     if (moveAnimation) {
+      this.renderEmptyTile(moveAnimation.fromCol * this.tileWidth, moveAnimation.fromRow * this.tileHeight)
       this.renderAnimatedTile(state, moveAnimation, showTileNumbers, tileNumberCorrectnessPulseProgress)
+    }
+
+    if (raised?.isEmpty && hover) {
+      this.renderEmptyTile(raised.col * this.tileWidth, raised.row * this.tileHeight, hover.progress)
+    } else if (raised && hover) {
+      const { ctx, tileWidth: w, tileHeight: h } = this
+      const movable = this.isTileMovable(state, raised.id)
+      const correct = raised.row === raised.correctRow && raised.col === raised.correctCol
+      const lift = hover.reducedMotion ? 0 : hover.progress * (movable ? 1 : 0.4)
+      const x = raised.col * w
+      const y = raised.row * h
+      ctx.save()
+      ctx.translate(x + w / 2, y + h / 2 - Math.min(4, h * 0.025) * lift)
+      ctx.scale(1 + lift * 0.035, 1 + lift * 0.035)
+      ctx.translate(-x - w / 2, -y - h / 2)
+      ctx.shadowColor = `rgba(0, 0, 0, ${lift * 0.7})`
+      ctx.shadowBlur = 12 * lift
+      ctx.shadowOffsetY = 6 * lift
+      this.renderTile(raised, showTileNumbers, tileNumberCorrectnessPulseProgress)
+      const edge = Math.min(w, h)
+      const inset = Math.min(2, edge * .02)
+      ctx.beginPath()
+      ctx.roundRect(x + inset, y + inset, w - inset * 2, h - inset * 2, Math.min(8, edge * .04))
+      ctx.globalAlpha = hover.progress
+      ctx.shadowOffsetY = 0
+      ctx.shadowBlur = 0
+      ctx.fillStyle = correct ? 'rgba(77, 255, 158, .16)' : 'rgba(255, 255, 255, .09)'
+      ctx.fill()
+      if (correct || movable) {
+        ctx.shadowColor = correct ? '#3dff96' : '#58ffe0'
+        ctx.shadowBlur = Math.min(16, edge * .1)
+        ctx.strokeStyle = correct ? '#80ffaf' : '#95ffec'
+        ctx.lineWidth = Math.min(movable ? 3 : 1.5, edge * .04)
+        ctx.stroke()
+      }
+      if (movable) this.renderTileSearchOverlayAt(x, y)
+      ctx.restore()
     }
 
     if (ghostPreview) {
@@ -160,10 +200,8 @@ export default class PuzzleRenderer {
     if (invalidFeedbackTile) {
       this.renderTile(
         invalidFeedbackTile,
-        state,
         showTileNumbers,
         tileNumberCorrectnessPulseProgress,
-        hoveredTileId,
         invalidTileFeedback
       )
     }
@@ -218,110 +256,22 @@ export default class PuzzleRenderer {
     if (tile.row !== tile.correctRow || tile.col !== tile.correctCol) return
 
     const progress = Math.max(0, Math.min(1, correctTilePulse.progress))
-    const fade = 1 - progress
-    if (fade <= 0) return
-
-    const easedProgress = this.easeOutCubic(progress)
-    const x = tile.col * this.tileWidth
-    const y = tile.row * this.tileHeight
-    const shortEdge = Math.min(this.tileWidth, this.tileHeight)
-    const spread = shortEdge * 0.16 * easedProgress
-    const outlineSpread = spread + Math.max(2, Math.round(shortEdge * 0.03))
-    const outerLineWidth = Math.max(4, Math.round(shortEdge * 0.055))
-    const outlineLineWidth = outerLineWidth + Math.max(2, Math.round(shortEdge * 0.02))
-    const innerLineWidth = Math.max(2, Math.round(shortEdge * 0.024))
-    const innerInset = Math.max(3, Math.round(shortEdge * 0.04))
-    const fillAlpha = 0.28 * Math.pow(fade, 0.78)
-    const outlineAlpha = 0.74 * Math.pow(fade, 0.82)
-    const outerAlpha = 0.98 * Math.pow(fade, 0.68)
-    const innerAlpha = 0.7 * Math.pow(fade, 0.9)
-
-    this.ctx.save()
-    this.ctx.fillStyle = `rgba(255, 255, 255, ${fillAlpha})`
-    this.ctx.fillRect(x, y, this.tileWidth, this.tileHeight)
-
-    this.ctx.strokeStyle = `rgba(2, 6, 23, ${outlineAlpha})`
-    this.ctx.lineWidth = outlineLineWidth
-    this.ctx.strokeRect(
-      x - outlineSpread + outlineLineWidth / 2,
-      y - outlineSpread + outlineLineWidth / 2,
-      this.tileWidth + outlineSpread * 2 - outlineLineWidth,
-      this.tileHeight + outlineSpread * 2 - outlineLineWidth
-    )
-
-    this.ctx.shadowColor = `rgba(255, 255, 255, ${0.88 * fade})`
-    this.ctx.shadowBlur = Math.max(16, Math.round(shortEdge * 0.34))
-    this.ctx.strokeStyle = `rgba(255, 255, 255, ${outerAlpha})`
-    this.ctx.lineWidth = outerLineWidth
-    this.ctx.strokeRect(
-      x - spread + outerLineWidth / 2,
-      y - spread + outerLineWidth / 2,
-      this.tileWidth + spread * 2 - outerLineWidth,
-      this.tileHeight + spread * 2 - outerLineWidth
-    )
-
-    this.ctx.shadowBlur = 0
-    this.ctx.strokeStyle = `rgba(15, 23, 42, ${innerAlpha})`
-    this.ctx.lineWidth = innerLineWidth
-    this.ctx.strokeRect(
-      x + innerInset + innerLineWidth / 2,
-      y + innerInset + innerLineWidth / 2,
-      this.tileWidth - innerInset * 2 - innerLineWidth,
-      this.tileHeight - innerInset * 2 - innerLineWidth
-    )
-
-    this.renderCorrectTilePulseLabel(x, y, fade)
-    this.ctx.restore()
-  }
-
-  private renderCorrectTilePulseLabel(x: number, y: number, fade: number): void {
-    const label = 'Position korrekt'
-    const shortEdge = Math.min(this.tileWidth, this.tileHeight)
-    const horizontalInset = Math.max(6, Math.round(this.tileWidth * 0.08))
-    const verticalInset = Math.max(6, Math.round(this.tileHeight * 0.08))
-    const badgePaddingX = Math.max(8, Math.round(shortEdge * 0.08))
-    const badgePaddingY = Math.max(4, Math.round(shortEdge * 0.05))
-    const maxBadgeWidth = Math.max(52, this.tileWidth - horizontalInset * 2)
-    const maxBadgeHeight = Math.max(20, this.tileHeight - verticalInset * 2)
-    let fontSize = Math.max(
-      8,
-      Math.min(
-        18,
-        Math.round(shortEdge * 0.17),
-        Math.round(this.tileHeight * 0.24)
-      )
-    )
-
-    this.ctx.font = `700 ${fontSize}px ${CANVAS_FONT_FAMILY}`
-    while (fontSize > 8 && this.ctx.measureText(label).width > maxBadgeWidth - badgePaddingX * 2) {
-      fontSize -= 1
-      this.ctx.font = `700 ${fontSize}px ${CANVAS_FONT_FAMILY}`
-    }
-
-    const textWidth = this.ctx.measureText(label).width
-    const badgeWidth = Math.min(maxBadgeWidth, Math.max(textWidth + badgePaddingX * 2, 44))
-    const badgeHeight = Math.min(maxBadgeHeight, Math.max(fontSize + badgePaddingY * 2, 18))
-    const badgeX = x + (this.tileWidth - badgeWidth) / 2
-    const badgeY = y + (this.tileHeight - badgeHeight) / 2
-
-    this.ctx.save()
-    this.ctx.shadowColor = `rgba(255, 255, 255, ${0.24 * fade})`
-    this.ctx.shadowBlur = Math.max(6, Math.round(shortEdge * 0.12))
-    this.ctx.fillStyle = `rgba(0, 0, 0, ${0.9 * Math.pow(fade, 0.72)})`
-    this.ctx.strokeStyle = `rgba(255, 255, 255, ${0.3 * Math.pow(fade, 0.9)})`
-    this.ctx.lineWidth = 1
-    this.ctx.beginPath()
-    this.ctx.roundRect(badgeX, badgeY, badgeWidth, badgeHeight, Math.max(6, Math.round(badgeHeight * 0.35)))
-    this.ctx.fill()
-    this.ctx.shadowBlur = 0
-    this.ctx.stroke()
-
-    this.ctx.font = `700 ${fontSize}px ${CANVAS_FONT_FAMILY}`
-    this.ctx.textAlign = 'center'
-    this.ctx.textBaseline = 'middle'
-    this.ctx.fillStyle = `rgba(255, 255, 255, ${0.98 * Math.pow(fade, 0.6)})`
-    this.ctx.fillText(label, badgeX + badgeWidth / 2, badgeY + badgeHeight / 2)
-    this.ctx.restore()
+    const edge = Math.min(this.tileWidth, this.tileHeight)
+    const inset = Math.min(3, edge * 0.04)
+    const ctx = this.ctx
+    ctx.save()
+    ctx.globalAlpha = Math.sin(progress * Math.PI)
+    ctx.beginPath()
+    ctx.roundRect(tile.col * this.tileWidth + inset, tile.row * this.tileHeight + inset,
+      this.tileWidth - 2 * inset, this.tileHeight - 2 * inset, edge * 0.04)
+    ctx.fillStyle = 'rgba(126, 255, 202, .16)'
+    ctx.fill()
+    ctx.shadowColor = '#63fabc'
+    ctx.shadowBlur = Math.min(22, edge * 0.2)
+    ctx.strokeStyle = '#bcffe1'
+    ctx.lineWidth = Math.min(4, edge * 0.04)
+    ctx.stroke()
+    ctx.restore()
   }
 
   private renderAnimatedTile(
@@ -352,24 +302,10 @@ export default class PuzzleRenderer {
     this.ctx.save()
     this.ctx.translate(centerX, centerY)
     this.ctx.scale(scale, scale)
-    this.ctx.shadowColor = `rgba(15, 23, 42, ${0.26 + lift * 0.24})`
-    this.ctx.shadowBlur = Math.max(14, Math.round(Math.min(this.tileWidth, this.tileHeight) * (0.14 + lift * 0.2)))
+    this.ctx.shadowColor = `rgba(0, 7, 10, ${0.24 + lift * 0.48})`
+    this.ctx.shadowBlur = Math.min(32, Math.min(this.tileWidth, this.tileHeight) * (0.04 + lift * 0.12))
     this.ctx.shadowOffsetY = Math.max(5, Math.round(Math.min(this.tileWidth, this.tileHeight) * (0.045 + lift * 0.065)))
     this.drawTileImage(tile, -this.tileWidth / 2, -this.tileHeight / 2)
-
-    this.ctx.shadowBlur = 0
-    this.ctx.shadowOffsetY = 0
-    this.ctx.strokeStyle = 'rgba(15, 23, 42, 0.82)'
-    this.ctx.lineWidth = Math.max(2, Math.round(Math.min(this.tileWidth, this.tileHeight) * 0.018))
-    this.ctx.strokeRect(-this.tileWidth / 2, -this.tileHeight / 2, this.tileWidth, this.tileHeight)
-    this.ctx.strokeStyle = `rgba(248, 250, 252, ${0.26 + lift * 0.26})`
-    this.ctx.lineWidth = Math.max(1, Math.round(Math.min(this.tileWidth, this.tileHeight) * 0.01))
-    this.ctx.strokeRect(
-      -this.tileWidth / 2 + 2,
-      -this.tileHeight / 2 + 2,
-      this.tileWidth - 4,
-      this.tileHeight - 4
-    )
 
     if (showTileNumbers) {
       this.renderTileNumberCorrectnessOverlay(
@@ -406,10 +342,8 @@ export default class PuzzleRenderer {
 
   private renderTile(
     tile: Tile,
-    state: PuzzleState,
     showTileNumbers: boolean,
     tileNumberCorrectnessPulseProgress: number | null,
-    hoveredTileId: string | null = null,
     invalidTileFeedback: InvalidTileFeedbackAnimation | null = null
   ): void {
     const x = tile.col * this.tileWidth
@@ -426,27 +360,6 @@ export default class PuzzleRenderer {
     const drawX = x + (invalidFeedbackMetrics?.offsetX ?? 0)
 
     this.drawTileImage(tile, drawX, y)
-
-    this.ctx.strokeStyle = '#888'
-    this.ctx.lineWidth = 1
-    this.ctx.strokeRect(drawX, y, this.tileWidth, this.tileHeight)
-
-    const emptyRow = state.emptyRow
-    const emptyCol = state.emptyCol
-    const isMovable =
-      (Math.abs(tile.row - emptyRow) === 1 && tile.col === emptyCol) ||
-      (Math.abs(tile.col - emptyCol) === 1 && tile.row === emptyRow)
-
-    if (isMovable && !tile.isDragging) {
-      const isHovered = hoveredTileId === tile.id
-      if (isHovered) {
-        this.renderMovableHoverGlow(drawX, y)
-      } else {
-        this.ctx.strokeStyle = '#667eea'
-        this.ctx.lineWidth = 3
-        this.ctx.strokeRect(drawX + 1, y + 1, this.tileWidth - 2, this.tileHeight - 2)
-      }
-    }
 
     if (tile.isDragging) {
       this.ctx.fillStyle = 'rgba(102, 126, 234, 0.3)'
@@ -489,18 +402,18 @@ export default class PuzzleRenderer {
 
   private renderCorrectTileCheckmark(x: number, y: number): void {
     const shortEdge = Math.min(this.tileWidth, this.tileHeight)
-    const badgeSize = Math.max(16, Math.round(shortEdge * 0.18))
-    const inset = Math.max(6, Math.round(shortEdge * 0.07))
+    const badgeSize = Math.max(10, Math.min(20, Math.round(shortEdge * 0.12)))
+    const inset = Math.max(4, Math.round(shortEdge * 0.05))
     const centerX = x + this.tileWidth - inset - badgeSize / 2
     const centerY = y + this.tileHeight - inset - badgeSize / 2
     const radius = badgeSize / 2
 
     this.ctx.save()
     this.ctx.shadowColor = 'rgba(22, 163, 74, 0.36)'
-    this.ctx.shadowBlur = Math.max(6, Math.round(shortEdge * 0.14))
-    this.ctx.fillStyle = 'rgba(22, 163, 74, 0.96)'
+    this.ctx.shadowBlur = badgeSize * .3
+    this.ctx.fillStyle = 'rgba(4, 105, 78, 0.86)'
     this.ctx.strokeStyle = 'rgba(220, 252, 231, 0.94)'
-    this.ctx.lineWidth = Math.max(1.2, shortEdge * 0.018)
+    this.ctx.lineWidth = badgeSize * .08
     this.ctx.beginPath()
     this.ctx.arc(centerX, centerY, radius, 0, Math.PI * 2)
     this.ctx.fill()
@@ -508,7 +421,7 @@ export default class PuzzleRenderer {
     this.ctx.stroke()
 
     this.ctx.strokeStyle = '#ffffff'
-    this.ctx.lineWidth = Math.max(2, shortEdge * 0.03)
+    this.ctx.lineWidth = badgeSize * .13
     this.ctx.lineCap = 'round'
     this.ctx.lineJoin = 'round'
     this.ctx.beginPath()
@@ -527,45 +440,6 @@ export default class PuzzleRenderer {
       (Math.abs(tile.row - state.emptyRow) === 1 && tile.col === state.emptyCol) ||
       (Math.abs(tile.col - state.emptyCol) === 1 && tile.row === state.emptyRow)
     )
-  }
-
-  private renderMovableHoverGlow(x: number, y: number): void {
-    const shortEdge = Math.min(this.tileWidth, this.tileHeight)
-    const outerInset = 1
-    const innerInset = Math.max(4, Math.round(shortEdge * 0.05))
-    const outerLineWidth = Math.max(3, Math.round(shortEdge * 0.035))
-    const innerLineWidth = Math.max(1.5, Math.round(shortEdge * 0.018))
-
-    this.ctx.save()
-
-    // Subtle fill overlay
-    this.ctx.fillStyle = 'rgba(99, 140, 255, 0.1)'
-    this.ctx.fillRect(x + outerInset, y + outerInset, this.tileWidth - outerInset * 2, this.tileHeight - outerInset * 2)
-
-    // Outer glow border
-    this.ctx.shadowColor = 'rgba(99, 140, 255, 0.48)'
-    this.ctx.shadowBlur = Math.max(8, Math.round(shortEdge * 0.14))
-    this.ctx.strokeStyle = 'rgba(130, 170, 255, 0.92)'
-    this.ctx.lineWidth = outerLineWidth
-    this.ctx.strokeRect(
-      x + outerInset + outerLineWidth / 2,
-      y + outerInset + outerLineWidth / 2,
-      this.tileWidth - outerInset * 2 - outerLineWidth,
-      this.tileHeight - outerInset * 2 - outerLineWidth
-    )
-
-    // Inner highlight stroke
-    this.ctx.shadowBlur = 0
-    this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)'
-    this.ctx.lineWidth = innerLineWidth
-    this.ctx.strokeRect(
-      x + innerInset + innerLineWidth / 2,
-      y + innerInset + innerLineWidth / 2,
-      this.tileWidth - innerInset * 2 - innerLineWidth,
-      this.tileHeight - innerInset * 2 - innerLineWidth
-    )
-
-    this.ctx.restore()
   }
 
   private getInvalidTileFeedbackMetrics(progress: number): {
@@ -1740,74 +1614,19 @@ export default class PuzzleRenderer {
 
   private renderTileSearchOverlayAt(x: number, y: number): void {
     const shortEdge = Math.min(this.tileWidth, this.tileHeight)
-    const outerInset = Math.max(2, Math.round(shortEdge * 0.025))
-    const innerInset = Math.max(7, Math.round(shortEdge * 0.085))
-    const outerLineWidth = Math.max(4, Math.round(shortEdge * 0.045))
-    const innerLineWidth = Math.max(2, Math.round(shortEdge * 0.024))
-    const badgeWidth = Math.max(62, Math.round(this.tileWidth * 0.44))
-    const badgeHeight = Math.max(24, Math.round(this.tileHeight * 0.18))
-    const badgeX = x + innerInset
-    const badgeY = y + innerInset
-    const fontSize = Math.max(10, Math.round(shortEdge * 0.11))
-    const cornerSize = Math.max(10, Math.round(shortEdge * 0.13))
-    const cornerLineWidth = Math.max(3, Math.round(shortEdge * 0.03))
-
+    const inset = Math.min(10, shortEdge * .08)
+    const length = shortEdge * .12
     this.ctx.save()
-    this.ctx.fillStyle = 'rgba(56, 189, 248, 0.12)'
-    this.ctx.fillRect(x + outerInset, y + outerInset, this.tileWidth - outerInset * 2, this.tileHeight - outerInset * 2)
-
-    this.ctx.shadowColor = 'rgba(56, 189, 248, 0.34)'
-    this.ctx.shadowBlur = Math.max(10, Math.round(shortEdge * 0.18))
-    this.ctx.strokeStyle = 'rgba(248, 250, 252, 0.96)'
-    this.ctx.lineWidth = outerLineWidth
-    this.ctx.strokeRect(
-      x + outerInset + outerLineWidth / 2,
-      y + outerInset + outerLineWidth / 2,
-      this.tileWidth - outerInset * 2 - outerLineWidth,
-      this.tileHeight - outerInset * 2 - outerLineWidth
-    )
-
-    this.ctx.shadowBlur = 0
-    this.ctx.strokeStyle = 'rgba(8, 145, 178, 0.92)'
-    this.ctx.lineWidth = innerLineWidth
-    this.ctx.strokeRect(
-      x + innerInset + innerLineWidth / 2,
-      y + innerInset + innerLineWidth / 2,
-      this.tileWidth - innerInset * 2 - innerLineWidth,
-      this.tileHeight - innerInset * 2 - innerLineWidth
-    )
-
-    this.ctx.fillStyle = 'rgba(8, 15, 30, 0.9)'
-    this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)'
-    this.ctx.lineWidth = 1
-    this.ctx.beginPath()
-    this.ctx.roundRect(badgeX, badgeY, badgeWidth, badgeHeight, badgeHeight / 2)
-    this.ctx.fill()
-    this.ctx.stroke()
-
-    this.ctx.fillStyle = '#f8fafc'
-    this.ctx.font = `700 ${fontSize}px ${CANVAS_FONT_FAMILY}`
-    this.ctx.textAlign = 'center'
-    this.ctx.textBaseline = 'middle'
-    this.ctx.fillText('SUCHE', badgeX + badgeWidth / 2, badgeY + badgeHeight / 2)
-
-    this.ctx.strokeStyle = 'rgba(12, 74, 110, 0.96)'
-    this.ctx.lineWidth = cornerLineWidth
+    this.ctx.shadowColor = '#001d23'
+    this.ctx.shadowBlur = 4
+    this.ctx.shadowOffsetY = 0
     this.ctx.lineCap = 'round'
-    this.ctx.beginPath()
-    this.ctx.moveTo(x + innerInset, y + innerInset + cornerSize)
-    this.ctx.lineTo(x + innerInset, y + innerInset)
-    this.ctx.lineTo(x + innerInset + cornerSize, y + innerInset)
-    this.ctx.moveTo(x + this.tileWidth - innerInset - cornerSize, y + innerInset)
-    this.ctx.lineTo(x + this.tileWidth - innerInset, y + innerInset)
-    this.ctx.lineTo(x + this.tileWidth - innerInset, y + innerInset + cornerSize)
-    this.ctx.moveTo(x + innerInset, y + this.tileHeight - innerInset - cornerSize)
-    this.ctx.lineTo(x + innerInset, y + this.tileHeight - innerInset)
-    this.ctx.lineTo(x + innerInset + cornerSize, y + this.tileHeight - innerInset)
-    this.ctx.moveTo(x + this.tileWidth - innerInset - cornerSize, y + this.tileHeight - innerInset)
-    this.ctx.lineTo(x + this.tileWidth - innerInset, y + this.tileHeight - innerInset)
-    this.ctx.lineTo(x + this.tileWidth - innerInset, y + this.tileHeight - innerInset - cornerSize)
-    this.ctx.stroke()
+    for (const dx of [1, -1] as const) {
+      for (const dy of [1, -1] as const) {
+        this.drawCornerBracket(x + (dx === 1 ? inset : this.tileWidth - inset),
+          y + (dy === 1 ? inset : this.tileHeight - inset), dx, dy, length, '#9fffe3')
+      }
+    }
     this.ctx.restore()
   }
 
@@ -1946,78 +1765,28 @@ export default class PuzzleRenderer {
     this.ctx.restore()
   }
 
-  private renderEmptyTile(x: number, y: number): void {
-    const accentColor = '#f59e0b'
-    const baseColor = '#0f172a'
-    const panelColor = '#1e293b'
-    const stripeColor = 'rgba(255, 255, 255, 0.08)'
-    const outlineColor = 'rgba(255, 255, 255, 0.2)'
-    const textColor = '#f8fafc'
-    const tileShortEdge = Math.min(this.tileWidth, this.tileHeight)
-    const padding = Math.max(6, Math.round(tileShortEdge * 0.08))
-    const slotX = x + padding
-    const slotY = y + padding
-    const slotWidth = this.tileWidth - padding * 2
-    const slotHeight = this.tileHeight - padding * 2
-    const cornerInset = Math.max(6, Math.round(tileShortEdge * 0.08))
-    const cornerLength = Math.max(12, Math.round(tileShortEdge * 0.16))
-    const stripeSpacing = Math.max(16, Math.round(tileShortEdge * 0.18))
-    const stripeLineWidth = Math.max(6, Math.round(tileShortEdge * 0.06))
-    const labelSize = Math.max(14, Math.round(tileShortEdge * 0.18))
-
-    this.ctx.save()
-    this.ctx.fillStyle = baseColor
-    this.ctx.fillRect(x, y, this.tileWidth, this.tileHeight)
-
-    this.ctx.fillStyle = panelColor
-    this.ctx.fillRect(slotX, slotY, slotWidth, slotHeight)
-
-    this.ctx.beginPath()
-    this.ctx.rect(slotX, slotY, slotWidth, slotHeight)
-    this.ctx.clip()
-
-    this.ctx.lineWidth = stripeLineWidth
-    this.ctx.strokeStyle = stripeColor
-    for (let offset = -slotHeight; offset < slotWidth + slotHeight; offset += stripeSpacing) {
-      this.ctx.beginPath()
-      this.ctx.moveTo(slotX + offset, slotY + slotHeight)
-      this.ctx.lineTo(slotX + offset + slotHeight, slotY)
-      this.ctx.stroke()
+  private renderEmptyTile(x: number, y: number, highlight = 0): void {
+    const { ctx, tileWidth: w, tileHeight: h } = this
+    const well = ctx.createLinearGradient(x, y, x + w * .25, y + h)
+    well.addColorStop(0, '#020609')
+    well.addColorStop(1, '#132830')
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(x + 1, y + 1, w - 2, h - 2, Math.min(w, h) * .06)
+    ctx.fillStyle = well
+    ctx.fill()
+    if (highlight > 0) {
+      ctx.fillStyle = `rgba(123, 224, 230, ${highlight * .15})`
+      ctx.fill()
     }
-
-    this.ctx.restore()
-
-    this.ctx.save()
-    this.ctx.strokeStyle = accentColor
-    this.ctx.lineWidth = Math.max(3, Math.round(tileShortEdge * 0.03))
-    this.ctx.setLineDash([10, 8])
-    this.ctx.strokeRect(slotX, slotY, slotWidth, slotHeight)
-    this.ctx.setLineDash([])
-
-    this.ctx.strokeStyle = outlineColor
-    this.ctx.lineWidth = 1
-    this.ctx.strokeRect(x + 0.5, y + 0.5, this.tileWidth - 1, this.tileHeight - 1)
-
-    this.drawCornerBracket(slotX + cornerInset, slotY + cornerInset, 1, 1, cornerLength, accentColor)
-    this.drawCornerBracket(slotX + slotWidth - cornerInset, slotY + cornerInset, -1, 1, cornerLength, accentColor)
-    this.drawCornerBracket(slotX + cornerInset, slotY + slotHeight - cornerInset, 1, -1, cornerLength, accentColor)
-    this.drawCornerBracket(
-      slotX + slotWidth - cornerInset,
-      slotY + slotHeight - cornerInset,
-      -1,
-      -1,
-      cornerLength,
-      accentColor
-    )
-
-    this.ctx.shadowColor = 'rgba(0, 0, 0, 0.35)'
-    this.ctx.shadowBlur = 8
-    this.ctx.fillStyle = textColor
-    this.ctx.font = `700 ${labelSize}px ${CANVAS_FONT_FAMILY}`
-    this.ctx.textAlign = 'center'
-    this.ctx.textBaseline = 'middle'
-    this.ctx.fillText('LEER', x + this.tileWidth / 2, y + this.tileHeight / 2)
-    this.ctx.restore()
+    ctx.clip()
+    ctx.shadowColor = '#000'
+    ctx.shadowBlur = Math.min(w, h) * .12
+    ctx.shadowOffsetY = Math.min(w, h) * .05
+    ctx.strokeStyle = '#03080c'
+    ctx.lineWidth = 5
+    ctx.stroke()
+    ctx.restore()
   }
 
   private renderTileNumberCorrectnessOverlay(
@@ -2208,21 +1977,35 @@ export default class PuzzleRenderer {
     const srcW = tile.imageSliceRef.sourceWidth
     const srcH = tile.imageSliceRef.sourceHeight
 
+    const { ctx, tileWidth: w, tileHeight: h } = this
+    const edge = Math.min(w, h)
+    const gap = Math.min(1.7, edge * .011)
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(x + gap, y + gap, w - 2 * gap, h - 2 * gap, Math.min(8, edge * .04))
+    // The solid base casts the shadow before clipping the photo to its bevel.
+    ctx.fillStyle = '#15232c'
+    ctx.fill()
+    ctx.shadowColor = 'transparent'
+    ctx.clip()
     try {
       this.ctx.drawImage(this.sourceImage, srcX, srcY, srcW, srcH, x, y, this.tileWidth, this.tileHeight)
     } catch {
       this.ctx.fillStyle = '#e0e0e0'
       this.ctx.fillRect(x, y, this.tileWidth, this.tileHeight)
     }
+    const bevel = ctx.createLinearGradient(x, y, x + w * .22, y + h)
+    bevel.addColorStop(0, 'rgba(255,255,255,.62)')
+    bevel.addColorStop(.42, 'rgba(255,255,255,.12)')
+    bevel.addColorStop(1, 'rgba(0,0,0,.62)')
+    ctx.strokeStyle = bevel
+    ctx.lineWidth = Math.min(5, edge * .036)
+    ctx.stroke()
+    ctx.restore()
   }
 
   private easeOutQuart(progress: number): number {
     const clamped = Math.max(0, Math.min(1, progress))
     return 1 - Math.pow(1 - clamped, 4)
-  }
-
-  private easeOutCubic(progress: number): number {
-    const clamped = Math.max(0, Math.min(1, progress))
-    return 1 - Math.pow(1 - clamped, 3)
   }
 }

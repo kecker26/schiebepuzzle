@@ -134,7 +134,7 @@ const COMMON_SECTIONS: HelpSection[] = [
         label: 'Die Bildstimmung entsteht direkt auf deinem Gerät; dafür werden keine Bilddaten an die KI gesendet.',
       },
       {
-        label: 'Mit dem Palette-Button wechselst du jederzeit zwischen Emotion-Theme und Standard-Farbgebung; Hell- und Dunkel-Modus bleiben davon unabhängig.',
+        label: 'Mit dem Palette-Button wechselst du jederzeit zwischen Emotion-Theme und Standard-Farbgebung; Hell- und Dunkel-Modus bleiben davon unabhängig. Suche mit F8 nach „Motivfarben“ und wähle Dezent, Harmonisch oder Leuchtend.',
       },
     ],
   },
@@ -384,7 +384,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
             label: 'Filter-Chips, Sortierköpfe und Schaltflächen auslösen',
           },
           {
-            label: 'Verlauf und Verteilung teilen sich die Stufenauswahl. Messwert und Zeitraum bleiben getrennt.',
+            label: 'Unter „Diagramme & Trends“ wählst du links eines von neun Diagrammen. Stufe und Laufart gelten vor der Auswahl der letzten Läufe. Die Verteilung hat eigene Messwerte und Zeiträume. „Läufe ansehen“ öffnet die Details.',
           },
           {
             label: 'Im Verlauf blenden Bestwert, Median und Höchstwert die jeweilige Hilfslinie ein oder aus.',
@@ -408,7 +408,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
             label: 'CSV speichert die aktuelle Ansicht einschließlich des Einzellauf-Filters. JSON enthält die gesamten Rohdaten. Beide Dateien findest du in „statistik-exporte“.',
           },
           {
-            label: 'Verlaufstabelle: Jedes gelöste Puzzle einzeln, filterbar nach Schwierigkeit und sortierbar.',
+            label: 'Die Einzellauf-Tabelle zeigt 12 Läufe pro Seite, im Vollbild 16. Kombiniere Stufe, Laufart, Spielhilfe, Zeitraum, Medaille, Korrekturen, Zeit und Züge. Öffne eine Zeile für Details oder springe über die Seitenzahl direkt zum Ziel.',
           },
         ],
       },
@@ -660,6 +660,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
           {
             keys: ['B'],
             label: 'Den Fokus jederzeit direkt zurück auf das Puzzlebrett holen',
+            detail: 'Für mehr Platz wähle „Fokusmodus“ in der Kopfzeile. „Fokus beenden“ zeigt wieder alle Werkzeuge.',
           },
           {
             keys: ['P'],

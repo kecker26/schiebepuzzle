@@ -698,7 +698,7 @@ export default function ThemeSwitcher({
               : 'Emotion-Theme aktivieren. Standard-Farbgebung ist aktiv.'}
             aria-pressed={emotionThemeEnabled}
             data-app-tooltip={emotionThemeEnabled
-              ? 'Motivfarben sind eingeschaltet. Zum Ausschalten drücken.'
+              ? 'Motivfarben sind eingeschaltet. Zum Ausschalten drücken. Intensität über F8 unter „Motivfarben“ wählen.'
               : 'Motivfarben einschalten.'}
             data-app-tooltip-position={layout === 'floating' ? 'right' : 'bottom'}
           >
