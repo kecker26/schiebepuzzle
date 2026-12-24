@@ -4,6 +4,7 @@ import { ThemeProvider } from './contexts/ThemeContext.tsx'
 import MotionProvider from './motion/MotionProvider.tsx'
 import './styles/index.css'
 import './styles/screens/start.css'
+import './styles/emotion-theme.css'
 import './styles/components/confirm-window.css'
 import './styles/components/feedback.css'
 

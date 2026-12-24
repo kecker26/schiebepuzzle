@@ -70,6 +70,13 @@
 .gallery-foot .gallery-info > div { max-height: 45dvh; overflow: auto; }
 .gallery-browser .gallery-empty-state-filtered { margin: auto; }
 .gallery-browser.is-browse .gallery-stage { flex: none; height: clamp(78px,11.3dvh,145px); padding: .42em 0; border-block: var(--save-border); }
+/* Reserve two tag lines and a collection suggestion at the current text size. */
+@media (min-width: 901px) and (min-height: 501px) {
+  .gallery-browser.is-browse .gallery-stage { min-height: calc(4.9em + 18px); }
+  .is-browse .gallery-caption { grid-template-rows: minmax(0,1fr); }
+  .is-browse .gallery-metadata .gallery-labels { row-gap: .08em; }
+  .is-browse .gallery-metadata .gallery-labels button { min-height: 1.48em; line-height: 1.25; }
+}
 @media (min-width: 1101px) and (min-height: 650px) {
   .gallery-browser.is-browse .gallery-stage {
     height: clamp(118px, 11.3dvh, 145px); padding: 8px 12px;

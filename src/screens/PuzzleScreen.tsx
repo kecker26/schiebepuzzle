@@ -42,6 +42,7 @@ import {
 } from '../types/index'
 import { isGalleryReplaySetupCompatible } from '../utils/galleryReplaySetup.ts'
 import { formatDifficultyLabel, shouldUseFastSuggestion } from '../utils/puzzleDifficulty.ts'
+import EmptyTileMarker, { readEmptyTileLevel, saveEmptyTileLevel } from './puzzle/EmptyTileMarker.tsx'
 import PuzzleLeftPanel from './puzzle/PuzzleLeftPanel.tsx'
 import PuzzleContextMenu, { type ContextMenuPosition } from './puzzle/PuzzleContextMenu.tsx'
 import PuzzlePauseOverlay from './puzzle/PuzzlePauseOverlay.tsx'
@@ -68,7 +69,6 @@ import {
   HISTORY_LIMIT,
   HOTKEY_HINT_PREVIEW_MS,
   INVALID_TILE_FEEDBACK_DURATION_MS,
-  MEDAL_RUN_LOCK_MESSAGE,
   MOVE_ANIMATION_DURATION_MS,
   normalizeGhostPreviewMode,
   normalizeGhostPreviewMotion,
@@ -383,6 +383,7 @@ export default function PuzzleScreen({
   )
   const [knownStartSolutionMoveCount, setKnownStartSolutionMoveCount] = useState<number | null>(null)
   const [isImprovingStartSolution, setIsImprovingStartSolution] = useState(false)
+  const [boardHoverId, setBoardHoverId] = useState<string | null>(null)
   const [hoveredSearchTileId, setHoveredSearchTileId] = useState<string | null>(null)
   const [runMetrics, setRunMetrics] = useState(() =>
     normalizeRunMetrics(initialProgressRef.current?.runMetrics, initialProgressRef.current?.moveCount ?? 0)
@@ -427,6 +428,9 @@ export default function PuzzleScreen({
   const [isRestartConfirmOpen, setIsRestartConfirmOpen] = useState(false)
   const [contextMenuPosition, setContextMenuPosition] = useState<ContextMenuPosition | null>(null)
   const [boardCaption, setBoardCaption] = useState(DEFAULT_BOARD_CAPTION)
+  const [emptyTileLevel, setEmptyTileLevel] = useState(readEmptyTileLevel)
+  const [focusMode, setFocusMode] = useState(false)
+  const [hover, setHover] = useState<{ tileId: string; progress: number; reducedMotion?: boolean } | null>(null)
   const [isBoardFocused, setIsBoardFocused] = useState(false)
 
   const setSuggestionComputingState = (value: boolean) => {
@@ -653,7 +657,8 @@ export default function PuzzleScreen({
     return tile
   }, [])
 
-  const updateHoveredSearchTileId = useCallback((tileId: string | null) => {
+  const updateHoveredSearchTileId = useCallback((tileId: string | null, boardId: string | null = null) => {
+    setBoardHoverId(boardId)
     setHoveredSearchTileId((prev) => (prev === tileId ? prev : tileId))
     if (tileId) {
       setGhostFocusTileId(tileId)
@@ -929,6 +934,7 @@ export default function PuzzleScreen({
   const startCorrectTilePulse = useCallback((tileId: string) => {
     stopCorrectTilePulse()
     audioService.playCorrectPlacement(CORRECT_TILE_PULSE_DURATION_MS)
+    if (prefersReducedMotion) return
     setCorrectTilePulse({
       tileId,
       progress: 0,
@@ -949,7 +955,7 @@ export default function PuzzleScreen({
     }
 
     correctTilePulseFrameRef.current = window.requestAnimationFrame(animate)
-  }, [stopCorrectTilePulse])
+  }, [prefersReducedMotion, stopCorrectTilePulse])
 
   const startWinCelebration = useCallback((stats: WinStats) => {
     stopCelebrationFrame()
@@ -961,7 +967,7 @@ export default function PuzzleScreen({
     const startedAt = performance.now()
     const animateCelebration = (timestamp: number) => {
       const progress = Math.min(1, (timestamp - startedAt) / WIN_CELEBRATION_DURATION_MS)
-      celebrationRendererRef.current?.render(progress)
+      if (!prefersReducedMotion) celebrationRendererRef.current?.render(progress)
 
       if (progress < 1) {
         celebrationFrameRef.current = window.requestAnimationFrame(animateCelebration)
@@ -975,7 +981,7 @@ export default function PuzzleScreen({
     }
 
     celebrationFrameRef.current = window.requestAnimationFrame(animateCelebration)
-  }, [clearCorrectTilePulse, onWin, stopCelebrationFrame])
+  }, [clearCorrectTilePulse, onWin, prefersReducedMotion, stopCelebrationFrame])
 
 
   useEffect(() => {
@@ -1021,6 +1027,7 @@ export default function PuzzleScreen({
     setOptimalStartMoveCountState(createLoadingStartOptimalMoveCountState())
     setKnownStartSolutionMoveCount(null)
     setIsImprovingStartSolution(false)
+    setBoardHoverId(null)
     setHoveredSearchTileId(null)
     setGhostFocusTileId(null)
     setMoveAnimation(null)
@@ -1343,6 +1350,7 @@ export default function PuzzleScreen({
       clearTileNumbersTimeout()
       clearHintAutoHideTimeout()
       setHintPreview(null)
+      setBoardHoverId(null)
       setHoveredSearchTileId(null)
       setGhostFocusTileId(null)
       setGhostPreviewMode(GHOST_PREVIEW_MODE_DEFAULT)
@@ -1554,6 +1562,23 @@ export default function PuzzleScreen({
     return () => window.cancelAnimationFrame(animationFrame)
   }, [ghostPreviewMotion, isGhostEffectivelyVisible, prefersReducedMotion])
 
+  const activeHoverId = !isPaused && !moveAnimation && puzzleState && !puzzleState.isSolved
+    ? boardHoverId : null
+
+  useEffect(() => {
+    if (!activeHoverId || prefersReducedMotion) {
+      setHover(activeHoverId ? { tileId: activeHoverId, progress: 1, reducedMotion: true } : null)
+      return
+    }
+    const start = performance.now()
+    let frame = requestAnimationFrame(function liftTile(now) {
+      const t = Math.max(0, Math.min(1, (now - start) / 135))
+      setHover({ tileId: activeHoverId, progress: 1 - (1 - t) ** 3 })
+      if (t < 1) frame = requestAnimationFrame(liftTile)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [activeHoverId, prefersReducedMotion])
+
   useEffect(() => {
     if (!puzzleState || !rendererRef.current) return
 
@@ -1571,7 +1596,7 @@ export default function PuzzleScreen({
       : null
     const isConcreteHintVisible = hintPreview !== null
     const tileSearchOverlay: TileSearchOverlay | null =
-      hoveredSearchTileId && getPlayableTileById(puzzleState, hoveredSearchTileId)
+      !activeHoverId && hoveredSearchTileId && getPlayableTileById(puzzleState, hoveredSearchTileId)
         ? { tileId: hoveredSearchTileId }
         : null
     const heatmapOverlay: HeatmapOverlayOptions | null =
@@ -1617,7 +1642,7 @@ export default function PuzzleScreen({
     rendererRef.current.render(
       puzzleState,
       moveAnimation,
-      correctTilePulse,
+      prefersReducedMotion ? null : correctTilePulse,
       tileSearchOverlay,
       hintOverlay,
       areTileNumbersVisible,
@@ -1632,7 +1657,7 @@ export default function PuzzleScreen({
         : null,
       heatmapOverlay,
       invalidTileFeedback,
-      hoveredSearchTileId
+      hover?.tileId === activeHoverId ? hover : null
     )
   }, [
     areTileNumbersVisible,
@@ -1641,6 +1666,7 @@ export default function PuzzleScreen({
     canvasDisplaySize,
     config,
     correctTilePulse,
+    prefersReducedMotion,
     ghostPreviewWeight,
     ghostPreviewMode,
     ghostPreviewScope,
@@ -1653,6 +1679,8 @@ export default function PuzzleScreen({
     heatmapSuggestedQueue,
     hintPreview,
     hoveredSearchTileId,
+    activeHoverId,
+    hover,
     invalidTileFeedback,
     isHeatmapOverlayVisible,
     isGhostPreviewVisible,
@@ -1687,7 +1715,7 @@ export default function PuzzleScreen({
     const canvasY = (pointerPosition.clientY - rect.top) * (boardSize.height / rect.height)
     const tileId = engineRef.current.getTileAtPosition(puzzleState, canvasX, canvasY)
     const playableTile = getPlayableTileById(puzzleState, tileId)
-    updateHoveredSearchTileId(playableTile?.id ?? null)
+    updateHoveredSearchTileId(playableTile?.id ?? null, tileId)
   }, [canvasDisplaySize, getPlayableTileById, puzzleState, updateHoveredSearchTileId])
 
   useEffect(() => {
@@ -2106,7 +2134,7 @@ export default function PuzzleScreen({
 
     const startedAt = performance.now()
     const animate = (timestamp: number) => {
-      const progress = Math.min(1, (timestamp - startedAt) / MOVE_ANIMATION_DURATION_MS)
+      const progress = prefersReducedMotion ? 1 : Math.min(1, (timestamp - startedAt) / MOVE_ANIMATION_DURATION_MS)
       setMoveAnimation((prev) => (prev ? { ...prev, progress } : null))
 
       if (progress < 1) {
@@ -2192,7 +2220,7 @@ export default function PuzzleScreen({
 
     const startedAt = performance.now()
     const animate = (timestamp: number) => {
-      const progress = Math.min(1, (timestamp - startedAt) / MOVE_ANIMATION_DURATION_MS)
+      const progress = prefersReducedMotion ? 1 : Math.min(1, (timestamp - startedAt) / MOVE_ANIMATION_DURATION_MS)
       setMoveAnimation((prev) => (prev ? { ...prev, progress } : null))
 
       if (progress < 1) {
@@ -2250,22 +2278,12 @@ export default function PuzzleScreen({
     }
     const tileId = getTileIdFromCanvasEvent(event)
     const playableTile = getPlayableTileById(puzzleState, tileId)
-    updateHoveredSearchTileId(playableTile?.id ?? null)
-
-    if (canvasRef.current && !puzzleState.isSolved) {
-      const isOverMovable = tileId
-        ? rendererRef.current?.isTileMovable(puzzleState, tileId) ?? false
-        : false
-      canvasRef.current.style.cursor = isOverMovable ? 'grab' : 'default'
-    }
+    updateHoveredSearchTileId(playableTile?.id ?? null, tileId)
   }
 
   const handleCanvasMouseLeave = () => {
     boardPointerClientPositionRef.current = null
     updateHoveredSearchTileId(null)
-    if (canvasRef.current) {
-      canvasRef.current.style.cursor = 'default'
-    }
   }
 
   const openContextWindow = useCallback((request: AppContextMenuRequest) => {
@@ -2893,7 +2911,8 @@ export default function PuzzleScreen({
   }, [announceAccessibility, isBoardFocused])
 
   return (
-    <div ref={puzzleRootRef} className="puzzle-screen" data-page-focus-root="true" onContextMenu={handleScreenContextMenu}>
+    <div ref={puzzleRootRef} className={`puzzle-screen${focusMode ? ' is-focus-mode' : ''}`} data-page-focus-root="true" onContextMenu={handleScreenContextMenu}>
+      {!isPaused && <div className="puzzle-ambient" aria-hidden="true"><img src={image} alt="" /></div>}
       <div className="puzzle-wrapper">
         {(showPracticeNotice || showRestoredNotice) && (
           <div className={`restore-notice${showPracticeNotice ? ' practice-notice' : ''}`} role="status">
@@ -2969,6 +2988,16 @@ export default function PuzzleScreen({
             onToggleHeatmapTargetPath={toggleHeatmapTargetPathVisibility}
             onUndo={handleUndoMove}
             onRedo={handleRedoMove}
+            emptyTileLevel={emptyTileLevel}
+            onEmptyTileLevelChange={level => {
+              setEmptyTileLevel(level)
+              saveEmptyTileLevel(level)
+            }}
+            focusMode={focusMode}
+            onToggleFocusMode={() => {
+              setFocusMode(value => !value)
+              if (!isPaused) focusBoardCanvas()
+            }}
             onQuit={handleQuitPuzzle}
             onOpenHelp={onOpenHelp}
             actionButtonRefs={{
@@ -2993,17 +3022,17 @@ export default function PuzzleScreen({
                   <div
                     className={`puzzle-board-canvas-stack${isBoardIntroActive ? ' is-intro' : ''}${isCelebratingWin ? ' is-celebrating' : ''}${isPaused ? ' is-paused' : ''}`}
                     style={canvasDisplaySize ? { width: `${canvasDisplaySize.width}px`, height: `${canvasDisplaySize.height}px` } : undefined}
-                    data-app-tooltip={areGameAidsLocked
-                      ? MEDAL_RUN_LOCK_MESSAGE
-                      : 'Brett fokussieren: Pfeile/WASD bewegen, H Hinweis, Enter Auto-Zug, Leertaste Vorschau.'}
-                    data-app-tooltip-align="start"
                   >
                     <canvas
                       ref={canvasRef}
                       className={`puzzle-canvas${isInteractionLocked ? ' is-locked' : ''}`}
                       data-page-primary-focus="true"
                       data-tab-actionable={isPaused ? undefined : 'true'}
-                      style={canvasDisplaySize ? { width: '100%', height: '100%' } : undefined}
+                      style={{
+                        ...(canvasDisplaySize && { width: '100%', height: '100%' }),
+                        cursor: !isInteractionLocked && activeHoverId && puzzleState && rendererRef.current?.isTileMovable(puzzleState, activeHoverId)
+                          ? 'grab' : undefined,
+                      }}
                       onClick={handleCanvasClick}
                       onFocus={() => setIsBoardFocused(true)}
                       onBlur={() => setIsBoardFocused(false)}
@@ -3018,6 +3047,15 @@ export default function PuzzleScreen({
                         ? 'ArrowUp ArrowDown ArrowLeft ArrowRight W A S D B P R Escape'
                         : 'ArrowUp ArrowDown ArrowLeft ArrowRight W A S D B H Enter Space G M N P Control+Z Control+Y Control+Shift+Z R Escape'}
                     />
+                    {puzzleState && (
+                      <EmptyTileMarker
+                        state={puzzleState}
+                        config={config}
+                        level={emptyTileLevel}
+                        hoverId={activeHoverId}
+                        moving={Boolean(moveAnimation)}
+                      />
+                    )}
                     {hintPreview && (
                       <div className="puzzle-hint-board-legend" aria-hidden="true">
                         <span><i className="is-move" /> Nächster Zug</span>
@@ -3049,6 +3087,9 @@ export default function PuzzleScreen({
                         </div>
                       )}
                     </AnimatePresence>
+                    {puzzleState?.isSolved && !isPaused && (
+                      <img className="puzzle-complete-photo" src={image} alt="" />
+                    )}
                     <canvas
                       ref={celebrationCanvasRef}
                       className={`puzzle-celebration-canvas${isCelebratingWin ? ' is-visible' : ''}`}

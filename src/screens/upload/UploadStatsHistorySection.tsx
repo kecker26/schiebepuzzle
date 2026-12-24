@@ -1,10 +1,12 @@
-import { ClipboardList, Search } from 'lucide-react'
+import { ClipboardList, Maximize2, Minimize2, Search, SlidersHorizontal, RotateCcw } from 'lucide-react'
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccessibilityAnnouncer } from '../../app/accessibilityAnnouncer.tsx'
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
 import AnimatedChipButton from '../../motion/AnimatedChipButton.tsx'
 import AnimatedSwapPane from '../../motion/AnimatedSwapPane.tsx'
-import { PuzzleCompletionRecord } from '../../types/index'
+import { ChallengeMedal, PuzzleCompletionRecord } from '../../types/index'
+import { formatChallengeMedalLabel, getChallengeMedalEmoji } from '../../utils/galleryChallenge'
+import { runFilters, type RunFilters } from './historyFilters'
 import { formatDifficultyLabel, formatPuzzleSize, getDifficultyOption } from '../../utils/puzzleDifficulty.ts'
 import {
   HistoryFilter,
@@ -18,7 +20,6 @@ import {
   getCompletionExtraMoves,
   getStatsDifficultyKey,
 } from './uploadUtils.ts'
-import UploadPageNavigation from './UploadPageNavigation.tsx'
 import UploadStatsSection from './UploadStatsSection.tsx'
 
 type SortDirection = 'asc' | 'desc'
@@ -34,6 +35,9 @@ type HistorySortKey =
 type AssistanceBadgeTone = 'clean' | 'hinted' | 'auto' | 'legacy'
 
 interface UploadStatsHistorySectionProps {
+  filters?: RunFilters
+  onFiltersChange?: (filters: RunFilters) => void
+  medals?: ReadonlyMap<string, ChallengeMedal>
   isLoadingStats: boolean
   completionHistory: PuzzleCompletionRecord[]
   filteredHistory: PuzzleCompletionRecord[]
@@ -92,7 +96,6 @@ const HISTORY_COLUMN_HELP: Partial<Record<HistorySortKey, string>> = {
   assistanceMode: 'Clean bedeutet ohne Hilfe. Hinweise und Auto-Zug markieren unterstützte Läufe. Legacy hat kein vollständiges Laufprofil.',
 }
 
-const HISTORY_ENTRIES_PER_PAGE = 25
 
 function getHistoryCellTone(isBest: boolean, isWorst: boolean): string {
   if (isBest && isWorst) return ' is-extreme-dual'
@@ -338,6 +341,9 @@ function sortHistoryEntries(
 }
 
 export default function UploadStatsHistorySection({
+  filters = {},
+  onFiltersChange,
+  medals,
   isLoadingStats,
   completionHistory,
   filteredHistory,
@@ -354,7 +360,11 @@ export default function UploadStatsHistorySection({
   const pendingSortFocusRef = useRef<HistorySortKey | null>(null)
   const [sortKey, setSortKey] = useState<HistorySortKey>('completedAt')
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc')
-  const [currentPage, setCurrentPage] = useState(1)
+  const [full, setFull] = useState(false)
+  const [more, setMore] = useState(false)
+  const [anchor, setAnchor] = useState(0)
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const pageSize = full ? 16 : 12
 
   const difficultyRows = useMemo(
     () => buildDifficultyReportRows(standardDifficultyStats, completionHistory),
@@ -380,17 +390,20 @@ export default function UploadStatsHistorySection({
     () => sortHistoryEntries(historyDisplayEntries, sortKey, sortDirection),
     [historyDisplayEntries, sortDirection, sortKey]
   )
-  const historyPageCount = Math.max(1, Math.ceil(sortedHistory.length / HISTORY_ENTRIES_PER_PAGE))
-  const activeHistoryPage = Math.min(currentPage, historyPageCount)
-  const pagedHistory = useMemo(() => {
-    const startIndex = (activeHistoryPage - 1) * HISTORY_ENTRIES_PER_PAGE
-    return sortedHistory.slice(startIndex, startIndex + HISTORY_ENTRIES_PER_PAGE)
-  }, [activeHistoryPage, sortedHistory])
-  const historySwapKey = `${historyFilter}:${sortKey}:${sortDirection}:${activeHistoryPage}`
+  const historyPageCount = Math.max(1, Math.ceil(sortedHistory.length / pageSize))
+  const activeHistoryPage = Math.min(Math.floor(anchor / pageSize) + 1, historyPageCount)
+  const start = (activeHistoryPage - 1) * pageSize
+  const pagedHistory = sortedHistory.slice(start, start + pageSize)
+  const historySwapKey = `${historyFilter}:${sortKey}:${sortDirection}:${activeHistoryPage}:${pageSize}`
+  const extraCount = Object.values(filters).filter(Boolean).length
 
-  useEffect(() => {
-    setCurrentPage((page) => Math.min(page, historyPageCount))
-  }, [historyPageCount])
+  function changeFilters(next: RunFilters) {
+    setAnchor(0)
+    setExpanded(null)
+    onFiltersChange?.(next)
+    const scroll = historyContentRef.current?.querySelector('.raw-scroll')
+    if (scroll) scroll.scrollTop = 0
+  }
 
   const focusButton = useCallback((button: HTMLButtonElement | undefined) => {
     if (!button) {
@@ -494,14 +507,14 @@ export default function UploadStatsHistorySection({
   }, [focusButton])
 
   const handleHistoryFilterSelect = useCallback((filterId: HistoryFilter, label: string) => {
-    setCurrentPage(1)
+    setAnchor(0)
     onHistoryFilterChange(filterId)
     announceAccessibility(`Verlauffilter: ${label}.`)
   }, [announceAccessibility, onHistoryFilterChange])
 
   const handleSort = useCallback((nextKey: HistorySortKey) => {
     pendingSortFocusRef.current = nextKey
-    setCurrentPage(1)
+    setAnchor(0)
 
     if (nextKey === sortKey) {
       const nextDirection = sortDirection === 'asc' ? 'desc' : 'asc'
@@ -520,9 +533,11 @@ export default function UploadStatsHistorySection({
     )
   }, [announceAccessibility, sortDirection, sortKey])
 
-  const handlePageClick = useCallback((page: number) => {
-    setCurrentPage(page)
-  }, [])
+  function jump(page: number) {
+    if (!Number.isInteger(page)) return
+    setAnchor((Math.max(1, Math.min(page, historyPageCount)) - 1) * pageSize)
+    setExpanded(null)
+  }
 
   useEffect(() => {
     const focusSortKey = pendingSortFocusRef.current
@@ -573,15 +588,16 @@ export default function UploadStatsHistorySection({
       id="stats-report-history"
       kicker="Verlaufstabelle"
       title="Komplette Sieg-Historie"
-      copy="Jeder Abschluss bleibt erhalten und kann nach Datum, Schwierigkeit, Zeit, Zügen oder Hilfen sortiert werden. Der Filter oben schränkt die Tabelle auf einzelne Stufen ein."
+      copy="Kombiniere Stufe und Filter. Klicke auf eine Zeile, um die Laufdetails einzublenden."
       raw
       summaryMeta={
-        <span>
-          {sortedHistory.length} von {completionHistory.length} Einträgen sichtbar
-          {historyPageCount > 1 ? `, ${pagedHistory.length} auf dieser Seite` : ''}
+        <span aria-live="polite">
+          {historyPageCount > 1 ? `${start + 1}–${start + pagedHistory.length} von ${sortedHistory.length} Treffern`
+            : `${sortedHistory.length} von ${completionHistory.length} Einträgen sichtbar`}
         </span>
       }
       actions={completionHistory.length > 0 && (
+        <>
         <div className="dashboard-filter-row" role="group" aria-label="Verlauf filtern">
           {historyFilterOptions.map((filterOption) => (
             <AnimatedChipButton
@@ -595,6 +611,12 @@ export default function UploadStatsHistorySection({
             </AnimatedChipButton>
           ))}
         </div>
+        {!full && <button type="button" className={extraCount ? 'is-active' : ''} aria-expanded={more}
+          onClick={() => setMore(!more)}><SlidersHorizontal /> Filter{extraCount ? ` (${extraCount})` : ''}</button>}
+        <button type="button" aria-pressed={full} onClick={() => setFull(!full)}>
+          {full ? <Minimize2 /> : <Maximize2 />}{full ? 'Kompakt' : 'Vollbild'}
+        </button>
+        </>
       )}
       collapsible
       defaultOpen={defaultOpen}
@@ -610,7 +632,26 @@ export default function UploadStatsHistorySection({
           </p>
         </div>
       ) : (
-        <div className="raw-history" ref={historyContentRef}>
+        <div className="raw-history" data-full={full} ref={historyContentRef}>
+          {(more || full) && (
+            <div className="run-filters" role="group" aria-label="Weitere Filter">
+              {(Object.keys(runFilters) as (keyof RunFilters)[]).map(key => {
+                const { label, options } = runFilters[key]
+                return <label key={key}>
+                  <span>{label}</span>
+                  <select aria-label={label} value={filters[key] ?? ''} className={filters[key] ? 'selected' : ''}
+                    onChange={event => changeFilters({ ...filters, [key]: event.target.value })}>
+                    <option value="">{label}</option>
+                    {Object.entries(options).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                  </select>
+                </label>
+              })}
+              <button type="button" onClick={() => { changeFilters({}); onHistoryFilterChange('all') }}>
+                <RotateCcw /> Zurücksetzen
+              </button>
+            </div>
+          )}
+          <div className="run-results">
           <AnimatedSwapPane swapKey={historySwapKey} className="raw-history-swap">
             <div className="stats-history-focus-scope" data-history-swap-key={historySwapKey}>
               {sortedHistory.length === 0 ? (
@@ -618,7 +659,7 @@ export default function UploadStatsHistorySection({
                   <Search aria-hidden="true" />
                   <p>Keine Einträge für diesen Filter.</p>
                   <p className="empty-hint">
-                    Wechsle auf eine andere Schwierigkeit oder zeige wieder alle Siege an.
+                    Ändere die Stufe oder setze die Filter zurück.
                   </p>
                 </div>
               ) : (
@@ -749,10 +790,14 @@ export default function UploadStatsHistorySection({
                           </AnimatedButton>
                           {renderHistoryColumnHelpBadge('assistanceMode')}
                         </th>
+                        <th scope="col">Medaille</th>
                         </tr>
                       </thead>
                       <tbody>
                         {pagedHistory.map((historyEntry) => {
+                          const medal = medals?.get(historyEntry.entry.id)
+                          const open = expanded === historyEntry.entry.id
+                          const toggle = () => setExpanded(open ? null : historyEntry.entry.id)
                           const assistanceBadge = getAssistanceBadgeMeta(historyEntry.entry)
                           const difficultyColor = difficultyColorMap.get(getStatsDifficultyKey(historyEntry.entry.config))
                           const difficultyOption = getDifficultyOption(historyEntry.entry.config)
@@ -782,14 +827,19 @@ export default function UploadStatsHistorySection({
                             : undefined
 
                           return (
-                          <tr key={historyEntry.entry.id} className={rowClassName} style={rowStyle}>
+                          <tr key={historyEntry.entry.id} className={rowClassName} style={rowStyle} data-expanded={open}
+                            onClick={event => { if (!(event.target as Element).closest('button')) toggle() }}>
                           <td>
+                            <button type="button" className="run-detail" aria-expanded={open} onClick={toggle}
+                              aria-label={`Laufdetails ${formatHistoryDateTitle(historyEntry.entry.completedAt)}`}>
+                              {open ? '▾' : '▸'}
+                            </button>
                             <span className="stats-data-cell-main" title={formatHistoryDateTitle(historyEntry.entry.completedAt)}>
-                              {formatHistoryDate(historyEntry.entry.completedAt)}
+                              {open ? formatHistoryDateTitle(historyEntry.entry.completedAt) : formatHistoryDate(historyEntry.entry.completedAt)}
                             </span>
-                            <span className="stats-data-cell-copy">
+                            {!open && <span className="stats-data-cell-copy">
                               {formatHistoryTime(historyEntry.entry.completedAt)}
-                            </span>
+                            </span>}
                           </td>
                           <td className={difficultyCellClassName} style={difficultyCellStyle}>
                             <span className="raw-stamp">
@@ -857,22 +907,35 @@ export default function UploadStatsHistorySection({
                               </span>
                             </span>
                           </td>
+                          <td data-medal={medal}>
+                            {medal ? <><span aria-hidden="true">{getChallengeMedalEmoji(medal)}</span> {formatChallengeMedalLabel(medal)}</> : '–'}
+                          </td>
                           </tr>
                           )
                         })}
                       </tbody>
                     </table>
                   </div>
-                  <UploadPageNavigation
-                    activePage={activeHistoryPage}
-                    ariaLabel="Einzellaufseiten"
-                    onPageChange={handlePageClick}
-                    pageCount={historyPageCount}
-                  />
                 </div>
               )}
             </div>
           </AnimatedSwapPane>
+          {historyPageCount > 1 && <nav className="run-pages" aria-label="Einzellaufseiten">
+            <span aria-live="polite">Seite {activeHistoryPage} von {historyPageCount}</span>
+            <button type="button" aria-label="Erste Seite" disabled={activeHistoryPage === 1} onClick={() => jump(1)}>«</button>
+            <button type="button" aria-label="Vorherige Seite" disabled={activeHistoryPage === 1} onClick={() => jump(activeHistoryPage - 1)}>‹</button>
+            <form onSubmit={event => {
+              event.preventDefault()
+              jump(Number(new FormData(event.currentTarget).get('page')))
+            }}>
+              <input key={activeHistoryPage} type="number" name="page" required min={1} max={historyPageCount}
+                aria-label="Seitenzahl" defaultValue={activeHistoryPage} />
+              <button type="submit">Los</button>
+            </form>
+            <button type="button" aria-label="Nächste Seite" disabled={activeHistoryPage === historyPageCount} onClick={() => jump(activeHistoryPage + 1)}>›</button>
+            <button type="button" aria-label="Letzte Seite" disabled={activeHistoryPage === historyPageCount} onClick={() => jump(historyPageCount)}>»</button>
+          </nav>}
+          </div>
         </div>
       )}
     </UploadStatsSection>

@@ -51,6 +51,7 @@ function clamp(value: number, min: number, max: number): number {
 export default function AppTooltipLayer() {
   const tooltipRef = useRef<HTMLDivElement>(null)
   const activeTriggerRef = useRef<HTMLElement | null>(null)
+  const pointerRef = useRef<CursorPosition | null>(null)
   const showTimeoutRef = useRef<number | null>(null)
   const lastInteractionWasKeyboardRef = useRef(false)
   const [activeTooltip, setActiveTooltip] = useState<ActiveTooltip | null>(null)
@@ -58,24 +59,15 @@ export default function AppTooltipLayer() {
   const [tooltipStyle, setTooltipStyle] = useState<CSSProperties>({ left: -9999, top: -9999 })
 
   const hideTooltip = useCallback((trigger?: HTMLElement | null) => {
+    if (trigger && activeTriggerRef.current !== trigger) return
     if (showTimeoutRef.current !== null) {
       window.clearTimeout(showTimeoutRef.current)
       showTimeoutRef.current = null
     }
-    if (trigger && activeTriggerRef.current && activeTriggerRef.current !== trigger) return
     activeTriggerRef.current = null
+    pointerRef.current = null
     setCursorPosition(null)
     setActiveTooltip(null)
-  }, [])
-
-  const showTooltip = useCallback((trigger: HTMLElement, cursor?: CursorPosition) => {
-    const nextTooltip = readTooltip(trigger)
-    if (!nextTooltip) return
-
-    activeTriggerRef.current = trigger
-    setCursorPosition(cursor ?? null)
-    setTooltipStyle({ left: -9999, top: -9999 })
-    setActiveTooltip(nextTooltip)
   }, [])
 
   const scheduleTooltip = useCallback((
@@ -83,21 +75,34 @@ export default function AppTooltipLayer() {
     delayMs: number,
     cursor?: CursorPosition,
   ) => {
-    if (showTimeoutRef.current !== null) {
-      window.clearTimeout(showTimeoutRef.current)
-    }
+    hideTooltip()
+    // Track the trigger during the delay too, so leaving cancels a pending tooltip.
+    activeTriggerRef.current = trigger
+    pointerRef.current = cursor ?? null
     showTimeoutRef.current = window.setTimeout(() => {
       showTimeoutRef.current = null
-      if (!trigger.isConnected) return
-      showTooltip(trigger, cursor)
+      const pointer = pointerRef.current
+      const tooltip = readTooltip(trigger)
+      if (!tooltip || !trigger.isConnected || (pointer
+        ? getTooltipTrigger(document.elementFromPoint(pointer.x, pointer.y)) !== trigger
+        : document.activeElement !== trigger)) {
+        hideTooltip()
+        return
+      }
+      setCursorPosition(pointer)
+      setTooltipStyle({ left: -9999, top: -9999 })
+      setActiveTooltip(tooltip)
     }, delayMs)
-  }, [showTooltip])
+  }, [hideTooltip])
 
   useEffect(() => {
     const handlePointerOver = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return
       const trigger = getTooltipTrigger(event.target)
-      if (trigger && trigger !== activeTriggerRef.current) {
+      if (trigger && (trigger !== activeTriggerRef.current || !pointerRef.current)) {
         scheduleTooltip(trigger, POINTER_SHOW_DELAY_MS, { x: event.clientX, y: event.clientY })
+      } else if (!trigger && pointerRef.current) {
+        hideTooltip()
       }
     }
 
@@ -107,22 +112,27 @@ export default function AppTooltipLayer() {
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') hideTooltip()
       if (event.metaKey || event.ctrlKey || event.altKey) return
       lastInteractionWasKeyboardRef.current = true
     }
 
     const handlePointerMove = (event: PointerEvent) => {
-      if (!activeTriggerRef.current) return
-      setCursorPosition({ x: event.clientX, y: event.clientY })
+      lastInteractionWasKeyboardRef.current = false
+      const trigger = activeTriggerRef.current
+      if (!trigger) return
+      if (!pointerRef.current || getTooltipTrigger(event.target) !== trigger) {
+        hideTooltip()
+        return
+      }
+      pointerRef.current = { x: event.clientX, y: event.clientY }
+      if (showTimeoutRef.current === null) setCursorPosition(pointerRef.current)
     }
 
     const handlePointerOut = (event: PointerEvent) => {
-      const trigger = getTooltipTrigger(event.target)
-      if (!trigger || trigger !== activeTriggerRef.current) return
-
-      const relatedTarget = event.relatedTarget
-      if (relatedTarget instanceof Node && trigger.contains(relatedTarget)) return
-      hideTooltip(trigger)
+      if (pointerRef.current && getTooltipTrigger(event.relatedTarget) !== activeTriggerRef.current) {
+        hideTooltip()
+      }
     }
 
     const handleFocusIn = (event: FocusEvent) => {
@@ -143,7 +153,7 @@ export default function AppTooltipLayer() {
 
     const handleFocusOut = (event: FocusEvent) => {
       const target = event.target
-      if (target instanceof HTMLElement) {
+      if (!pointerRef.current && target instanceof HTMLElement) {
         hideTooltip(target)
       }
     }
@@ -154,6 +164,8 @@ export default function AppTooltipLayer() {
     document.addEventListener('pointerdown', handlePointerDown, true)
     document.addEventListener('pointermove', handlePointerMove, true)
     document.addEventListener('pointerout', handlePointerOut, true)
+    document.addEventListener('pointercancel', handleViewportChange, true)
+    window.addEventListener('blur', handleViewportChange)
     document.addEventListener('keydown', handleKeyDown, true)
     document.addEventListener('focusin', handleFocusIn, true)
     document.addEventListener('focusout', handleFocusOut, true)
@@ -165,6 +177,9 @@ export default function AppTooltipLayer() {
       document.removeEventListener('pointerdown', handlePointerDown, true)
       document.removeEventListener('pointermove', handlePointerMove, true)
       document.removeEventListener('pointerout', handlePointerOut, true)
+      document.removeEventListener('pointercancel', handleViewportChange, true)
+      window.removeEventListener('blur', handleViewportChange)
+      if (showTimeoutRef.current !== null) window.clearTimeout(showTimeoutRef.current)
       document.removeEventListener('keydown', handleKeyDown, true)
       document.removeEventListener('focusin', handleFocusIn, true)
       document.removeEventListener('focusout', handleFocusOut, true)
@@ -172,6 +187,16 @@ export default function AppTooltipLayer() {
       window.removeEventListener('scroll', handleViewportChange, true)
     }
   }, [hideTooltip, scheduleTooltip])
+
+  useEffect(() => {
+    if (!activeTooltip) return
+    const { trigger, content } = activeTooltip
+    const observer = new MutationObserver(() => {
+      if (!trigger.isConnected || trigger.dataset.appTooltip?.trim() !== content) hideTooltip(trigger)
+    })
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['data-app-tooltip'] })
+    return () => observer.disconnect()
+  }, [activeTooltip, hideTooltip])
 
   useLayoutEffect(() => {
     const tooltip = tooltipRef.current

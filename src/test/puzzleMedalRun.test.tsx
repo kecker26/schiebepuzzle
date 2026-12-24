@@ -87,6 +87,10 @@ function renderPuzzleLeftPanel(overrides: Partial<PuzzleLeftPanelProps> = {}) {
       onToggleHeatmapTargetPath={noop}
       onUndo={noop}
       onRedo={noop}
+      emptyTileLevel="Standard"
+      onEmptyTileLevelChange={noop}
+      focusMode={false}
+      onToggleFocusMode={noop}
       onQuit={noop}
       onOpenHelp={noop}
       actionButtonRefs={createActionButtonRefs()}
@@ -96,6 +100,28 @@ function renderPuzzleLeftPanel(overrides: Partial<PuzzleLeftPanelProps> = {}) {
 }
 
 describe('puzzle round controls', () => {
+  it('erlaubt alle Leerfeldstufen auch ohne aktive Hilfen im Medaillenlauf', () => {
+    const onEmptyTileLevelChange = vi.fn()
+    renderPuzzleLeftPanel({ challengeMode: 'medal', focusMode: true, onEmptyTileLevelChange })
+    fireEvent.click(screen.getByText('Darstellung anpassen'))
+    const select = screen.getByLabelText('Leerfeld') as HTMLSelectElement
+    expect(select.value).toBe('Standard')
+    expect(Array.from(select.options, option => option.value)).toEqual(['Dezent', 'Standard', 'Kontrastreich'])
+    fireEvent.change(select, { target: { value: 'Kontrastreich' } })
+    expect(onEmptyTileLevelChange).toHaveBeenCalledWith('Kontrastreich')
+  })
+
+  it('schaltet die Ansicht unabhängig von den gesperrten Spielhilfen um', () => {
+    const onToggleFocusMode = vi.fn()
+    const onQuit = vi.fn()
+    renderPuzzleLeftPanel({ focusMode: true, onToggleFocusMode, onQuit, challengeMode: 'medal' })
+    const toggle = screen.getByRole('button', { name: 'Fokus beenden' })
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(toggle)
+    expect(onToggleFocusMode).toHaveBeenCalledOnce()
+    expect(onQuit).not.toHaveBeenCalled()
+  })
+
   it('meldet den Übergang einmal und unterdrückt den Hinweis bei Wiederaufnahme', () => {
     vi.useFakeTimers()
     try {

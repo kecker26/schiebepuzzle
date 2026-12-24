@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { useOptionalTheme } from '../../contexts/ThemeContext.tsx'
+import { getRadianceStrength, useOptionalTheme } from '../../contexts/ThemeContext.tsx'
 import { extractLocalImageThemePalette } from '../../services/ImageThemeService.ts'
 import type { ImageThemePalette } from '../../types/index'
 
@@ -11,6 +11,7 @@ export function createUploadImagePaletteStyle(
   if (!palette) return undefined
 
   return {
+    '--theme-radiance-strength': getRadianceStrength(palette),
     '--motif-color': palette.accentSolid,
     '--motif-primary': palette.primaryColor,
     '--motif-glow': palette.glow,

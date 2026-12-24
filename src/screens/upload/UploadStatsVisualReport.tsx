@@ -31,6 +31,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import '../../styles/screens/run-charts.css'
+import { RunCharts, RunInspector, charts, type ChartName } from './RunCharts'
+import { matchGallery, measure, metrics, type Metric } from './runChartData'
 import UploadStatsOverview from './UploadStatsOverview.tsx'
 import CursorTooltipPortal from '../../components/CursorTooltipPortal.tsx'
 import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
@@ -54,6 +57,7 @@ import { formatDifficultyLabel, formatPuzzleSize } from '../../utils/puzzleDiffi
 import UploadStatsComparisonMatrix from './UploadStatsComparisonMatrix.tsx'
 import UploadStatsDifficultyTable from './UploadStatsDifficultyTable.tsx'
 import UploadStatsHistorySection from './UploadStatsHistorySection.tsx'
+import { filterRuns, type RunFilters } from './historyFilters'
 import UploadStatsRunComparison from './UploadStatsRunComparison.tsx'
 import UploadCollectionPickerDialog from './UploadCollectionPickerDialog.tsx'
 import UploadGalleryDetailDialog from './UploadGalleryDetailDialog.tsx'
@@ -91,9 +95,9 @@ import {
 
 export type VisualStatsView = 'overview' | 'history' | 'medals' | 'raw'
 
-type TrendMetric = 'actions' | 'time'
+type TrendMetric = Metric
 
-type HistoryRange = 'recent12' | 'recent30' | 'all'
+type HistoryRange = 'recent12' | 'recent30' | 'recent60' | 'days30' | 'all'
 
 type RawStatsView = 'difficulties' | 'history' | 'matrix'
 
@@ -315,7 +319,7 @@ const VISUAL_STATS_VIEWS: Array<{
   icon: typeof LayoutDashboard
 }> = [
   { id: 'overview', label: 'Dashboard', description: 'Stufen vergleichen und weitere Auswertungen öffnen.', icon: LayoutDashboard },
-  { id: 'history', label: 'Verlauf & Trends', description: 'Zeit und Aktionen als Verlauf und Verteilung vergleichen.', icon: LineChartIcon },
+  { id: 'history', label: 'Diagramme & Trends', description: 'Neun Diagramme zu Leistung, Spielweise und Aktivität.', icon: LineChartIcon },
   { id: 'medals', label: 'Medaillen-Aufstiege', description: 'Challenge-Medaillen und echte Aufstiege pro Motiv anzeigen.', icon: Medal },
   { id: 'raw', label: 'Rohdaten & Details', description: 'Tabellen, Rohdatenansichten und Exporte öffnen.', icon: Table2 },
 ]
@@ -335,19 +339,21 @@ const TREND_METRICS: Array<{
     label: 'Zeit',
     description: 'Laufzeiten über die Zeit, getrennt nach Schwierigkeit.',
   },
+  { id: 'moves', label: 'Netto-Züge', description: 'Züge ohne Korrekturen.' },
+  { id: 'corrections', label: 'Korrekturen', description: 'Zusätzliche Aktionen durch Korrekturen.' },
 ]
 
 const HISTORY_RANGES: Array<{
   id: HistoryRange
   label: string
 }> = [
+  { id: 'days30', label: 'Letzte 30 Tage' },
+  { id: 'recent60', label: 'Letzte 60' },
   { id: 'recent12', label: 'Letzte 12' },
   { id: 'recent30', label: 'Letzte 30' },
   { id: 'all', label: 'Alle Läufe' },
 ]
 
-const TREND_MOVING_AVERAGE_WINDOW = 5
-const TREND_MEDAL_MATCH_WINDOW_MS = 60_000
 const HISTOGRAM_CORE_BUCKET_STEP = 15
 const HISTOGRAM_CORE_SHARE = 0.7
 const HISTOGRAM_TAIL_BUCKET_STEPS = [30, 30, 60, 60, 120, 120, 300, 300, 600, 600, 1200, 1200, 1800, 3600]
@@ -477,6 +483,10 @@ function getHistoryRangeEntries(entries: PuzzleCompletionRecord[], range: Histor
   const sortedEntries = sortCompletionsAscending(entries)
 
   switch (range) {
+    case 'days30':
+      return filterRuns(sortedEntries, { days: '30' }, new Map())
+    case 'recent60':
+      return sortedEntries.slice(-60)
     case 'recent12':
       return sortedEntries.slice(-12)
     case 'recent30':
@@ -971,70 +981,6 @@ function buildFavoriteDifficultyData(
   return data
 }
 
-function getCompletionMedalMatchKey(
-  entry: Pick<PuzzleCompletionRecord | SolvedGalleryEntry, 'config' | 'moves' | 'time' | 'actionMoves' | 'assistanceMode' | 'hasDetailedProfile'>
-): string {
-  return [
-    `${entry.config.rows}x${entry.config.cols}`,
-    entry.moves,
-    entry.time,
-    entry.actionMoves,
-    entry.assistanceMode,
-    entry.hasDetailedProfile ? 'profiled' : 'legacy',
-  ].join('|')
-}
-
-function buildTrendMedalIndex(
-  completionEntries: PuzzleCompletionRecord[],
-  galleryEntries: SolvedGalleryEntry[]
-): Map<string, ChallengeMedal> {
-  const medalEntries = galleryEntries.filter(
-    (entry): entry is SolvedGalleryEntry & { challengeMedal: ChallengeMedal } => Boolean(entry.challengeMedal)
-  )
-
-  if (completionEntries.length === 0 || medalEntries.length === 0) {
-    return new Map()
-  }
-
-  const medalsByGalleryId = new Map(medalEntries.map((entry) => [entry.id, entry.challengeMedal]))
-  const medalsByCompletionId = new Map<string, ChallengeMedal>()
-
-  completionEntries.forEach((entry) => {
-    const directMedal = medalsByGalleryId.get(entry.id)
-    if (directMedal) {
-      medalsByCompletionId.set(entry.id, directMedal)
-      return
-    }
-
-    const entryMatchKey = getCompletionMedalMatchKey(entry)
-    const entryCompletedAt = Date.parse(entry.completedAt)
-    let bestMedal: ChallengeMedal | null = null
-    let bestDistanceMs = Number.POSITIVE_INFINITY
-
-    medalEntries.forEach((galleryEntry) => {
-      if (getCompletionMedalMatchKey(galleryEntry) !== entryMatchKey) return
-
-      const galleryCompletedAt = Date.parse(galleryEntry.completedAt)
-      const distanceMs = Number.isNaN(entryCompletedAt) || Number.isNaN(galleryCompletedAt)
-        ? 0
-        : Math.abs(entryCompletedAt - galleryCompletedAt)
-
-      if (distanceMs > TREND_MEDAL_MATCH_WINDOW_MS) return
-
-      if (distanceMs < bestDistanceMs) {
-        bestMedal = galleryEntry.challengeMedal
-        bestDistanceMs = distanceMs
-      }
-    })
-
-    if (bestMedal) {
-      medalsByCompletionId.set(entry.id, bestMedal)
-    }
-  })
-
-  return medalsByCompletionId
-}
-
 function buildTrendPoints(
   entries: PuzzleCompletionRecord[],
   medalsByCompletionId: Map<string, ChallengeMedal> = new Map()
@@ -1068,6 +1014,8 @@ function getCompletionDifficultyKey(entry: Pick<PuzzleCompletionRecord, 'config'
 
 function getTrendMetricValue(point: TrendPoint, metric: TrendMetric): number | null {
   switch (metric) {
+    case 'moves': return point.moves
+    case 'corrections': return point.corrections
     case 'time':
       return point.time
     case 'actions':
@@ -1076,23 +1024,23 @@ function getTrendMetricValue(point: TrendPoint, metric: TrendMetric): number | n
   }
 }
 
-function buildTrendSeriesChartPoints(points: TrendPoint[], metric: TrendMetric): Record<string, TrendSeriesChartPoint[]> {
+function buildTrendSeriesChartPoints(points: TrendPoint[], metric: TrendMetric, windowSize: number): Record<string, TrendSeriesChartPoint[]> {
   const seriesPoints = points.reduce<Record<string, TrendSeriesChartPoint[]>>((result, point) => {
     const metricValue = getTrendMetricValue(point, metric)
 
     if (metricValue === null) return result
 
     const existingPoints = result[point.difficultyKey] ?? []
-    result[point.difficultyKey] = [
-      ...existingPoints,
+    result[point.difficultyKey] = existingPoints
+    existingPoints.push(
       {
         id: point.id,
         index: point.index,
         value: metricValue,
         movingAverage: null,
         source: point,
-      },
-    ]
+      }
+    )
 
     return result
   }, {})
@@ -1101,9 +1049,9 @@ function buildTrendSeriesChartPoints(points: TrendPoint[], metric: TrendMetric):
     Object.entries(seriesPoints).map(([seriesKey, series]) => [
       seriesKey,
       series.map((point, index) => {
-        if (index + 1 < TREND_MOVING_AVERAGE_WINDOW) return point
+        if (index + 1 < windowSize) return point
 
-        const window = series.slice(index + 1 - TREND_MOVING_AVERAGE_WINDOW, index + 1)
+        const window = series.slice(index + 1 - windowSize, index + 1)
         const movingAverage = window.reduce((sum, windowPoint) => sum + windowPoint.value, 0) / window.length
 
         return { ...point, movingAverage }
@@ -1222,15 +1170,14 @@ function buildHistogramBucketRanges(
 function buildSolveTimeHistogram(
   entries: PuzzleCompletionRecord[],
   visibleSeries: TrendDifficultySeries[],
-  metric: TrendMetric
+  metric: TrendMetric,
+  equalWidths: boolean
 ): SolveTimeHistogramSummary {
   const visibleSeriesMap = new Map(visibleSeries.map((series) => [series.key, series]))
-  const histogramEntries = entries.filter((entry) => (
-    visibleSeriesMap.has(getCompletionDifficultyKey(entry))
-    && (metric === 'time' || entry.hasDetailedProfile)
-    && Number.isFinite(metric === 'time' ? entry.time : entry.actionMoves)
-    && (metric === 'time' ? entry.time : entry.actionMoves) >= 0
-  ))
+  const histogramEntries = entries.filter(entry => {
+    const value = measure(entry, metric)
+    return visibleSeriesMap.has(getCompletionDifficultyKey(entry)) && value !== null && Number.isFinite(value) && value >= 0
+  })
 
   if (histogramEntries.length === 0) {
     return {
@@ -1244,12 +1191,17 @@ function buildSolveTimeHistogram(
     }
   }
 
-  const values = histogramEntries.map((entry) => metric === 'time' ? entry.time : entry.actionMoves)
-  const coreStep = metric === 'time' ? HISTOGRAM_CORE_BUCKET_STEP : getNiceActionBucketStep(values)
+  const values = histogramEntries.map((entry) => measure(entry, metric)!)
+  const baseStep = metric === 'time' ? HISTOGRAM_CORE_BUCKET_STEP : getNiceActionBucketStep(values)
+  const coreStep = equalWidths ? baseStep * Math.max(1, Math.ceil((Math.max(...values) - Math.min(...values)) / (12 * baseStep))) : baseStep
   const tailSteps = metric === 'time'
     ? HISTOGRAM_TAIL_BUCKET_STEPS
     : ACTION_HISTOGRAM_TAIL_STEP_FACTORS.map((factor) => factor * coreStep)
-  const bucketRanges = buildHistogramBucketRanges(values, coreStep, tailSteps)
+  const first = Math.floor(Math.min(...values) / coreStep) * coreStep
+  const bucketRanges = equalWidths
+    ? Array.from({ length: 1 + Math.floor((Math.max(...values) - first) / coreStep) }, (_, i) =>
+      ({ minSeconds: first + i * coreStep, maxSeconds: first + (i + 1) * coreStep }))
+    : buildHistogramBucketRanges(values, coreStep, tailSteps)
   const buckets: SolveTimeHistogramDatum[] = bucketRanges.map(({ minSeconds, maxSeconds }, index) => ({
         id: `solve-${metric}-${index}`,
         label: `${formatHistogramValue(minSeconds, metric)}-${formatHistogramValue(maxSeconds, metric)}`,
@@ -1278,7 +1230,7 @@ function buildSolveTimeHistogram(
   }, new Map())
 
   histogramEntries.forEach((entry) => {
-    const value = metric === 'time' ? entry.time : entry.actionMoves
+    const value = measure(entry, metric)!
     const bucketIndex = buckets.findIndex((bucket, index) => (
       value >= bucket.minSeconds
       && (value < bucket.maxSeconds || index === buckets.length - 1)
@@ -1298,8 +1250,8 @@ function buildSolveTimeHistogram(
     const entriesInBucket = bucketEntries.get(bucket.id) ?? []
     bucket.medianTime = calculateMedian(entriesInBucket.map((entry) => entry.time))
     bucket.averageTime = calculateAverage(entriesInBucket.map((entry) => entry.time))
-    bucket.medianActions = calculateMedian(entriesInBucket.map((entry) => entry.actionMoves))
-    bucket.averageActions = calculateAverage(entriesInBucket.map((entry) => entry.actionMoves))
+    bucket.medianActions = calculateMedian(entriesInBucket.map(entry => measure(entry, metric)!))
+    bucket.averageActions = calculateAverage(entriesInBucket.map(entry => measure(entry, metric)!))
     bucket.averageMoves = calculateAverage(entriesInBucket.map((entry) => entry.moves))
     bucket.cleanCount = entriesInBucket.filter((entry) => (
       entry.hasDetailedProfile && entry.assistanceMode === 'clean'
@@ -1329,7 +1281,7 @@ function buildSolveTimeHistogram(
   const peakBucket = buckets.reduce((peak, bucket) => bucket.total > peak.total ? bucket : peak, buckets[0])
   if (peakBucket) peakBucket.isPeak = true
   const compressedBuckets = buckets.reduce<SolveTimeHistogramDatum[]>((result, bucket) => {
-    if (bucket.total > 0) {
+    if (equalWidths || bucket.total > 0) {
       result.push(bucket)
       return result
     }
@@ -1458,7 +1410,7 @@ function formatTrendDelta(fromValue: number | null, toValue: number | null, metr
   if (metric === 'time') return formatSeriesTimeDelta(delta)
   if (delta === 0) return 'Gleich'
 
-  return `${Math.abs(delta)} Aktionen ${delta < 0 ? 'weniger' : 'mehr'}`
+  return `${Math.abs(delta)} ${metrics[metric]} ${delta < 0 ? 'weniger' : 'mehr'}`
 }
 
 function getTrendAxis({ best, worst }: TrendReferenceStats) {
@@ -1745,7 +1697,7 @@ function renderFavoriteDifficultyChart(data: FavoriteDifficultyDatum[]) {
   )
 }
 
-function renderTrendDot({ cx, cy, r, stroke, payload }: TrendDotProps) {
+function renderTrendDot({ cx, cy, r, stroke, payload }: TrendDotProps, inspect: (index: number) => void) {
   if (typeof cx !== 'number' || typeof cy !== 'number') return null
 
   const medal = payload?.source.challengeMedal ?? null
@@ -1754,7 +1706,7 @@ function renderTrendDot({ cx, cy, r, stroke, payload }: TrendDotProps) {
   const dotColor = stroke ?? 'currentColor'
 
   return (
-    <g className={`stats-trend-dot${medal ? ` has-medal is-${medal}` : ''}`}>
+    <g onClick={() => payload && inspect(payload.index)} className={`stats-trend-dot${medal ? ` has-medal is-${medal}` : ''}`}>
       <circle
         cx={cx}
         cy={cy}
@@ -1767,7 +1719,7 @@ function renderTrendDot({ cx, cy, r, stroke, payload }: TrendDotProps) {
   )
 }
 
-function renderRechartsTooltip({ active, payload }: ChartTooltipProps, metric: TrendMetric) {
+function renderRechartsTooltip({ active, payload }: ChartTooltipProps, metric: TrendMetric, windowSize: number) {
   if (!active || !payload || payload.length === 0) return null
 
   const visiblePayload = payload.filter((item) => typeof item.value === 'number')
@@ -1779,7 +1731,7 @@ function renderRechartsTooltip({ active, payload }: ChartTooltipProps, metric: T
   const activeColor = visiblePayload[0]?.color ?? 'currentColor'
   const primaryMetricRow = metric === 'time'
     ? { label: 'Zeit', value: formatOptionalDuration(point.time) }
-    : { label: 'Aktionen', value: formatOptionalMoves(point.actions) }
+    : { label: metrics[metric], value: formatOptionalMoves(getTrendMetricValue(point, metric)) }
   const secondaryMetricRow = metric === 'time'
     ? { label: 'Aktionen', value: formatOptionalMoves(point.actions) }
     : { label: 'Zeit', value: formatOptionalDuration(point.time) }
@@ -1803,10 +1755,10 @@ function renderRechartsTooltip({ active, payload }: ChartTooltipProps, metric: T
           </span>
           <span>{secondaryMetricRow.label}: {secondaryMetricRow.value}</span>
           {movingAverage !== null ? (
-            <span>5er-Trend: {formatTrendMovingAverage(movingAverage, metric)}</span>
+            <span>{windowSize}er-Trend: {formatTrendMovingAverage(movingAverage, metric)}</span>
           ) : null}
-          <span>Netto-Züge: {formatOptionalMoves(point.moves)}</span>
-          <span>Korrekturen: {formatExtraMoves(point.corrections)}</span>
+          {metric !== 'moves' && <span>Netto-Züge: {formatOptionalMoves(point.moves)}</span>}
+          {metric !== 'corrections' && <span>Korrekturen: {formatExtraMoves(point.corrections)}</span>}
         </div>
         <small>
           {point.hints ?? 0} Hinweise, {point.autoMoves ?? 0} Auto-Züge
@@ -1831,7 +1783,7 @@ function renderSolveTimeHistogramTooltip(
     return (
       <CursorTooltipPortal active>
         <div className="stats-recharts-tooltip stats-histogram-tooltip stats-histogram-gap-tooltip">
-          <strong>Leerer {metric === 'time' ? 'Zeitbereich' : 'Aktionsbereich'}</strong>
+          <strong>Leeres Intervall · {metrics[metric]}</strong>
           <span>{formatHistogramValue(bucket.minSeconds, metric)}-{formatHistogramValue(bucket.maxSeconds, metric)}</span>
           <small>
             {bucket.skippedBucketCount} {bucket.skippedBucketCount === 1 ? 'leeres Intervall wurde' : 'leere Intervalle wurden'} kompakt zusammengefasst.
@@ -1861,7 +1813,7 @@ function renderSolveTimeHistogramTooltip(
           <span>
             Intervallbreite: {metric === 'time'
               ? formatOptionalDuration(bucket.maxSeconds - bucket.minSeconds)
-              : `${bucket.maxSeconds - bucket.minSeconds} Aktionen`}
+              : `${bucket.maxSeconds - bucket.minSeconds} ${metrics[metric]}`}
           </span>
           {bucket.isPeak ? <small className="stats-histogram-tooltip-highlight">Häufigster Bereich</small> : null}
         <div className="stats-recharts-tooltip-list stats-histogram-tooltip-summary">
@@ -1979,8 +1931,16 @@ export default function UploadStatsVisualReport({
   const [trendMetric, setTrendMetric] = useState<TrendMetric>('actions')
   const [trendRange, setTrendRange] = useState<HistoryRange>('all')
   const [histogramMetric, setHistogramMetric] = useState<TrendMetric>('time')
+  const [equalWidths, setEqualWidths] = useState(false)
   const [histogramRange, setHistogramRange] = useState<HistoryRange>('all')
-  const [showHistogram, setShowHistogram] = useState(false)
+  const [chart, setChart] = useState<ChartName>('Verlauf')
+  const [aid, setAid] = useState('')
+  const [windowSize, setWindowSize] = useState(5)
+  const [inspection, setInspection] = useState<PuzzleCompletionRecord[]>([])
+  const [chartFull, setChartFull] = useState(false)
+  const showHistogram = chart === 'Verteilung'
+  const originalChart = showHistogram || chart === 'Verlauf'
+  const chartRange = showHistogram ? histogramRange : trendRange
   const [showMovingAverage, setShowMovingAverage] = useState(true)
   const [referenceLines, setReferenceLines] = useState<Array<keyof TrendReferenceStats>>([])
   const [medalSelection, setMedalSelection] = useState<MedalSelection>({
@@ -2005,21 +1965,16 @@ export default function UploadStatsVisualReport({
     () => difficultyRows.filter((row) => row.solveCount > 0),
     [difficultyRows]
   )
-  const rangedTrendHistory = useMemo(
-    () => getHistoryRangeEntries(completionHistory, trendRange),
-    [completionHistory, trendRange]
-  )
-  const rangedHistogramHistory = useMemo(
-    () => getHistoryRangeEntries(completionHistory, histogramRange),
-    [completionHistory, histogramRange]
-  )
-  const trendMedalsByCompletionId = useMemo(
-    () => buildTrendMedalIndex(completionHistory, gallery?.entries ?? []),
-    [completionHistory, gallery]
-  )
-  const trendPoints = useMemo(
-    () => buildTrendPoints(rangedTrendHistory, trendMedalsByCompletionId),
-    [rangedTrendHistory, trendMedalsByCompletionId]
+  const runGallery = useMemo(() => matchGallery(completionHistory, gallery?.entries ?? []), [completionHistory, gallery])
+  const trendMedalsByCompletionId = useMemo(() => {
+    const medals = new Map<string, ChallengeMedal>()
+    runGallery.forEach((entry, id) => { if (entry.challengeMedal) medals.set(id, entry.challengeMedal) })
+    return medals
+  }, [runGallery])
+  const [filters, setFilters] = useState<RunFilters>({})
+  const matchingRuns = useMemo(
+    () => filterRuns(filteredHistory, filters, trendMedalsByCompletionId),
+    [filteredHistory, filters, trendMedalsByCompletionId]
   )
   const assistanceSummary = useMemo(
     () => getDerivedAssistanceSummary(stats, completionHistory),
@@ -2052,24 +2007,23 @@ export default function UploadStatsVisualReport({
     ? focusedTrendDifficultyKey
     : null
   const focusedTrendSeries = trendSeriesOptions.find((series) => series.key === effectiveFocusedTrendKey) ?? null
+  const chartRuns = useMemo(() => {
+    const level = effectiveFocusedTrendKey
+      ? completionHistory.filter(r => getCompletionDifficultyKey(r) === effectiveFocusedTrendKey)
+      : completionHistory
+    return getHistoryRangeEntries(filterRuns(level, { mode: aid }, trendMedalsByCompletionId), chartRange)
+  }, [completionHistory, effectiveFocusedTrendKey, aid, chartRange, trendMedalsByCompletionId])
   const trendChartPoints = useMemo(
-    () => {
-      if (effectiveFocusedTrendKey === null) return trendPoints
-
-      return buildTrendPoints(
-        rangedTrendHistory.filter((entry) => getCompletionDifficultyKey(entry) === effectiveFocusedTrendKey),
-        trendMedalsByCompletionId
-      )
-    },
-    [effectiveFocusedTrendKey, rangedTrendHistory, trendMedalsByCompletionId, trendPoints]
+    () => buildTrendPoints(chartRuns, trendMedalsByCompletionId),
+    [chartRuns, trendMedalsByCompletionId]
   )
   const trendChartSeries = useMemo(
     () => focusedTrendSeries ? [focusedTrendSeries] : trendSeriesOptions,
     [focusedTrendSeries, trendSeriesOptions]
   )
   const trendSeriesChartPoints = useMemo(
-    () => buildTrendSeriesChartPoints(trendChartPoints, trendMetric),
-    [trendChartPoints, trendMetric]
+    () => buildTrendSeriesChartPoints(trendChartPoints, trendMetric, windowSize),
+    [trendChartPoints, trendMetric, windowSize]
   )
   const trendTicks = useMemo(() => getTrendTicks(trendChartPoints), [trendChartPoints])
   const trendXAxisDomain = useMemo(() => getTrendAxisDomain(trendChartPoints), [trendChartPoints])
@@ -2158,7 +2112,6 @@ export default function UploadStatsVisualReport({
   const lastTrendPoint = trendChartPoints[trendChartPoints.length - 1]
   const lastValue = lastTrendPoint ? getTrendMetricValue(lastTrendPoint, trendMetric) : null
   const chartMetric = showHistogram ? histogramMetric : trendMetric
-  const chartRange = showHistogram ? histogramRange : trendRange
   const compactTrendDelta = trendChartPoints.length >= 2 && trendChartPoints.length <= 3
     ? formatTrendDelta(
       getTrendMetricValue(trendChartPoints[0], trendMetric),
@@ -2168,8 +2121,8 @@ export default function UploadStatsVisualReport({
     : null
   const averageQuality = averageScoreBreakdown?.score ?? null
   const solveTimeHistogram = useMemo(
-    () => buildSolveTimeHistogram(rangedHistogramHistory, trendChartSeries, histogramMetric),
-    [histogramMetric, rangedHistogramHistory, trendChartSeries]
+    () => buildSolveTimeHistogram(chartRuns, trendChartSeries, histogramMetric, equalWidths),
+    [histogramMetric, chartRuns, trendChartSeries, equalWidths]
   )
   const solveTimeHistogramLayout = getHistogramChartLayout(solveTimeHistogram.data.length)
   const solveTimeHistogramTickLabels = useMemo(
@@ -2218,18 +2171,17 @@ export default function UploadStatsVisualReport({
   }
 
   const histogramInfo = [
-    `Hauptbereich: ${histogramMetric === 'time' ? '15-Sekunden-Intervalle' : `${solveTimeHistogram.coreStep ?? '--'}-Aktions-Intervalle`}, danach zunehmend größer`,
-    `${histogramMetric === 'time' ? 'Zeitleiste' : 'Aktionsskala'} bis: ${histogramMetric === 'time'
+    equalWidths ? 'Gleiche Intervalle · ' + formatHistogramValue(solveTimeHistogram.coreStep ?? 0, histogramMetric) :
+    `Hauptbereich: ${histogramMetric === 'time' ? '15-Sekunden-Intervalle' : `${solveTimeHistogram.coreStep ?? '--'}-Intervalle für ${metrics[histogramMetric]}`}, danach zunehmend größer`,
+    `${histogramMetric === 'time' ? 'Zeitleiste' : metrics[histogramMetric]} bis: ${histogramMetric === 'time'
       ? formatOptionalDuration(solveTimeHistogram.axisMaximum) : formatOptionalMoves(solveTimeHistogram.axisMaximum)}`,
     solveTimeHistogram.compressedGapCount > 0
       ? `${solveTimeHistogram.compressedGapCount} ${solveTimeHistogram.compressedGapCount === 1 ? 'Leerlücke' : 'Leerlücken'} durch schmale Balken markiert`
       : '',
   ].filter(Boolean).join(' · ')
   const chartIsEmpty = showHistogram ? solveTimeHistogram.data.length === 0 : visibleTrendValues.length === 0
-  const runCount = showHistogram
-    ? rangedHistogramHistory.filter(entry => trendChartSeries.some(series => series.key === getCompletionDifficultyKey(entry))).length
-    : trendChartPoints.length
-  const missingActions = chartMetric === 'actions' && runCount > 0
+  const runCount = chartRuns.length
+  const missingActions = runCount > 0
   const chartInfo = showHistogram ? `${solveTimeHistogram.total} Werte · ${histogramInfo}` : [
     trendAxisSummary,
     `${trendChartSeries.length} von ${trendSeriesOptions.length} Stufen sichtbar`,
@@ -2243,7 +2195,7 @@ export default function UploadStatsVisualReport({
 
     const stamp = formatExportStamp()
     const csv = rawStatsView === 'history'
-      ? buildHistoryCsv(filteredHistory)
+      ? buildHistoryCsv(matchingRuns)
       : rawStatsView === 'matrix'
         ? buildMatrixCsv(stats, latestCompletion, completionHistory, difficultyRows)
         : buildDifficultyCsv(difficultyRows)
@@ -2282,7 +2234,7 @@ export default function UploadStatsVisualReport({
       favoriteDifficulty,
       fastestDifficulty,
       completionHistory,
-      filteredHistory,
+      filteredHistory: matchingRuns,
       historyFilter,
       difficultyRows,
       rawStatsView,
@@ -2408,7 +2360,9 @@ export default function UploadStatsVisualReport({
               selectedKey={selectedLevel}
               onSelect={setSelectedLevel}
               onHistory={(key) => {
-                setShowHistogram(false)
+                setChart('Verlauf')
+                setAid('')
+                setInspection([])
                 setFocusedTrendDifficultyKey(key)
                 setTrendRange('all')
                 changeView('history')
@@ -2616,26 +2570,45 @@ export default function UploadStatsVisualReport({
           ) : null}
 
           {activeView === 'history' ? (
-            <section className="trend-view" aria-label="Verlauf und Verteilung">
-              <div className="trend-toolbar">
-                <div className="trend-mode" role="group" aria-label="Diagramm wählen" onKeyDown={handleDirectionalFocusNavigation}>
-                  <button type="button" aria-pressed={!showHistogram} onClick={() => setShowHistogram(false)}>
-                    <LineChartIcon aria-hidden="true" />Verlauf
+            <div className="chart-workspace" data-full={chartFull}>
+              <nav className="chart-nav" aria-label="Diagramm wählen" onKeyDown={handleDirectionalFocusNavigation}>
+                {charts.map(([name, Icon]) => (
+                  <button type="button" key={name} aria-pressed={name === chart} onClick={() => {
+                    if (!focusedTrendSeries && ['Fortschritt', 'Rekorde', 'Motive'].includes(name)) {
+                      const mostPlayed = solvedDifficultyRows.reduce<typeof solvedDifficultyRows[number] | undefined>(
+                        (largest, row) => !largest || row.solveCount > largest.solveCount ? row : largest, undefined)
+                      if (mostPlayed) setFocusedTrendDifficultyKey(getStatsDifficultyKey(mostPlayed.option))
+                    }
+                    setChart(name)
+                    setInspection([])
+                  }}>
+                    <Icon aria-hidden="true" />{name}
                   </button>
-                  <button type="button" aria-pressed={showHistogram} onClick={() => setShowHistogram(true)}>
-                    <ChartColumn aria-hidden="true" />Verteilung
-                  </button>
-                </div>
+                ))}
+              </nav>
+            <section className="trend-view" aria-label={chart}>
+              <div className="trend-toolbar" onChange={() => setInspection([])}>
+                {(originalChart || chart === 'Rekorde' || chart === 'Motive') &&
                 <div className="trend-metric" role="group" onKeyDown={handleDirectionalFocusNavigation}
                   aria-label={showHistogram ? 'Verteilungsmetrik wählen' : 'Verlaufsmetrik wählen'}>
                   {TREND_METRICS.map(metric => (
                     <button type="button" key={metric.id} aria-pressed={chartMetric === metric.id}
-                      onClick={() => showHistogram ? setHistogramMetric(metric.id) : setTrendMetric(metric.id)}
+                      onClick={() => {
+                        setInspection([])
+                        if (showHistogram) setHistogramMetric(metric.id)
+                        else setTrendMetric(metric.id)
+                      }}
                       data-app-tooltip={showHistogram ? `Häufigkeit nach ${metric.label} anzeigen.` : metric.description}>
                       {metric.label}
                     </button>
                   ))}
-                </div>
+                </div>}
+                <select className="chart-select" aria-label="Laufart im Diagramm" value={aid} onChange={event => setAid(event.target.value)}>
+                  <option value="">Alle Laufarten</option>
+                  <option value="clean">Ohne Hilfe</option>
+                  <option value="assisted">Mit Hilfe</option>
+                  <option value="legacy">Ohne Laufprofil</option>
+                </select>
                 <label className="trend-period">
                   <select aria-label={showHistogram ? 'Verteilungszeitraum wählen' : 'Verlaufszeitraum wählen'}
                     value={chartRange}
@@ -2648,20 +2621,29 @@ export default function UploadStatsVisualReport({
                   </select>
                   <ChevronDown aria-hidden="true" />
                 </label>
-                {!showHistogram && (
-                  <button type="button" className="trend-average" role="switch" aria-checked={isMovingAverageVisible}
+                {showHistogram && <select className="chart-select" aria-label="Intervallbreite" value={equalWidths ? 'equal' : 'auto'}
+                  onChange={event => setEqualWidths(event.target.value === 'equal')}>
+                  <option value="auto">Automatische Intervalle</option>
+                  <option value="equal">Gleiche Intervalle</option>
+                </select>}
+                {chart === 'Verlauf' && <>
+                  <select className="chart-select" value={windowSize} aria-label="Trendfenster" onChange={e => setWindowSize(Number(e.target.value))}>
+                    {[5, 10, 20].map(n => <option key={n} value={n}>{n} Läufe</option>)}
+                  </select>
+                  <button type="button" className="trend-average" role="switch" aria-label={windowSize + 'er-Trend'} aria-checked={isMovingAverageVisible}
                     disabled={!canShowMovingAverage}
                     onClick={() => setShowMovingAverage(current => !current)}
-                    data-app-tooltip={canShowMovingAverage
-                      ? 'Gleitenden Durchschnitt aus jeweils 5 Läufen derselben Stufe anzeigen.'
-                      : 'Der 5er-Trend braucht mindestens 5 Läufe derselben Stufe im Ausschnitt.'}>
-                    5er-Trend <i aria-hidden="true" />
+                    data-app-tooltip={'Gleitender Durchschnitt ab ' + windowSize + ' Läufen derselben Stufe.'}>
+                    Trend <i aria-hidden="true" />
                   </button>
-                )}
+                </>}
+                <button className="chart-expand" aria-pressed={chartFull} onClick={() => setChartFull(!chartFull)}>
+                  {chartFull ? 'Verkleinern' : 'Vollbild'}
+                </button>
               </div>
 
               <div className="trend-selection">
-                <div className="trend-levels" role="group" aria-label="Schwierigkeitsstufe fokussieren"
+                <div className="trend-levels" onClick={() => setInspection([])} role="group" aria-label="Schwierigkeitsstufe fokussieren"
                   onKeyDown={handleDirectionalFocusNavigation}>
                   <button type="button" aria-pressed={!focusedTrendSeries} onClick={() => setFocusedTrendDifficultyKey(null)}>
                     Alle vergleichen
@@ -2674,18 +2656,25 @@ export default function UploadStatsVisualReport({
                     </button>
                   ))}
                 </div>
-                <span className="trend-count" tabIndex={0} data-app-tooltip={chartInfo} data-app-tooltip-align="end">
+                <span className="chart-run-tools">
+                {chartRuns.length > 0 && <button className="chart-browse" type="button" onClick={() => setInspection(chartRuns)}>Läufe ansehen</button>}
+                <span className="trend-count" tabIndex={0} data-app-tooltip={originalChart ? chartInfo : undefined} data-app-tooltip-align="end">
                   {runCount} {runCount === 1 ? 'Lauf' : 'Läufe'}
-                  <span className="visually-hidden">{chartInfo}</span>
+                  {originalChart && <span className="visually-hidden">{chartInfo}</span>}
+                </span>
                 </span>
               </div>
 
-              {chartIsEmpty ? (
+              {!originalChart ? (
+                <RunCharts key={[chart, aid, chartRange, effectiveFocusedTrendKey].join(':')}
+                  chart={chart} rows={chartRuns} gallery={runGallery} colors={trendSeriesColorMap}
+                  metric={chartMetric} single={Boolean(focusedTrendSeries)} inspect={setInspection} />
+              ) : chartIsEmpty ? (
                 <div className="trend-empty" role="status">
                   <Activity aria-hidden="true" />
                   {missingActions ? (
                     <>
-                      <strong>Für diese Läufe wurden keine Aktionen erfasst.</strong>
+                      <strong>Für diese Läufe wurden keine {metrics[chartMetric]} erfasst.</strong>
                       <span>Wähle „Zeit“, um die Laufzeiten zu sehen.</span>
                     </>
                   ) : (
@@ -2705,8 +2694,9 @@ export default function UploadStatsVisualReport({
                           const seriesColor = trendSeriesColorMap.get(point.difficultyKey)
 
                           return (
-                            <span
+                            <button type="button"
                               key={point.id}
+                              onClick={() => setInspection([chartRuns[point.index - 1]])}
                               className="stats-trend-compact-run"
                               style={{ '--series-color': seriesColor } as CSSProperties}
                             >
@@ -2714,7 +2704,7 @@ export default function UploadStatsVisualReport({
                               <strong>Lauf {point.index}</strong>
                               <span>{point.label}</span>
                               <span>{trendFormatter(metricValue)}</span>
-                            </span>
+                            </button>
                           )
                         })}
                       </div>
@@ -2758,7 +2748,7 @@ export default function UploadStatsVisualReport({
                           tickFormatter={(value) => trendFormatter(typeof value === 'number' ? value : null)}
                         />
                         <Tooltip
-                          content={(props) => renderRechartsTooltip(props, trendMetric)}
+                          content={(props) => renderRechartsTooltip(props, trendMetric, windowSize)}
                           shared={false}
                         />
                         {TREND_REFERENCES.map(({ id, color }) => {
@@ -2776,7 +2766,7 @@ export default function UploadStatsVisualReport({
                             name={line.label}
                             stroke={line.color}
                             strokeWidth={focusedTrendSeries ? 3 : 2}
-                            dot={renderTrendDot}
+                            dot={props => renderTrendDot(props, index => setInspection([chartRuns[index - 1]]))}
                             activeDot={{ r: 6, strokeWidth: 2 }}
                             isAnimationActive={!shouldReduceMotion}
                             animationDuration={520}
@@ -2789,11 +2779,11 @@ export default function UploadStatsVisualReport({
                             type="linear"
                             data={trendSeriesChartPoints[line.key] ?? []}
                             dataKey="movingAverage"
-                            name={`${line.label} 5er-Trend`}
+                            name={`${line.label} ${windowSize}er-Trend`}
                             stroke={line.color}
                             strokeWidth={2.5}
                             strokeDasharray="8 6"
-                            dot={trendSeriesChartPoints[line.key]?.length === TREND_MOVING_AVERAGE_WINDOW ? { r: 4 } : false}
+                            dot={trendSeriesChartPoints[line.key]?.length === windowSize ? { r: 4 } : false}
                             activeDot={{ r: 5, strokeWidth: 2 }}
                             connectNulls={false}
                             legendType="none"
@@ -2805,6 +2795,7 @@ export default function UploadStatsVisualReport({
                         {medalTrendMarkers.map((marker) => (
                           <ReferenceDot
                             key={`trend-medal-${marker.id}-${marker.medal}`}
+                            onClick={() => setInspection([chartRuns[marker.index - 1]])}
                             x={marker.index}
                             y={marker.value}
                             r={7}
@@ -2829,8 +2820,8 @@ export default function UploadStatsVisualReport({
 
                   <div className="trend-key" aria-label="Farblegende Trenddiagramm"
                     style={{ '--series-color': focusedTrendSeries?.color ?? 'var(--start-muted)' } as CSSProperties}>
-                    <span><i />{trendMetric === 'time' ? 'Zeit' : 'Aktionen'}</span>
-                    {isMovingAverageVisible && <span><i />5er-Trend</span>}
+                    <span><i />{metrics[trendMetric]}</span>
+                    {isMovingAverageVisible && <span><i />{windowSize}er-Trend</span>}
                   </div>
                   <div className="trend-summary" aria-label="Referenzlinien wählen" role="group" onKeyDown={handleDirectionalFocusNavigation}>
                     {TREND_REFERENCES.map(({ id, label, color }) => (
@@ -2899,6 +2890,15 @@ export default function UploadStatsVisualReport({
                             dataKey={getHistogramSeriesDataKey(series.key)}
                             name={series.label}
                             stackId="solve-times"
+                            onClick={item => {
+                              const bucket = solveTimeHistogram.data[item.originalDataIndex]
+                              if (!bucket || bucket.isGap) return
+                              setInspection(chartRuns.filter(r => {
+                                const v = measure(r, histogramMetric)
+                                return getCompletionDifficultyKey(r) === series.key && v !== null && v >= bucket.minSeconds &&
+                                  (v < bucket.maxSeconds || item.originalDataIndex === solveTimeHistogram.data.length - 1)
+                              }))
+                            }}
                             fill={series.color}
                             radius={[4, 4, 0, 0]}
                             maxBarSize={solveTimeHistogramLayout.maxBarSize}
@@ -2917,7 +2917,7 @@ export default function UploadStatsVisualReport({
                   </div>
 
                   <div className="trend-summary trend-distribution">
-                    <span>Verteilung der {histogramMetric === 'time' ? 'Lösungszeiten' : 'Aktionen'}</span>
+                    <span>Verteilung der {histogramMetric === 'time' ? 'Lösungszeiten' : metrics[histogramMetric]}</span>
                     <span>Median <strong>{histogramMetric === 'time'
                       ? formatOptionalDuration(solveTimeHistogram.median)
                       : formatOptionalMoves(solveTimeHistogram.median)}</strong></span>
@@ -2925,7 +2925,10 @@ export default function UploadStatsVisualReport({
                   </div>
                 </>
               )}
+              {inspection.length > 0 && <RunInspector key={inspection[0].id + ':' + inspection.length}
+                rows={inspection} gallery={runGallery} close={() => setInspection([])} />}
             </section>
+            </div>
           ) : null}
 
           {activeView === 'medals' ? (
@@ -2966,7 +2969,7 @@ export default function UploadStatsVisualReport({
                     onClick={() => {
                       void handleExportActiveRawCsv()
                     }}
-                    disabled={rawStatsView === 'history' ? filteredHistory.length === 0 : completionHistory.length === 0}
+                    disabled={rawStatsView === 'history' ? matchingRuns.length === 0 : completionHistory.length === 0}
                     busy={isSavingRawExport}
                     busyLabel="Speichere CSV ..."
                     data-app-tooltip="Aktuelle Rohdatenansicht als CSV in statistik-exporte speichern."
@@ -3014,7 +3017,10 @@ export default function UploadStatsVisualReport({
                     <UploadStatsHistorySection
                       isLoadingStats={false}
                       completionHistory={completionHistory}
-                      filteredHistory={filteredHistory}
+                      filteredHistory={matchingRuns}
+                      filters={filters}
+                      onFiltersChange={setFilters}
+                      medals={trendMedalsByCompletionId}
                       historyFilter={historyFilter}
                       historyFilterOptions={historyFilterOptions}
                       standardDifficultyStats={standardDifficultyStats}

@@ -1,0 +1,165 @@
+/* Eigene Farbwerte je Fenster, auch bei Portalen und älteren Bildpaletten. */
+@property --theme-tone {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #21ab93;
+}
+@property --theme-light {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8cebd9;
+}
+
+[data-emotion-theme="on"] :is(.start-screen, .selection-screen, .crop-screen, .saves-screen,
+    .puzzle-screen, .win-overlay, .gallery-detail-overlay, .collection-dialog-overlay,
+    .gallery-challenge-start-overlay, .backup-browser-overlay, .recovery-resume-overlay) {
+  --theme-tone: var(--motif-color, #21ab93);
+  --theme-light: color-mix(in srgb, var(--motif-glow, #8cebd9) 72%, var(--theme-tone));
+  --theme-side: color-mix(in srgb, var(--theme-tone) 68%, #819efa);
+  --power: calc(var(--theme-intensity, .7) * (.65 + var(--theme-radiance-strength)));
+  --wash: color-mix(in srgb, var(--theme-tone) calc(18% * var(--power)), transparent);
+  --sheen: color-mix(in srgb, var(--theme-side) calc(15% * var(--power)), transparent);
+  --halo: color-mix(in srgb, var(--theme-light) calc(58% * var(--power)), transparent);
+  --edge: color-mix(in srgb, var(--theme-tone) calc(62% * var(--power)), var(--start-line, var(--round-line)));
+  --glass: linear-gradient(125deg, var(--wash), transparent 55%, var(--sheen));
+  --sky: radial-gradient(ellipse at 2% 5%, var(--wash), transparent 51%),
+    radial-gradient(ellipse at 99% 94%, var(--sheen), transparent 55%),
+    radial-gradient(ellipse at center, #ffffff0a, transparent 65%);
+  --action-base: color-mix(in srgb, var(--theme-tone) 37%, #052631);
+  --action-end: color-mix(in srgb, var(--theme-side) calc(37% - 14% * var(--theme-intensity)), #102636);
+}
+@supports (color: oklch(from red l c h)) {
+  [data-emotion-theme="on"] :is(.start-screen, .selection-screen, .crop-screen, .saves-screen,
+      .puzzle-screen, .win-overlay, .gallery-detail-overlay, .collection-dialog-overlay,
+      .gallery-challenge-start-overlay, .backup-browser-overlay, .recovery-resume-overlay) {
+    --theme-side: oklch(from var(--theme-tone) l c calc(h + 36));
+    --theme-light: oklch(from var(--motif-glow, var(--theme-tone)) max(.78, l) c h / 1);
+  }
+}
+[data-emotion-theme="on"][data-theme="dark"] :is(.start-screen, .crop-screen, .saves-screen, .win-overlay) {
+  --action-base: color-mix(in srgb, var(--theme-tone) 42%, white);
+  --action-end: color-mix(in srgb, var(--theme-side) calc(42% - 14% * var(--theme-intensity)), white);
+}
+[data-emotion-theme="on"] .stats-screen.saves-screen { --power: calc(.6 * var(--theme-intensity)); }
+[data-emotion-theme="on"] .puzzle-screen.is-focus-mode { --power: calc(.24 * var(--theme-intensity)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-emotion-theme="on"]:not([data-motion="reduced"]) .workspace-window-overlay.saves-screen {
+    transition: --theme-tone 400ms ease, --theme-light 400ms ease, background-color 400ms ease;
+  }
+}
+
+[data-emotion-theme="on"] :is(.start-screen, .upload-screen.selection-screen, .crop-screen,
+    .workspace-window-overlay.saves-screen, .puzzle-screen:not(.is-focus-mode)) {
+  background-image: var(--sky);
+}
+[data-emotion-theme="on"] :is(.start-screen-brand, .saves-topbar, .puzzle-screen:not(.is-focus-mode) .puzzle-gamebar) {
+  background-image: linear-gradient(90deg, transparent, var(--halo) 32%, var(--sheen), transparent), var(--glass);
+  background-size: 100% 2px, 100% 100%;
+  background-position: bottom;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 1px #ffffff18, 0 3px 18px var(--wash);
+}
+
+/* Karten und Auswahl. Die Originalbilder liegen über dem Hintergrund. */
+[data-emotion-theme="on"] :is(.selection-cards .selection-card, .start-screen-progress,
+    .saves-panel .save-details, .gallery-screen .gallery-viewer, .stats-screen .stats-visual-kpi-card,
+    .puzzle-screen:not(.is-focus-mode) .round-panel, .puzzle-screen:not(.is-focus-mode) .round-views,
+    .win-overlay .win-dialog, .gallery-detail-overlay .run-dialog) {
+  background-image: var(--glass);
+  box-shadow: inset 0 1px #ffffff21, 0 8px 26px var(--sheen);
+}
+[data-emotion-theme="on"] :is(.saves-screen .saves-panel .save-choice[aria-pressed="true"],
+    .album-tile[aria-pressed="true"],
+    .crop-container .crop-difficulty-card[aria-checked="true"]) {
+  border-color: var(--edge);
+  background-image: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--edge), 0 0 16px var(--wash);
+}
+[data-emotion-theme="on"] :is(.save-details .save-motif, .gallery-viewer .gallery-open, .win-hero .win-motif) {
+  box-shadow: 0 0 0 1px var(--edge), 0 0 32px var(--halo);
+}
+
+[data-emotion-theme="on"] .gallery-screen .catalog-grid button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 3px var(--theme-light), inset 0 0 12px 3px var(--halo);
+}
+[data-emotion-theme="on"] .saves-screen :is(.catalog-grid .catalog-check,
+    .gallery-tools button[aria-pressed="true"], .catalog-results nav button[aria-current],
+    .saves-panel .saved-games-page-link[aria-current], .chart-nav button[aria-pressed="true"]) {
+  background: var(--action-base);
+  color: var(--start-on-accent);
+}
+
+/* Für beide Modi bleiben die Endpunkte des Verlaufs auf derselben Kontrastseite. */
+[data-emotion-theme="on"] :is(.start-screen .start-screen-button-primary, .crop-container .crop-play,
+    .saves-screen .save-buttons button[data-save-action="load"], .win-dialog .win-primary-btn,
+    .gallery-screen .gallery-actions button[data-gallery-action="details"]):enabled {
+  background: linear-gradient(115deg, var(--action-base), var(--action-end));
+  color: var(--start-on-accent);
+  border-color: transparent;
+  box-shadow: inset 0 1px #ffffff45, 0 5px 16px var(--wash);
+}
+[data-emotion-theme="on"] :is(.start-screen .start-screen-button-primary, .crop-container .crop-play,
+    .saves-screen .save-buttons button[data-save-action="load"], .win-dialog .win-primary-btn,
+    .gallery-screen .gallery-actions button[data-gallery-action="details"]):enabled:hover {
+  box-shadow: inset 0 1px #ffffff85, 0 5px 20px var(--halo);
+}
+
+[data-emotion-theme="on"] :is(.puzzle-screen .puzzle-progress-fill, .puzzle-screen .puzzle-focus-progress-track span,
+    .stats-screen .run-chart-bars button:not([data-rising="true"]) i) {
+  background: linear-gradient(90deg, var(--theme-side), var(--theme-tone) 85%, var(--theme-light));
+  box-shadow: 2px 0 8px var(--halo);
+}
+[data-emotion-theme="on"] :is(.stats-compact-kpi-value, .stats-visual-kpi-card strong,
+    .round-numbers strong, .puzzle-progress-value) {
+  color: var(--start-accent, var(--round-accent));
+}
+[data-emotion-theme="on"] .puzzle-screen:not(.is-focus-mode) .round-panel button.puzzle-pause-toggle:enabled {
+  background: linear-gradient(115deg, var(--action-base), var(--action-end));
+  color: white;
+  box-shadow: inset 0 1px #ffffff45, 0 4px 14px var(--wash);
+}
+[data-emotion-theme="on"] .puzzle-screen:not(.is-focus-mode) .round-panel button.puzzle-pause-toggle:enabled:hover {
+  box-shadow: inset 0 1px #ffffff85, 0 4px 18px var(--halo);
+}
+
+/* Der Rahmen sitzt außerhalb der Zeichenfläche und verändert keine Kachel. */
+[data-emotion-theme="on"] .puzzle-screen .puzzle-board-canvas-stack:not(.is-paused) {
+  box-shadow: 0 0 0 2px #07141b, 0 0 0 5px #304449, 0 0 0 7px #10242b,
+    0 0 26px 6px var(--halo), 0 0 84px 12px var(--wash), 0 16px 38px #03161c59;
+}
+[data-emotion-theme="on"] .puzzle-screen .puzzle-board-canvas-stack:not(.is-paused)::before {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  padding: 2px;
+  border-radius: calc(var(--tile-radius) + 9px);
+  pointer-events: none;
+  background: linear-gradient(125deg, var(--theme-light), var(--theme-tone), var(--theme-side));
+  mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+  mask-composite: exclude;
+  opacity: min(1, .32 + var(--power));
+}
+[data-emotion-theme="on"] .puzzle-screen .puzzle-board-canvas-stack.is-celebrating {
+  filter: none;
+}
+[data-emotion-theme="on"] .puzzle-screen .puzzle-board-canvas-stack.is-celebrating::after {
+  background: none;
+  border-radius: calc(var(--tile-radius) + 14px);
+  animation: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-emotion-theme="on"]:not([data-motion="reduced"]) .puzzle-screen .puzzle-board-canvas-stack.is-celebrating:not(.is-paused)::after {
+    animation: motif-win-pulse 1250ms ease-out both;
+  }
+}
+@keyframes motif-win-pulse {
+  0% { opacity: 0; box-shadow: 0 0 0 var(--halo); }
+  24% { opacity: 1; box-shadow: 0 0 28px 8px var(--halo); }
+  100% { opacity: 0; box-shadow: 0 0 65px 42px var(--halo); }
+}

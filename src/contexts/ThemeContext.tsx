@@ -3,7 +3,26 @@ import type { ImageThemePalette } from '../types/index.ts'
 
 export type ThemeMode = 'light' | 'dark'
 
+export const THEME_INTENSITIES = [
+  { id: 'subtle', label: 'Dezent', percent: 40 },
+  { id: 'balanced', label: 'Harmonisch', percent: 70 },
+  { id: 'vivid', label: 'Leuchtend', percent: 100 },
+] as const
+type ThemeIntensity = typeof THEME_INTENSITIES[number]['id']
+const INTENSITY_KEY = 'puzzle-theme-intensity'
+
+function getStoredIntensity(): ThemeIntensity {
+  try {
+    const stored = localStorage.getItem(INTENSITY_KEY)
+    return THEME_INTENSITIES.find(item => item.id === stored)?.id ?? 'balanced'
+  } catch {
+    return 'balanced'
+  }
+}
+
 interface ThemeState {
+  intensity: ThemeIntensity
+  setIntensity: (value: ThemeIntensity) => void
   mode: ThemeMode
   imagePalette: ImageThemePalette | null
   activeImagePalette: ImageThemePalette
@@ -130,7 +149,7 @@ function getTextOnPrimaryColor(primaryColor: string, primaryHover: string): stri
   return darkContrast > lightContrast ? '#0f172a' : '#ffffff'
 }
 
-function getRadianceStrength(imageTheme: ImageThemePalette): string {
+export function getRadianceStrength(imageTheme: ImageThemePalette): string {
   const baseStrength = RADIANCE_STRENGTH_BY_MOOD[imageTheme.mood] ?? RADIANCE_STRENGTH_BY_MOOD.calm
   const confidenceMultiplier = 0.82 + Math.min(1, Math.max(0, imageTheme.confidence)) * 0.28
   const sourceMultiplier = imageTheme.source === 'fallback' ? 0.78 : 1
@@ -161,6 +180,15 @@ function getStoredEmotionThemeEnabled(): boolean {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
+  const [intensity, setIntensityState] = useState(getStoredIntensity)
+  const setIntensity = useCallback((value: ThemeIntensity) => {
+    setIntensityState(value)
+    try {
+      localStorage.setItem(INTENSITY_KEY, value)
+    } catch {
+      /* Die Auswahl bleibt für diese Sitzung aktiv. */
+    }
+  }, [])
   const [mode, setModeState] = useState<ThemeMode>(getStoredMode)
   const [imagePalette, setImagePaletteState] = useState<ImageThemePalette | null>(null)
   const [emotionThemeEnabled, setEmotionThemeEnabledState] = useState<boolean>(getStoredEmotionThemeEnabled)
@@ -219,6 +247,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement
+    const level = THEME_INTENSITIES.find(item => item.id === intensity)!
+    root.style.setProperty('--theme-intensity', String(level.percent / 100))
     root.setAttribute('data-theme', mode)
     root.setAttribute('data-emotion-theme', emotionThemeEnabled ? 'on' : 'off')
 
@@ -247,11 +277,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       '--text-on-primary',
       getTextOnPrimaryColor(activeImagePalette.primaryColor, activeImagePalette.primaryHover)
     )
-  }, [activeImagePalette, emotionThemeEnabled, imagePalette, mode])
+  }, [activeImagePalette, emotionThemeEnabled, imagePalette, intensity, mode])
 
   return (
     <ThemeContext.Provider value={{
       mode,
+      intensity,
+      setIntensity,
       imagePalette,
       activeImagePalette,
       emotionThemeEnabled,

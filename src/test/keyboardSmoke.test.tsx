@@ -3357,6 +3357,10 @@ describe('keyboard smoke tests', () => {
 
     veryHardFilterButton.focus()
     fireEvent.keyDown(window, { key: 'Tab' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Filter' }))
+    fireEvent.keyDown(window, { key: 'Tab' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Vollbild' }))
+    fireEvent.keyDown(window, { key: 'Tab' })
 
     expect(document.activeElement).toBe(firstSortButton)
     expect(overlay.scrollTop).toBe(176)
@@ -5514,7 +5518,7 @@ describe('keyboard smoke tests', () => {
     expect(autoBadges.every((badge) => !badge.textContent?.includes('0 Auto'))).toBe(true)
   })
 
-  it('paginates the statistics history table with 25 runs per page', async () => {
+  it('keeps the first compact run in view across layout changes and jumps to a page', async () => {
     const completionHistory = Array.from({ length: 26 }, (_, index) => {
       const id = String(index + 1)
       const completedAt = new Date(Date.UTC(2026, 3, 1, 10, index)).toISOString()
@@ -5541,16 +5545,20 @@ describe('keyboard smoke tests', () => {
       </div>
     )
 
-    expect(container.querySelectorAll('.raw-runs tbody tr')).toHaveLength(25)
+    expect(container.querySelectorAll('.raw-runs tbody tr')).toHaveLength(12)
     expect(screen.getByRole('navigation', { name: 'Einzellaufseiten' })).toBeTruthy()
+    expect(screen.getByText('Seite 1 von 3')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Nächste Seite' }))
+    expect(screen.getByText('Seite 2 von 3')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Vollbild' }))
+    await waitFor(() => expect(container.querySelectorAll('.raw-runs tbody tr')).toHaveLength(16))
     expect(screen.getByText('Seite 1 von 2')).toBeTruthy()
-
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Einzellaufseiten' })).getByRole('button', { name: '2' }))
-
-    await waitFor(() => {
-      expect(container.querySelectorAll('.raw-runs tbody tr')).toHaveLength(1)
-    })
-    expect(screen.getByText('Seite 2 von 2')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Kompakt' }))
+    expect(screen.getByText('Seite 2 von 3')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Seitenzahl'), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Los' }))
+    await waitFor(() => expect(container.querySelectorAll('.raw-runs tbody tr')).toHaveLength(2))
+    expect(screen.getByText('Seite 3 von 3')).toBeTruthy()
   })
 
   it('keeps focus on the same statistics sort button after resorting the history table', async () => {
