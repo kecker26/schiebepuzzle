@@ -32,7 +32,7 @@ const DIFFICULTY_COLUMN_HELP = {
   bestMoves: 'Die niedrigste Zahl an Netto-Zügen, also reine Puzzle-Züge ohne Zusatzaktionen.',
   medianTime: 'Der mittlere Zeitwert dieser Stufe. Ausreißer zählen dadurch weniger stark als beim Durchschnitt.',
   medianMoves: 'Der mittlere Wert der Netto-Züge dieser Stufe.',
-  averageExtraMoves: 'Durchschnittliche Korrekturen (Undos): Gesamtaktionen minus Netto-Züge. Nur mit Laufprofilen berechenbar.',
+  averageExtraMoves: 'Durchschnittliche Zusatzaktionen: Gesamtaktionen minus Netto-Züge. Nur mit Laufprofilen berechenbar.',
   lastCompletedAt: 'Der zuletzt gespeicherte Sieg dieser Stufe mit Zeit und Netto-Zügen.',
 }
 
@@ -84,7 +84,7 @@ const SORT_LABELS: Record<DifficultySortKey, string> = {
   bestMoves: 'Wenigste Züge',
   medianTime: 'Medianzeit',
   medianMoves: 'Median-Züge',
-  averageExtraMoves: 'Korrekturen',
+  averageExtraMoves: 'Zusatzaktionen',
   lastCompletedAt: 'Letzter Sieg',
 }
 
@@ -239,7 +239,7 @@ export default function UploadStatsDifficultyTable({
                     <td>{formatOptionalMoves(row.lastMoves)}</td>
                   </tr>
                   <tr title={DIFFICULTY_COLUMN_HELP.averageExtraMoves}>
-                    <th scope="row" colSpan={2}>Korrekturen</th>
+                    <th scope="row" colSpan={2}>Zusatzaktionen</th>
                     <td>{formatExtraMoves(row.averageExtraMoves)}</td>
                   </tr>
                 </tbody>

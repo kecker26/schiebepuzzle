@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { StatsReset } from './StatsControls'
 import { ArrowUp, ChevronLeft, ChevronRight, ExternalLink, Medal } from 'lucide-react'
 import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
 import type { ChallengeMedal } from '../../types/index.ts'
@@ -127,7 +128,7 @@ export default function UploadStatsMedals({ cards, distribution, selection, onCh
 
   return (
     <article className="medal-view" aria-label="Medaillen-Aufstiege">
-      <div className="medal-toolbar">
+      <div className="medal-toolbar stats-filters">
         <div className="medal-filters" role="group" aria-label="Aktuelle beste Medaillen pro Motiv"
           onKeyDown={handleDirectionalFocusNavigation}>
           <button type="button" aria-pressed={filter === 'all'} onClick={() => changeFilter('all')}>
@@ -142,6 +143,7 @@ export default function UploadStatsMedals({ cards, distribution, selection, onCh
             </button>
           ))}
         </div>
+        {filter !== 'all' && <StatsReset onReset={() => changeFilter('all')} />}
         <label><span>Sortierung</span>
           <select aria-label="Medaillen-Motive sortieren" value={sort} onChange={event => onChange({
             ...selection, sort: event.target.value === 'best' ? 'best' : 'recent', page: 1, motifKey: null,
@@ -189,8 +191,7 @@ export default function UploadStatsMedals({ cards, distribution, selection, onCh
           {cards.length === 0 || filter === 'all' ? (
             <><strong>Noch keine Medaillen-Aufstiege vorhanden.</strong><p>Schließe eine Challenge mit einer Medaille ab.</p></>
           ) : (
-            <><p>Keine Motive mit {formatChallengeMedalLabel(filter)} gefunden.</p>
-              <button type="button" onClick={() => changeFilter('all')}>Filter zurücksetzen</button></>
+            <p>Keine Motive mit {formatChallengeMedalLabel(filter)} gefunden.</p>
           )}
         </div>
       )}

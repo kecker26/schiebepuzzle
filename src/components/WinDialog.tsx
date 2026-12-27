@@ -122,7 +122,7 @@ function formatAssistanceBreakdown(run: {
   return [
     formatCount(run.hintCount, 'Hinweis', 'Hinweise'),
     formatCount(run.suggestedMoveCount, 'Auto-Zug', 'Auto-Züge'),
-    `${run.ghostUsageCount}x Ghost (${formatUsageDuration(run.ghostUsageDurationMs)})`,
+    `${run.ghostUsageCount}x Geisterbild (${formatUsageDuration(run.ghostUsageDurationMs)})`,
     `${run.heatmapUsageCount}x Heatmap (${formatUsageDuration(run.heatmapUsageDurationMs)})`,
   ].join(', ')
 }
@@ -237,7 +237,7 @@ export default function WinDialog({
   image,
   config,
   nextDifficultyLabel,
-  completionResult,
+  completionResult, completionStatsError, isRecordingStats, onRetryStats,
   imageTags = [],
   rejectedAiTags = [],
   tagCategoryCatalog = null,
@@ -278,7 +278,7 @@ export default function WinDialog({
   const achievementBadges = [
     completionResult?.isNewBestTime ? 'Bestzeit' : null,
     completionResult?.isNewBestMoves ? 'Zug-Rekord' : null,
-    completionResult?.isNewBestCleanMoves ? 'Clean-Rekord' : null,
+    completionResult?.isNewBestCleanMoves ? 'Rekord ohne Hilfen' : null,
   ].filter((badge): badge is string => badge !== null)
   const challengeMedalLabel = challengeMedal ? formatChallengeMedalLabel(challengeMedal) : null
   const isCleanChallengeRun = challengeTarget ? isChallengeCleanRun(stats) : false
@@ -357,7 +357,7 @@ export default function WinDialog({
   const assistanceComparison = compareAssistance(currentRun, previousRun)
   const visualAidBadges = [
     currentRun.ghostUsageCount > 0
-      ? `Ghost ${currentRun.ghostUsageCount}x / ${formatUsageDuration(currentRun.ghostUsageDurationMs)}`
+      ? `Geisterbild ${currentRun.ghostUsageCount}x / ${formatUsageDuration(currentRun.ghostUsageDurationMs)}`
       : null,
     currentRun.heatmapUsageCount > 0
       ? `Heatmap ${currentRun.heatmapUsageCount}x / ${formatUsageDuration(currentRun.heatmapUsageDurationMs)}`
@@ -389,7 +389,7 @@ export default function WinDialog({
         {
           label: 'Aktueller Lauf - Netto-Züge',
           value: `${currentRun.moves}`,
-          copy: `${currentRun.actionMoves} Aktionen, ${extraMoves} Korrekturen in diesem Lauf.`,
+          copy: `${currentRun.actionMoves} Aktionen, ${extraMoves} Zusatzaktionen in diesem Lauf.`,
           tone: resolveComparisonTone(movesComparison.trend, movesGapComparison.trend),
           badges: [
             createMovesBadge(movesComparison.deltaToPrevious, difficultyLabel),
@@ -516,6 +516,7 @@ export default function WinDialog({
       overlayDecoration={<WinParticleEffect selection={particleSelection} />}
     >
       <div className="win-content">
+        {completionStatsError && <p role="alert">{completionStatsError} <button type="button" disabled={isRecordingStats} onClick={onRetryStats}>Erneut sichern</button></p>}
         <header className="win-hero">
           {image && <img className="win-motif" src={image} alt="" />}
           {challengeMedal && challengeMedal !== 'diamond'
@@ -697,7 +698,10 @@ export default function WinDialog({
           <RotateCw aria-hidden />
           {challengeQualificationResult === 'created-template' && onChallengeFollowUp
             ? 'Jetzt Medaille jagen'
-            : fixedMedals ? 'Startbrett wiederholen' : 'Nochmal spielen'}
+            : fixedMedals ? !isCleanChallengeRun ? 'Ohne Hilfen versuchen'
+              : stats.moves > challengeTarget.moves && stats.time <= challengeTarget.time
+                ? 'Für Gold ' + (stats.moves-challengeTarget.moves) + (stats.moves-challengeTarget.moves === 1 ? ' Zug sparen' : ' Züge sparen')
+                : stats.time > challengeTarget.time && stats.moves <= challengeTarget.moves ? 'Für Gold ' + Math.ceil(stats.time-challengeTarget.time) + ' Sek. sparen' : 'Startbrett wiederholen' : 'Nochmal spielen'}
         </AnimatedButton>
         <p id={keyboardHintId} className="win-actions-hint">
           Tastatur: Tab, Shift+Tab, Pfeile, Pos1 und Ende wechseln zwischen den Aktionen.

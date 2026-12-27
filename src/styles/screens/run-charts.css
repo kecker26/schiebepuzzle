@@ -123,3 +123,9 @@
   .chart-workspace .trend-summary { display: flex; justify-content: space-around; }
   .chart-workspace .trend-summary > span:last-child { margin: 0; }
 }
+
+@media (max-width: 470px) {
+  .chart-workspace .trend-toolbar .trend-metric { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border-radius:14px; padding:2px; }
+  .chart-workspace .trend-toolbar .trend-metric button { min-width:0; font-size:14px; min-height:32px; }
+  .chart-workspace .trend-toolbar .chart-select { max-width:100%; white-space:normal; }
+}

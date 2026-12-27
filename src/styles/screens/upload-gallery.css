@@ -267,3 +267,6 @@
   .gallery-caption { gap: 2px; }
   .gallery-facts { margin-top: .8em; }
 }
+
+.gallery-browser .multi-actions { gap:8px; margin-block:3px; }
+.gallery-browser .multi-actions :is(button,select) { background:var(--start-tint); padding:5px 10px; font-size:15px; border-radius:10px; border:1px solid var(--start-line); max-width:100%; }

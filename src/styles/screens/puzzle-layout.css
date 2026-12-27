@@ -799,3 +799,9 @@
   .empty-tile-marker, .empty-tile-marker * { animation: none !important; transition: none; }
   .empty-tile-marker[data-solved] { opacity: 0; }
 }
+
+.puzzle-screen .puzzle-board-caption.readable-board {
+  width: min(94vw,640px); height:auto; clip-path:none; white-space:normal;
+  background:var(--round-panel,#173147); color:var(--round-ink,#fff);
+  padding:8px; z-index:4; font-size:16px; border-radius:8px; inset:auto auto 0;
+}

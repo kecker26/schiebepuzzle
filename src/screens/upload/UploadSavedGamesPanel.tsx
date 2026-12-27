@@ -1,6 +1,6 @@
 import { needsSaveTitle, type SaveTitleActions } from '../../app/useSaveTitles.ts'
-import { type AriaRole, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from 'react'
-import { ArrowRightLeft, Clock3, LayoutGrid, Play, Sparkles, Trash2 } from 'lucide-react'
+import { type AriaRole, type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowRightLeft, ArrowUpDown, ChevronDown, Clock3, LayoutGrid, Pencil, Pin, PinOff, Play, Search, Sparkles, Trash2 } from 'lucide-react'
 import BusyIndicator from '../../motion/BusyIndicator.tsx'
 import { getSavedGamePreviewUrl } from '../../services/SaveService.ts'
 import type { SavedGameSummary } from '../../types/index'
@@ -32,7 +32,7 @@ const SAVED_GAMES_PER_PAGE = 5
 export default function UploadSavedGamesPanel({
   isLoadingSavedGames,
   saveTitles,
-  savedGames,
+  savedGames: catalog,
   savedGamesCount,
   loadingSaveId,
   deletingSaveId,
@@ -45,6 +45,11 @@ export default function UploadSavedGamesPanel({
   panelRole = 'region',
   primaryActionRef,
 }: UploadSavedGamesPanelProps) {
+  const [pinnedFirst,setPinnedFirst]=useState(true)
+  const [query, setQuery] = useState('')
+  const savedGames = useMemo(() => catalog.filter(s =>
+    (s.name + ' ' + s.config.rows + 'x' + s.config.cols).toLocaleLowerCase('de').includes(query.trim().toLocaleLowerCase('de').replace('×','x')))
+    .sort((a,b) => pinnedFirst ? Number(!!b.pinned) - Number(!!a.pinned) : Date.parse(b.updatedAt)-Date.parse(a.updatedAt)), [catalog, query,pinnedFirst])
   const panelRef = useRef<HTMLDivElement>(null)
   const deleteRef = useRef<HTMLButtonElement>(null)
   const loadRef = useRef<HTMLButtonElement>(null)
@@ -60,7 +65,7 @@ export default function UploadSavedGamesPanel({
   const start = (page - 1) * SAVED_GAMES_PER_PAGE
   const visible = savedGames.slice(start, start + SAVED_GAMES_PER_PAGE)
   const busy = isLoadingSavedGames || isDeletingAllSavedGames || loadingSaveId !== null || deletingSaveId !== null
-  const missing = savedGames.filter(needsSaveTitle)
+  const missing = catalog.filter(needsSaveTitle)
   const available = missing.filter(item => !saveTitles?.pending.has(item.id)).length
   const titlePending = saveTitles?.pending.has(save?.id)
   const levels = new Set(savedGames.map(item => `${item.config.rows}x${item.config.cols}`))
@@ -142,6 +147,16 @@ export default function UploadSavedGamesPanel({
       {isLoadingSavedGames ? (
         <UploadStateNotice icon="" iconName="timer" title="Spielstände werden geladen ..."
           detail="Die zuletzt gesicherten Partien werden gerade eingelesen." role="status" ariaLive="polite" busy />
+      ) : !save && query ? (
+        <div className="saves-browser">
+          <div className="save-tools">
+            <label className="save-search"><Search aria-hidden />
+              <input autoFocus aria-label="Spielstände suchen" value={query} onChange={e => setQuery(e.target.value)} />
+            </label>
+            <button type="button" onClick={() => setQuery('')}>Suche löschen</button>
+          </div>
+          <p role="status">Keine passenden Spielstände.</p>
+        </div>
       ) : !save ? (
         <UploadStateNotice icon="" iconName="folder" title="Keine Spielstände vorhanden."
           detail="Starte auf der Auswahlseite ein neues Puzzle. Dein Fortschritt landet danach automatisch hier im Bereich."
@@ -149,6 +164,31 @@ export default function UploadSavedGamesPanel({
       ) : (
         <>
           <div className="saves-browser">
+            {saveTitles?.edit && <div className="save-tools">
+              <label className="save-search"><Search aria-hidden />
+                <input aria-label="Spielstände suchen" placeholder="Name oder 4x4" value={query} onChange={e => setQuery(e.target.value)} />
+              </label>
+              <label className="save-sort" data-app-tooltip={pinnedFirst ? 'Angeheftet zuerst' : 'Zuletzt gespielt'}>
+                <ArrowUpDown aria-hidden />
+                <select aria-label="Spielstände sortieren" value={pinnedFirst ? 'pins' : 'date'} onChange={e => setPinnedFirst(e.target.value === 'pins')}>
+                  <option value="pins">Angeheftet zuerst</option><option value="date">Zuletzt gespielt</option>
+                </select>
+                <ChevronDown aria-hidden />
+              </label>
+              <span className="save-capacity" data-app-tooltip="Belegte Speicherplätze">{catalog.length}/30</span>
+              <button type="button" aria-pressed={!!save.pinned} aria-label={save.pinned ? 'Lösen' : 'Anheften'}
+                data-app-tooltip={save.pinned
+                  ? 'Lösen – Der Spielstand verliert seinen Vorrang in der Liste und kann bei 30 belegten Plätzen nach Rückfrage ersetzt werden.'
+                  : 'Anheften – Bei „Angeheftet zuerst“ steht der Spielstand oben. Sind alle 30 Plätze belegt, wird er nicht zum Ersetzen vorgeschlagen.'}
+                onClick={() => saveTitles.edit?.(save.id, { pinned: !save.pinned })}>
+                {save.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+                <span>{save.pinned ? 'Lösen' : 'Anheften'}</span>
+              </button>
+              <button type="button" aria-label="Umbenennen" data-app-tooltip="Umbenennen" onClick={() => {
+                const name = window.prompt('Name des Spielstands', save.name)?.trim()
+                if (name) saveTitles.edit?.(save.id, { name })
+              }}><Pencil aria-hidden /><span>Umbenennen</span></button>
+            </div>}
             {saveTitles && (missing.length > 0 || saveTitles.progress || saveTitles.result) && (
               <div className="save-title-batch">
                 <span role="status">{saveTitles.progress ?? saveTitles.result ?? (missing.length === 1 ? '1 Titel fehlt' : `${missing.length} Titel fehlen`)}</span>
@@ -174,7 +214,7 @@ export default function UploadSavedGamesPanel({
               onPageChange={number => select((number - 1) * SAVED_GAMES_PER_PAGE)}
               pageCount={Math.ceil(savedGames.length / SAVED_GAMES_PER_PAGE)} />
             <div className="save-summary">
-              <button type="button" onClick={onDeleteAllRequest} disabled={busy}
+              <button type="button" onClick={onDeleteAllRequest} disabled={busy || !!query}
                 data-app-tooltip="Alle gespeicherten Zwischenstände löschen. Statistik und Galerie bleiben erhalten.">
                 <Trash2 aria-hidden="true" />
                 {isDeletingAllSavedGames ? <BusyIndicator label="Lösche alle ..." /> : 'Alle löschen'}

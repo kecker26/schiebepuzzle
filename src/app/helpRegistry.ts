@@ -171,7 +171,7 @@ const HELP_VIEWS: Record<HelpContext, HelpView> = {
           },
           {
             keys: ['Pfeile'],
-            label: 'Zwischen Fortsetzen, Spiel starten und Beenden wechseln',
+            label: 'Zwischen Spiel starten, Fortsetzen, Meine Ziele, Einstellungen und Beenden wechseln',
           },
           {
             keys: ['Enter'],

@@ -1,11 +1,11 @@
+import { buildCsv,buildHistoryCsv } from './historyCsv'
 import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
-  ArrowLeft,
-  ChartColumn,
+  CalendarDays,
+  Lightbulb,
   ChevronDown,
   Download,
-  Info,
   LayoutDashboard,
   LayoutGrid,
   List,
@@ -13,6 +13,7 @@ import {
   Medal,
   Table2,
 } from 'lucide-react'
+import { StatsHeading, StatsReset } from './StatsControls'
 import {
   Bar,
   BarChart,
@@ -34,6 +35,8 @@ import {
 import '../../styles/screens/run-charts.css'
 import { RunCharts, RunInspector, charts, type ChartName } from './RunCharts'
 import { matchGallery, measure, metrics, type Metric } from './runChartData'
+import PuzzleBalance from './PuzzleBalance'
+import { allRuns, selectBalance } from './balanceData'
 import UploadStatsOverview from './UploadStatsOverview.tsx'
 import CursorTooltipPortal from '../../components/CursorTooltipPortal.tsx'
 import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
@@ -87,7 +90,6 @@ import {
   formatOptionalDuration,
   formatOptionalMoves,
   formatPercent,
-  formatTime,
   formatSeriesTimeDelta,
   getCompletionExtraMoves,
   getStatsDifficultyKey,
@@ -139,16 +141,6 @@ interface UploadStatsVisualReportProps {
   onRetryGalleryTagging?: (entryId: string) => Promise<void>
   onCreateCollection?: (name: string, imageIds: string[], description?: string) => Promise<void>
   onAddCollectionImages?: (collectionId: string, imageIds: string[]) => Promise<void>
-}
-
-interface KpiCard {
-  id: string
-  label: string
-  value: string
-  detail: string
-  helpText: string
-  springValue?: number | null
-  springFormatter?: (value: number) => string
 }
 
 interface ScoreBreakdown {
@@ -339,8 +331,8 @@ const TREND_METRICS: Array<{
     label: 'Zeit',
     description: 'Laufzeiten über die Zeit, getrennt nach Schwierigkeit.',
   },
-  { id: 'moves', label: 'Netto-Züge', description: 'Züge ohne Korrekturen.' },
-  { id: 'corrections', label: 'Korrekturen', description: 'Zusätzliche Aktionen durch Korrekturen.' },
+  { id: 'moves', label: 'Netto-Züge', description: 'Züge ohne Zusatzaktionen.' },
+  { id: 'corrections', label: 'Zusatzaktionen', description: 'Zusätzliche Aktionen über die Netto-Züge hinaus.' },
 ]
 
 const HISTORY_RANGES: Array<{
@@ -534,20 +526,6 @@ function formatExportStamp(date = new Date()): string {
   return date.toISOString().replace(/[:.]/g, '-').replace('T', '_').replace('Z', '')
 }
 
-function escapeCsvCell(value: string | number | boolean | null | undefined): string {
-  if (value === null || value === undefined) return ''
-
-  const text = String(value)
-  return /[";\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-function buildCsv(headers: string[], rows: Array<Array<string | number | boolean | null | undefined>>): string {
-  return [
-    headers.map(escapeCsvCell).join(';'),
-    ...rows.map((row) => row.map(escapeCsvCell).join(';')),
-  ].join('\r\n')
-}
-
 function getMaximum(values: number[]): number | null {
   if (values.length === 0) return null
   return values.reduce((maximum, current) => (current > maximum ? current : maximum), values[0])
@@ -562,8 +540,8 @@ function buildDifficultyCsv(difficultyRows: DifficultyReportRow[]): string {
       'Ohne Hilfe',
       'Unterstützt',
       'Auto-Zug',
-      'Legacy',
-      'Clean %',
+      'Ohne Profil',
+      'Ohne Hilfen %',
       'Datenqualität %',
       'Bestzeit',
       'Langsamste Zeit',
@@ -571,7 +549,7 @@ function buildDifficultyCsv(difficultyRows: DifficultyReportRow[]): string {
       'Meiste Netto-Züge',
       'Medianzeit',
       'Median-Züge',
-      'Korrekturen Schnitt',
+      'Zusatzaktionen Schnitt',
       'Letzter Sieg',
       'Letzte Zeit',
       'Letzte Netto-Züge',
@@ -597,48 +575,7 @@ function buildDifficultyCsv(difficultyRows: DifficultyReportRow[]): string {
       row.lastCompletedAt ? formatDate(row.lastCompletedAt) : '',
       formatOptionalDuration(row.lastTime),
       formatOptionalMoves(row.lastMoves),
-      row.lastHasDetailedProfile ? formatAssistanceModeLabel(row.lastAssistanceMode) : row.solveCount > 0 ? 'Legacy' : '',
-    ])
-  )
-}
-
-function buildHistoryCsv(entries: PuzzleCompletionRecord[]): string {
-  const sortedEntries = [...entries].sort((left, right) => getCompletionTimestamp(right) - getCompletionTimestamp(left))
-
-  return buildCsv(
-    [
-      'Datum',
-      'Stufe',
-      'Raster',
-      'Zeit',
-      'Netto-Züge',
-      'Aktionen',
-      'Korrekturen',
-      'Laufart',
-      'Hinweise',
-      'Auto-Züge',
-      'Ghost-Aktivierungen',
-      'Ghost-Sekunden',
-      'Heatmap-Aktivierungen',
-      'Heatmap-Sekunden',
-      'Laufprofil',
-    ],
-    sortedEntries.map((entry) => [
-      formatDate(entry.completedAt),
-      formatDifficultyLabel(entry.config),
-      `${entry.config.rows}x${entry.config.cols}`,
-      formatTime(entry.time),
-      entry.moves,
-      entry.hasDetailedProfile ? entry.actionMoves : '',
-      entry.hasDetailedProfile ? getCompletionExtraMoves(entry) : '',
-      entry.hasDetailedProfile ? formatAssistanceModeLabel(entry.assistanceMode) : 'Legacy',
-      entry.hasDetailedProfile ? entry.hintCount : '',
-      entry.hasDetailedProfile ? entry.suggestedMoveCount : '',
-      entry.hasDetailedProfile ? (entry.ghostUsageCount ?? 0) : '',
-      entry.hasDetailedProfile ? Math.round((entry.ghostUsageDurationMs ?? 0) / 1000) : '',
-      entry.hasDetailedProfile ? (entry.heatmapUsageCount ?? 0) : '',
-      entry.hasDetailedProfile ? Math.round((entry.heatmapUsageDurationMs ?? 0) / 1000) : '',
-      entry.hasDetailedProfile ? 'ja' : 'nein',
+      row.lastHasDetailedProfile ? formatAssistanceModeLabel(row.lastAssistanceMode) : row.solveCount > 0 ? 'Ohne Profil' : '',
     ])
   )
 }
@@ -700,7 +637,7 @@ function buildMatrixCsv(
     ['Meiste Netto-Züge', ...columns.map((column) => formatOptionalMoves(column.worstMoves))],
     ['Medianzeit', ...columns.map((column) => formatOptionalDuration(column.medianTime))],
     ['Median-Züge', ...columns.map((column) => formatOptionalMoves(column.medianMoves))],
-    ['Korrekturen', ...columns.map((column) => formatExtraMoves(column.averageExtraMoves))],
+    ['Zusatzaktionen', ...columns.map((column) => formatExtraMoves(column.averageExtraMoves))],
     ['Datenqualität', ...columns.map((column) => formatPercent(column.profileCoverage))],
     ['Letzter Sieg', ...columns.map((column) => column.lastCompletedAt ? formatDate(column.lastCompletedAt) : '')],
   ]
@@ -845,10 +782,10 @@ function buildScoreBreakdownData(breakdown: ScoreBreakdown | null): ScoreBreakdo
     },
     {
       key: 'corrections',
-      label: 'Korrekturen',
+      label: 'Zusatzaktionen',
       value: breakdown.correctionPenalty,
       displayValue: formatPenaltyValue(breakdown.correctionPenalty),
-      detail: `${formatAverageCount(breakdown.corrections)} Korrekturen, 4 Punkte Abzug je Korrektur, maximal 48.`,
+      detail: `${formatAverageCount(breakdown.corrections)} Zusatzaktionen, 4 Punkte Abzug je Korrektur, maximal 48.`,
       color: SCORE_BREAKDOWN_COLORS.corrections,
     },
     {
@@ -904,7 +841,7 @@ function buildAverageScoreBreakdownData(
       case 'corrections':
         return {
           ...datum,
-          detail: `${totalCorrections} Korrekturen bei ${totalActionMoves} Aktionen insgesamt (${formatShare(totalCorrections, totalActionMoves)}). Im Schnitt ${formatAverageCount(breakdown.corrections)} pro Lauf.`,
+          detail: `${totalCorrections} Zusatzaktionen bei ${totalActionMoves} Aktionen insgesamt (${formatShare(totalCorrections, totalActionMoves)}). Im Schnitt ${formatAverageCount(breakdown.corrections)} pro Lauf.`,
         }
       case 'hints':
         return {
@@ -1002,7 +939,7 @@ function buildTrendPoints(
       quality: calculateQualityScore(entry),
       hints: entry.hasDetailedProfile ? entry.hintCount : null,
       autoMoves: entry.hasDetailedProfile ? entry.suggestedMoveCount : null,
-      runType: entry.hasDetailedProfile ? formatAssistanceModeLabel(entry.assistanceMode) : 'Legacy',
+      runType: entry.hasDetailedProfile ? formatAssistanceModeLabel(entry.assistanceMode) : 'Ohne Profil',
       challengeMedal: medalsByCompletionId.get(entry.id) ?? null,
     }
   })
@@ -1426,133 +1363,13 @@ function getTrendAxis({ best, worst }: TrendReferenceStats) {
   return { domain: [start, end], ticks }
 }
 
-function buildKpiCards(
-  stats: PuzzleStats | null,
-  latestCompletion: PuzzleCompletionRecord | null,
-  assistanceSummary: AssistanceSummary,
-  completionHistory: PuzzleCompletionRecord[]
-): KpiCard[] {
-  const profiledHistory = completionHistory.filter((entry) => entry.hasDetailedProfile)
-  const averageActionMoves = calculateAverage(profiledHistory.map((entry) => entry.actionMoves))
-  const averageCorrections = calculateAverageValue(profiledHistory.map((entry) => getCompletionExtraMoves(entry)))
-  const ghostRuns = profiledHistory.filter((entry) => (entry.ghostUsageCount ?? 0) > 0)
-  const totalGhostSeconds = Math.round(
-    profiledHistory.reduce((sum, entry) => sum + (entry.ghostUsageDurationMs ?? 0), 0) / 1000
-  )
-  const heatmapRuns = profiledHistory.filter((entry) => (entry.heatmapUsageCount ?? 0) > 0)
-  const totalHeatmapSeconds = Math.round(
-    profiledHistory.reduce((sum, entry) => sum + (entry.heatmapUsageDurationMs ?? 0), 0) / 1000
-  )
-
-  return [
-    {
-      id: 'games',
-      label: 'Spiele',
-      value: `${stats?.totalSolved ?? 0}`,
-      detail: `${stats?.activeDays ?? 0} aktive Tage`,
-      helpText: 'Anzahl aller abgeschlossenen und gespeicherten Puzzle-Siege. Aktive Tage zählen Kalendertage mit mindestens einem Sieg.',
-      springValue: stats?.totalSolved ?? 0,
-    },
-    {
-      id: 'success-rate',
-      label: 'Erfolgsrate',
-      value: (stats?.totalSolved ?? 0) > 0 ? '100%' : '--',
-      detail: 'Statistik erfasst abgeschlossene Siege.',
-      helpText: 'Aktuell werden nur gelöste Läufe in den Stats gespeichert. Abgebrochene oder nicht gespeicherte Versuche zählen deshalb nicht in diese Quote.',
-      springValue: (stats?.totalSolved ?? 0) > 0 ? 100 : null,
-      springFormatter: (value) => `${Math.round(value)}%`,
-    },
-    {
-      id: 'best-time',
-      label: 'Beste Zeit',
-      value: formatOptionalDuration(stats?.bestTime ?? null),
-      detail: latestCompletion ? `Zuletzt ${formatDifficultyLabel(latestCompletion.config)}` : 'Noch kein Lauf',
-      helpText: 'Schnellste gespeicherte Lösungszeit über alle Puzzle-Stufen hinweg. Der Zusatz zeigt die Stufe des letzten Siegs.',
-      springValue: stats?.bestTime ?? null,
-      springFormatter: (value) => formatOptionalDuration(Math.round(value)),
-    },
-    {
-      id: 'average-actions',
-      label: 'Durchschn. Aktionen',
-      value: averageActionMoves === null ? '--' : `${averageActionMoves}`,
-      detail: `${formatPercent(assistanceSummary.profileCoverage)} Datenqualität`,
-      helpText: 'Durchschnitt der gespeicherten Gesamtaktionen in Läufen mit vollem Laufprofil. Aktionen enthalten auch Korrekturen und wiederholte Schritte.',
-      springValue: averageActionMoves,
-    },
-    {
-      id: 'average-corrections',
-      label: 'Durchschn. Korrekturen (Undos)',
-      value: formatAverageCount(averageCorrections),
-      detail: 'Aktionen minus Netto-Züge.',
-      helpText: 'Durchschnittliche Differenz aus Gesamtaktionen und Netto-Zügen. Sie zeigt, wie viele zusätzliche Korrekturschritte ein Lauf typischerweise enthält.',
-      springValue: averageCorrections,
-      springFormatter: formatAverageCount,
-    },
-    {
-      id: 'clean-rate',
-      label: 'Clean-Quote',
-      value: formatPercent(assistanceSummary.cleanRate),
-      detail: `${assistanceSummary.cleanSolvedCount} clean gelöst`,
-      helpText: 'Anteil der abgeschlossenen Läufe ohne Hilfen (Hinweise, Ghost, Heatmap, Auto-Züge oder Solver-Unterstützung). Ältere Läufe ohne Detailprofil können als Legacy erscheinen.',
-      springValue: assistanceSummary.cleanRate,
-      springFormatter: (value) => formatPercent(Math.round(value)),
-    },
-    {
-      id: 'ghost-usage',
-      label: 'Ghost-Nutzung',
-      value: `${ghostRuns.length}`,
-      detail: `${totalGhostSeconds}s Geisterbild`,
-      helpText: 'Läufe mit aktivierter Geisteransicht und aufsummierte sichtbare Dauer. Dies wird separat von Hinweisen und Auto-Zügen erfasst.',
-      springValue: ghostRuns.length,
-    },
-    {
-      id: 'heatmap-usage',
-      label: 'Heatmap-Nutzung',
-      value: `${heatmapRuns.length}`,
-      detail: `${totalHeatmapSeconds}s Heatmap`,
-      helpText: 'Läufe mit aktivierter Heatmap und aufsummierte sichtbare Dauer. Dies wird separat von Hinweisen und Auto-Zügen erfasst.',
-      springValue: heatmapRuns.length,
-    },
-  ]
-}
-
 function buildDonutSegments(assistanceSummary: AssistanceSummary): DonutSegment[] {
   return [
-    { key: 'clean', label: 'Clean', value: assistanceSummary.cleanSolvedCount, color: ASSISTANCE_COLORS.clean },
+    { key: 'clean', label: 'Ohne Hilfen', value: assistanceSummary.cleanSolvedCount, color: ASSISTANCE_COLORS.clean },
     { key: 'hinted', label: 'Mit Hilfen', value: assistanceSummary.hintedSolvedCount, color: ASSISTANCE_COLORS.hinted },
     { key: 'auto', label: 'Auto/Solver', value: assistanceSummary.autoAssistedSolvedCount, color: ASSISTANCE_COLORS.auto },
-    { key: 'legacy', label: 'Legacy', value: assistanceSummary.legacySolvedCount, color: ASSISTANCE_COLORS.legacy },
+    { key: 'legacy', label: 'Ohne Profil', value: assistanceSummary.legacySolvedCount, color: ASSISTANCE_COLORS.legacy },
   ].filter((segment) => segment.value > 0)
-}
-
-function renderKpiCards(cards: KpiCard[]) {
-  return (
-    <div className="stats-visual-kpi-grid">
-      {cards.map((card) => (
-        <article
-          key={card.id}
-          className="stats-report-card stats-visual-kpi-card"
-          tabIndex={0}
-          data-app-tooltip={card.helpText}
-        >
-          <span className="stats-kpi-label-row">
-            <span className="saved-games-kicker">{card.label}</span>
-            <Info className="stats-kpi-help-icon" aria-hidden="true" />
-          </span>
-          <strong className="stats-report-card-value">
-            <SpringNumber
-              value={card.springValue}
-              from={0}
-              durationMs={1700}
-              fallback={card.value}
-              formatter={card.springFormatter}
-            />
-          </strong>
-          <p className="stats-report-card-copy">{card.detail}</p>
-        </article>
-      ))}
-    </div>
-  )
 }
 
 function renderScoreBreakdownChart(data: ScoreBreakdownDatum[], label: string) {
@@ -1758,7 +1575,7 @@ function renderRechartsTooltip({ active, payload }: ChartTooltipProps, metric: T
             <span>{windowSize}er-Trend: {formatTrendMovingAverage(movingAverage, metric)}</span>
           ) : null}
           {metric !== 'moves' && <span>Netto-Züge: {formatOptionalMoves(point.moves)}</span>}
-          {metric !== 'corrections' && <span>Korrekturen: {formatExtraMoves(point.corrections)}</span>}
+          {metric !== 'corrections' && <span>Zusatzaktionen: {formatExtraMoves(point.corrections)}</span>}
         </div>
         <small>
           {point.hints ?? 0} Hinweise, {point.autoMoves ?? 0} Auto-Züge
@@ -1831,7 +1648,7 @@ function renderSolveTimeHistogramTooltip(
           <span>Durchschn. Netto-Züge: {formatOptionalMoves(bucket.averageMoves)}</span>
           <span>
             Laufarten: {bucket.cleanCount} clean · {bucket.assistedCount} unterstützt
-            {legacyCount > 0 ? ` · ${legacyCount} Legacy` : ''}
+            {legacyCount > 0 ? ` · ${legacyCount} Ohne Profil` : ''}
           </span>
         </div>
         <div className="stats-recharts-tooltip-list">
@@ -1919,6 +1736,9 @@ export default function UploadStatsVisualReport({
     latestCompletion ? getStatsDifficultyKey(latestCompletion.config) : null
   )
   const [analysis, setAnalysis] = useState<'metrics' | 'charts' | null>(null)
+  const [balanceFilter, setBalanceFilter] = useState(allRuns)
+  const [useBalance,setUseBalance] = useState(false)
+  const chartHistory = useMemo(()=> useBalance ? selectBalance(completionHistory,balanceFilter).rows : completionHistory,[completionHistory,balanceFilter,useBalance])
   const analysisBackRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (analysis) {
@@ -2009,10 +1829,10 @@ export default function UploadStatsVisualReport({
   const focusedTrendSeries = trendSeriesOptions.find((series) => series.key === effectiveFocusedTrendKey) ?? null
   const chartRuns = useMemo(() => {
     const level = effectiveFocusedTrendKey
-      ? completionHistory.filter(r => getCompletionDifficultyKey(r) === effectiveFocusedTrendKey)
-      : completionHistory
+      ? chartHistory.filter(r => getCompletionDifficultyKey(r) === effectiveFocusedTrendKey)
+      : chartHistory
     return getHistoryRangeEntries(filterRuns(level, { mode: aid }, trendMedalsByCompletionId), chartRange)
-  }, [completionHistory, effectiveFocusedTrendKey, aid, chartRange, trendMedalsByCompletionId])
+  }, [chartHistory, effectiveFocusedTrendKey, aid, chartRange, trendMedalsByCompletionId])
   const trendChartPoints = useMemo(
     () => buildTrendPoints(chartRuns, trendMedalsByCompletionId),
     [chartRuns, trendMedalsByCompletionId]
@@ -2043,10 +1863,6 @@ export default function UploadStatsVisualReport({
   const selectedAssistanceSummary = useMemo(
     () => getDerivedAssistanceSummary(null, selectedDifficultyEntries),
     [selectedDifficultyEntries]
-  )
-  const kpiCards = useMemo(
-    () => buildKpiCards(stats, latestCompletion, assistanceSummary, completionHistory),
-    [assistanceSummary, completionHistory, latestCompletion, stats]
   )
   const donutSegments = useMemo(() => buildDonutSegments(selectedAssistanceSummary), [selectedAssistanceSummary])
   const medalDistribution = useMemo(
@@ -2137,7 +1953,8 @@ export default function UploadStatsVisualReport({
     if (trendSeriesOptions.length === 0) return null
 
     return (
-      <div className="stats-visual-series-legend" aria-label="Schwierigkeiten filtern" onKeyDown={handleDirectionalFocusNavigation}>
+      <div className="stats-visual-series-legend stats-filters" role="group" aria-label="Schwierigkeiten filtern" onKeyDown={handleDirectionalFocusNavigation}>
+        <LayoutGrid aria-hidden /> Laufarten und Laufanalyse
         <AnimatedChipButton
           className={`dashboard-filter-chip stats-visual-series-chip${effectiveOverviewDifficultyKey === null ? ' is-active' : ''}`}
           onClick={() => setOverviewDifficultyKey(null)}
@@ -2166,6 +1983,7 @@ export default function UploadStatsVisualReport({
             </AnimatedChipButton>
           )
         })}
+        {effectiveOverviewDifficultyKey && <StatsReset onReset={() => setOverviewDifficultyKey(null)} />}
       </div>
     )
   }
@@ -2363,6 +2181,7 @@ export default function UploadStatsVisualReport({
                 setChart('Verlauf')
                 setAid('')
                 setInspection([])
+                setUseBalance(false)
                 setFocusedTrendDifficultyKey(key)
                 setTrendRange('all')
                 changeView('history')
@@ -2378,22 +2197,19 @@ export default function UploadStatsVisualReport({
             />
           ) : null}
           {activeView === 'overview' && analysis === 'metrics' ? (
-            <>
-              <button type="button" ref={analysisBackRef} className="stats-analysis-back" onClick={() => changeView('overview')}>
-                <ArrowLeft aria-hidden="true" />Zurück zum Stufenvergleich
-              </button>
-              {summary}
-              {renderKpiCards(kpiCards)}
-              <button type="button" className="stats-analysis-back" onClick={() => setAnalysis('charts')}>
-                <ChartColumn aria-hidden="true" />Diagramme und Verteilungen
-              </button>
-            </>
+            <PuzzleBalance replay={onReplayGalleryEntry} history={completionHistory} gallery={runGallery}
+              transfer={()=>{
+                setChart('Verlauf'); setUseBalance(true); setInspection([]); setAid(''); setTrendRange('all')
+                setHistogramRange('all'); setFocusedTrendDifficultyKey(balanceFilter.level || null); changeView('history')
+              }}
+              totalSolved={stats?.totalSolved} filter={balanceFilter} onFilter={setBalanceFilter}
+              backRef={analysisBackRef} onBack={() => changeView('overview')} onCharts={() => setAnalysis('charts')} />
           ) : null}
           {activeView === 'overview' && analysis === 'charts' ? (
             <>
-              <button type="button" ref={analysisBackRef} className="stats-analysis-back" onClick={() => setAnalysis('metrics')}>
-                <ArrowLeft aria-hidden="true" />Zurück zu den Kennzahlen
-              </button>
+              <StatsHeading title="Diagramme und Verteilungen" back="Zurück zu den Kennzahlen"
+                backRef={analysisBackRef} onBack={() => setAnalysis('metrics')} />
+              {renderDifficultyFilterControls()}
               {summary}
               <div className="stats-visual-dashboard-grid">
                 <article className="stats-report-card stats-visual-donut-card">
@@ -2409,7 +2225,7 @@ export default function UploadStatsVisualReport({
                       />
                     </strong>
                     <p className="stats-report-card-copy">
-                      Clean-Quote nach Laufprofilen und sichtbaren Schwierigkeitsstufen. Legacy-Läufe bleiben sichtbar, werden aber nicht umgerechnet.
+                      Anteil ohne Hilfen nach Laufprofilen und sichtbaren Schwierigkeitsstufen. Ohne Profil-Läufe bleiben sichtbar, werden aber nicht umgerechnet.
                     </p>
                   </div>
                   {donutSegments.length === 0 ? (
@@ -2440,7 +2256,6 @@ export default function UploadStatsVisualReport({
                       </ResponsiveContainer>
                     </div>
                   )}
-                  {renderDifficultyFilterControls()}
                 </article>
 
                 <article className="stats-report-card stats-visual-donut-card stats-visual-medal-card">
@@ -2558,6 +2373,12 @@ export default function UploadStatsVisualReport({
               {latestCompletion ? (
                 <div className="stats-visual-latest-run">
                   <UploadStatsRunComparison
+                    replay={onReplayGalleryEntry}
+                    detail={id=>{
+                      const group=galleryDisplayEntries.find(g=>g.allEntries.some(e=>e.id===id))
+                      if(group) handleOpenMedalDetail(group.motifId,id)
+                    }}
+                    gallery={runGallery}
                     stats={stats}
                     latestCompletion={latestCompletion}
                     completionHistory={completionHistory}
@@ -2587,7 +2408,13 @@ export default function UploadStatsVisualReport({
                 ))}
               </nav>
             <section className="trend-view" aria-label={chart}>
+              <div className="trend-controls stats-filters">
               <div className="trend-toolbar" onChange={() => setInspection([])}>
+                {(useBalance || balanceFilter.level || balanceFilter.clean || balanceFilter.period !== allRuns.period) && <button type="button" aria-pressed={useBalance} className="chart-select" onClick={()=>{
+                  setInspection([]); setAid(''); setTrendRange('all'); setHistogramRange('all'); setFocusedTrendDifficultyKey(null); setUseBalance(!useBalance)
+                }} title="Gilt für Diagramme. Medaillen und Gesamtsummen bleiben global.">
+                  {useBalance?'Bilanzfilter entfernen':'Auswahl übernehmen'} · {balanceFilter.level || 'Alle Stufen'} · {balanceFilter.period}{balanceFilter.clean?' · Ohne Hilfen':''}
+                </button>}
                 {(originalChart || chart === 'Rekorde' || chart === 'Motive') &&
                 <div className="trend-metric" role="group" onKeyDown={handleDirectionalFocusNavigation}
                   aria-label={showHistogram ? 'Verteilungsmetrik wählen' : 'Verlaufsmetrik wählen'}>
@@ -2603,14 +2430,15 @@ export default function UploadStatsVisualReport({
                     </button>
                   ))}
                 </div>}
-                <select className="chart-select" aria-label="Laufart im Diagramm" value={aid} onChange={event => setAid(event.target.value)}>
+                <label className="stats-field"><Lightbulb aria-hidden />
+                <select className="chart-select" data-filtered={!!aid} aria-label="Laufart im Diagramm" value={aid} onChange={event => setAid(event.target.value)}>
                   <option value="">Alle Laufarten</option>
                   <option value="clean">Ohne Hilfe</option>
                   <option value="assisted">Mit Hilfe</option>
                   <option value="legacy">Ohne Laufprofil</option>
-                </select>
-                <label className="trend-period">
-                  <select aria-label={showHistogram ? 'Verteilungszeitraum wählen' : 'Verlaufszeitraum wählen'}
+                </select></label>
+                <label className="trend-period stats-field"><CalendarDays aria-hidden />
+                  <select data-filtered={chartRange !== 'all'} aria-label={showHistogram ? 'Verteilungszeitraum wählen' : 'Verlaufszeitraum wählen'}
                     value={chartRange}
                     onChange={event => {
                       const range = event.target.value as HistoryRange
@@ -2645,6 +2473,7 @@ export default function UploadStatsVisualReport({
               <div className="trend-selection">
                 <div className="trend-levels" onClick={() => setInspection([])} role="group" aria-label="Schwierigkeitsstufe fokussieren"
                   onKeyDown={handleDirectionalFocusNavigation}>
+                  <LayoutGrid aria-hidden />
                   <button type="button" aria-pressed={!focusedTrendSeries} onClick={() => setFocusedTrendDifficultyKey(null)}>
                     Alle vergleichen
                   </button>
@@ -2657,6 +2486,14 @@ export default function UploadStatsVisualReport({
                   ))}
                 </div>
                 <span className="chart-run-tools">
+                {(useBalance || aid || chartRange !== 'all' || effectiveFocusedTrendKey) && <StatsReset onReset={() => {
+                  setInspection([])
+                  setUseBalance(false)
+                  setAid('')
+                  setFocusedTrendDifficultyKey(null)
+                  if (showHistogram) setHistogramRange('all')
+                  else setTrendRange('all')
+                }} />}
                 {chartRuns.length > 0 && <button className="chart-browse" type="button" onClick={() => setInspection(chartRuns)}>Läufe ansehen</button>}
                 <span className="trend-count" tabIndex={0} data-app-tooltip={originalChart ? chartInfo : undefined} data-app-tooltip-align="end">
                   {runCount} {runCount === 1 ? 'Lauf' : 'Läufe'}
@@ -2665,6 +2502,7 @@ export default function UploadStatsVisualReport({
                 </span>
               </div>
 
+              </div>
               {!originalChart ? (
                 <RunCharts key={[chart, aid, chartRange, effectiveFocusedTrendKey].join(':')}
                   chart={chart} rows={chartRuns} gallery={runGallery} colors={trendSeriesColorMap}

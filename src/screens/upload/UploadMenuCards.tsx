@@ -151,7 +151,7 @@ export default function UploadMenuCards({
           data-app-tooltip-align="end"
         >
           <Shuffle aria-hidden="true" />
-          {isFetchingRandom ? <BusyIndicator label="Suche Motiv ..." /> : 'Direkt starten'}
+          {isFetchingRandom ? <BusyIndicator label="Suche Motiv ..." /> : randomQuery.trim() ? 'Bild suchen' : 'Zufallsbild laden'}
         </button>
       </form>
 

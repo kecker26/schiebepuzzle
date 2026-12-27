@@ -115,7 +115,7 @@ function MusicNowPlaying() {
       <div>
         <strong>{playing ? track.title : status.message}</strong>
         {playing && <span>{track.artist}</span>}
-        <small>{playing ? [track.providerLabel, track.licenseLabel].filter(Boolean).join(' · ') : status.detail}</small>
+        <small>{playing ? [track.providerLabel, track.licenseLabel, status.state === 'fallback' ? status.detail || 'Ersatzmusik · Quelle nicht verfügbar' : ''].filter(Boolean).join(' · ') : status.detail}</small>
       </div>
     </div>
   )

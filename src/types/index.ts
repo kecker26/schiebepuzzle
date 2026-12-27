@@ -182,7 +182,7 @@ export interface ImageThemePalette {
   analyzedAt: string
 }
 
-export type SavedGameTitleSource = 'gemini' | 'reused' | 'fallback'
+export type SavedGameTitleSource = 'manual' | 'gemini' | 'reused' | 'fallback'
 export type SavedGameAiTitleStatus = 'generated' | 'reused' | 'failed' | 'unavailable' | 'pending'
 export type AiMetadataProvider = 'gemini' | 'openrouter' | 'openai-compatible' | 'groq'
 
@@ -198,6 +198,7 @@ export interface SavedGameAiTitle {
 export type SavedChallengeSummary = Omit<GalleryChallengeTarget, 'entryId'> & { entryId?: string }
 
 export interface SavedGameSummary {
+  pinned?: boolean
   id: string
   name: string
   createdAt: string
@@ -244,6 +245,7 @@ export interface PuzzleCompletionRecord {
 }
 
 export interface SolvedGalleryEntry {
+  motifKey?: string
   id: string
   completedAt: string
   previewImage: string | null
@@ -405,6 +407,7 @@ export interface PuzzleStats {
 }
 
 export interface SolvedGallery {
+  overview?: boolean
   entries: SolvedGalleryEntry[]
   totalEntries: number
   lastCompletedAt: string | null
@@ -475,6 +478,7 @@ export interface PuzzleDataBackupGallery extends Omit<SolvedGallery, 'entries'> 
 }
 
 export interface PuzzleDataBackup {
+  preferences?: Record<string,string>
   app: 'schiebepuzzle'
   version: 1 | 2 | 3 | 4
   exportedAt: string
@@ -505,6 +509,8 @@ export interface PuzzleDataImportResult {
 }
 
 export interface PuzzleDataBackupFile {
+  preferences?: Record<string,string>
+  skipped?: string[]
   fileName: string
   exportedAt: string | null
   savedGamesCount: number
@@ -528,6 +534,8 @@ export interface PuzzleStatsExportFile {
 }
 
 export interface RecordPuzzleCompletionPayload extends PuzzleRunMetrics {
+  id?: string
+  completedAt?: string
   config: PuzzleConfig
   moves: number
   time: number

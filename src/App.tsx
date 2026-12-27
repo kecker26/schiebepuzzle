@@ -1,3 +1,7 @@
+import Goals from './components/Goals'
+import { storeRecording, type Frame } from './components/Recording'
+import { rememberWin, forgetWin, recoverWins, type PendingCompletion } from './app/pendingCompletion'
+import { aiAllowed } from './app/playerProfile'
 import { useSaveTitles } from './app/useSaveTitles.ts'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence } from 'motion/react'
@@ -75,6 +79,7 @@ import {
   updateSavedGame,
 } from './services/SaveService.ts'
 import {
+  loadSolvedGallery,
   addSolvedGalleryEntry,
   analyzeSolvedGalleryEntry,
   analyzeWinEffectImage,
@@ -144,6 +149,7 @@ import {
 import { buildMedalDistribution } from './screens/upload/UploadMedalStatsUtils.ts'
 import {
   buildGalleryDisplayEntries,
+  getGalleryMotifKey,
   getGalleryMedalHuntStatus,
   matchesGalleryMedalHuntFilter,
   sortGalleryDisplayEntries,
@@ -423,6 +429,7 @@ export default function App() {
   const [completionResult, setCompletionResult] = useState<RecordPuzzleCompletionResult | null>(null)
   const [completionStatsError, setCompletionStatsError] = useState<string | null>(null)
   const [isRecordingCompletion, setIsRecordingCompletion] = useState(false)
+  const pendingWin = useRef<PendingCompletion | null>(null)
   const [winStats, setWinStats] = useState<WinStats | null>(null)
   const [winEffectTags, setWinEffectTags] = useState<GalleryImageTag[]>([])
   const [winGalleryEntryId, setWinGalleryEntryId] = useState<string | null>(null)
@@ -502,7 +509,17 @@ export default function App() {
     setGalleryError,
     refreshGallery,
     resetGallery,
-  } = useSolvedGallery()
+  } = useSolvedGallery(appState === 'welcome' ||
+    (appState === 'idle' && ['start','savedGames'].includes(lastSessionSnapshot?.uploadWindow ?? 'start')))
+  useEffect(() => {
+    void recoverWins().then(recovered => {
+      if (recovered) {
+        void refreshSavedGames(false)
+        void refreshGallery(false)
+        setStatsOverview(recovered.stats)
+      }
+    }).catch(() => setStatsError('Ausstehende Abschlüsse werden beim nächsten Start erneut gesichert.'))
+  }, [refreshGallery, refreshSavedGames, setStatsError, setStatsOverview])
   const winGalleryEntry = useMemo(
     () => gallery?.entries.find((entry) => entry.id === winGalleryEntryId) ?? null,
     [gallery, winGalleryEntryId]
@@ -516,6 +533,7 @@ export default function App() {
     refreshCollections,
   } = useImageCollections()
 
+  const declineArchive = useRef(-1)
   const createSavePromiseRef = useRef<Promise<string> | null>(null)
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve())
   const currentSaveIdRef = useRef<string | null>(null)
@@ -652,6 +670,7 @@ export default function App() {
         : [{ label: queryTag, confidence: 1, source: 'manual' }, ...current])
     }
 
+    if (!aiAllowed('effects')) return
     void createGalleryPreviewImage(effectImage)
       .then((previewImage) => analyzeWinEffectImage({ image: previewImage, config }))
       .then((result) => {
@@ -1176,7 +1195,15 @@ export default function App() {
         if (activeSessionRef.current === sessionId) {
           lastPersistedSaveAtRef.current = Date.now()
         }
+        const oldest = savedGames.length >= MAX_DISPLAYED_SAVED_GAMES ? savedGames.filter(s => !s.pinned).pop() : null
+        if (savedGames.length >= MAX_DISPLAYED_SAVED_GAMES && (!oldest || declineArchive.current === sessionId || !window.confirm(
+          'Alle 30 Plätze sind belegt. Ein lokales Backup erstellen und „' + oldest.name + '“ ersetzen? Die älteste von drei Sicherungen kann entfallen.'
+        ))) {
+          declineArchive.current=sessionId
+          throw Error('Kein freier Speicherplatz. Die neue Runde ist noch nicht gespeichert.')
+        }
         const created = await createSavedGame({
+          archiveId: oldest?.id,
           image,
           croppedImage,
           previewImage,
@@ -1187,8 +1214,8 @@ export default function App() {
           keepalive: options.keepalive,
         })
 
-        setSavedGames((prev) => upsertSummary(prev, created).slice(0, MAX_DISPLAYED_SAVED_GAMES))
-        if (created.titleSource !== 'reused') void startAutomatic(created.id)
+        setSavedGames((prev) => upsertSummary(prev.filter(s => s.id !== oldest?.id), created).slice(0, MAX_DISPLAYED_SAVED_GAMES))
+        if (aiAllowed('titles') && created.titleSource !== 'reused') void startAutomatic(created.id)
 
         if (activeSessionRef.current === sessionId) {
           // Beim Schließen kann der nächste React-Effekt bereits ausfallen.
@@ -1209,7 +1236,7 @@ export default function App() {
         }
       }
     },
-    [activeImageThemePalette, config, croppedImage, image, setSavedGames, startAutomatic]
+    [activeImageThemePalette, config, croppedImage, image, setSavedGames, startAutomatic, savedGames]
   )
 
   const persistSaveProgress = useCallback(
@@ -2012,7 +2039,7 @@ export default function App() {
       heatmapUsageCount: stats.heatmapUsageCount,
       heatmapUsageDurationMs: stats.heatmapUsageDurationMs,
       heatmapUsageByMode: stats.heatmapUsageByMode,
-      previewImage: croppedImage ? await createCompletionPreviewImage(croppedImage) : null,
+      previewImage: croppedImage ? await createCompletionPreviewImage(croppedImage).catch(()=>null) : null,
     }),
     [croppedImage]
   )
@@ -2034,7 +2061,7 @@ export default function App() {
         actionMoves: stats.actionMoves,
         assistanceMode: stats.assistanceMode,
         hasDetailedProfile: true,
-        previewImage: croppedImage ? await createGalleryPreviewImage(croppedImage) : null,
+        previewImage: croppedImage ? await createGalleryPreviewImage(croppedImage).catch(()=>null) : null,
         sourceImage: completedCropSnapshot?.image ?? image ?? croppedImage ?? null,
         cropTransform: medalCrop ? medalCrop.cropTransform : completedCropSnapshot?.transform ?? null,
         useFullImage: medalCrop?.useFullImage ?? completedCropSnapshot?.useFullImage ?? false,
@@ -2065,6 +2092,7 @@ export default function App() {
   )
 
   const scheduleGalleryAiAnalysis = useCallback((entryId: string, sessionId: number) => {
+    if (!aiAllowed('tags')) return
     changeBackgroundActivity('galleryAi', 1)
     void analyzeSolvedGalleryEntry(entryId)
       .then((result) => {
@@ -2090,7 +2118,7 @@ export default function App() {
   }, [changeBackgroundActivity, refreshGallery, setGallery, setGalleryError])
 
   const handleWin = useCallback(
-    (stats: WinStats) => {
+    (stats: WinStats, frames?: Frame[]) => {
       const completedConfig = { rows: config.rows, cols: config.cols }
       const completedSaveId = currentSaveIdRef.current
       const forecastMedal = activeGalleryChallengeTarget
@@ -2136,6 +2164,7 @@ export default function App() {
       currentSaveIdRef.current = null
       setCurrentSaveId(null)
       setSavedProgress(null)
+      pendingWin.current = null
       setWinStats(stats)
       setWinChallengeResult(challengeResult)
       setCompletionResult(null)
@@ -2152,6 +2181,14 @@ export default function App() {
             createCompletionPayload(stats, completedConfig),
             createGalleryEntryPayload(stats, completedConfig, challengeResult),
           ])
+          const id = galleryPayload.id!
+          if (frames?.length) storeRecording(id,frames)
+          galleryPayload.completedAt = new Date().toISOString()
+          completionPayload.id = id
+          completionPayload.completedAt = galleryPayload.completedAt
+          const pending: PendingCompletion = { id, stats: completionPayload, gallery: galleryPayload, saveId: completedSaveId ?? null }
+          pendingWin.current = pending
+          await rememberWin(pending).catch(() => undefined)
           if (activeSessionRef.current === sessionId) {
             setWinGalleryEntryId(galleryPayload.id ?? null)
           }
@@ -2174,6 +2211,7 @@ export default function App() {
             )
           }
 
+          let gallerySaved = galleryOutcome.status === 'fulfilled'
           if (galleryOutcome.status === 'fulfilled') {
             setGallery(galleryOutcome.value)
             setGalleryError(null)
@@ -2184,6 +2222,7 @@ export default function App() {
             // Silent retry: transient failures should not permanently lose the gallery entry
             try {
               const retryResult = await addSolvedGalleryEntry(galleryPayload)
+              gallerySaved = true
               setGallery(retryResult)
               setGalleryError(null)
               if (galleryPayload.id) {
@@ -2194,6 +2233,13 @@ export default function App() {
             }
           }
 
+          pending.hasStats = statsOutcome.status === 'fulfilled'
+          pending.hasGallery = gallerySaved
+          if (!gallerySaved || !pending.hasStats) await rememberWin(pending).catch(()=>undefined)
+          if (!gallerySaved || statsOutcome.status !== 'fulfilled') {
+            if (activeSessionRef.current === sessionId) setCompletionStatsError('Abschluss noch nicht vollständig gespeichert. Bitte erneut versuchen.')
+            return
+          }
           if (completedSaveId) {
             try {
               await deleteSavedGame(completedSaveId)
@@ -2203,8 +2249,12 @@ export default function App() {
               setSavedGamesError(
                 `Spielstand konnte nach dem Sieg nicht entfernt werden: ${getErrorMessage(error)}`
               )
+              return
             }
           }
+          await forgetWin(id).catch(() => undefined)
+        } catch (error) {
+          setCompletionStatsError(getErrorMessage(error))
         } finally {
           if (activeSessionRef.current === sessionId) {
             setIsRecordingCompletion(false)
@@ -2243,7 +2293,18 @@ export default function App() {
 
     void (async () => {
       try {
-        const result = await recordPuzzleCompletion(await createCompletionPayload(winStats, retryConfig))
+        const pending = pendingWin.current
+        const result = await recordPuzzleCompletion(pending?.stats ?? await createCompletionPayload(winStats, retryConfig))
+        if (pending) {
+          if (!pending.hasGallery) setGallery(await addSolvedGalleryEntry(pending.gallery))
+          if (pending.saveId) {
+            await deleteSavedGame(pending.saveId)
+            setSavedGames(prev => prev.filter(s => s.id !== pending.saveId))
+            clearDeletedSaveFromLastSession(pending.saveId)
+          }
+          await forgetWin(pending.id).catch(() => undefined)
+          setGalleryError(null)
+        }
 
         setStatsOverview(result.stats)
         setStatsError(null)
@@ -2263,9 +2324,11 @@ export default function App() {
         }
       }
     })()
-  }, [config, createCompletionPayload, setStatsError, setStatsOverview, winStats])
+  }, [config, createCompletionPayload, setStatsError, setStatsOverview, winStats, setGallery, setSavedGames, clearDeletedSaveFromLastSession, setGalleryError])
 
-  const handleFetchRandomImage = useCallback(async (query?: string) => {
+  const handleFetchRandomImage = useCallback(async (query?: string, signal?: AbortSignal) => {
+    const cancel = () => { setIsFetchingRandom(false); setPendingCropImageQuery(null) }
+    signal?.addEventListener('abort',cancel,{once:true})
     const searchQuery = typeof query === 'string' ? query.trim() : ''
 
     setRandomImageError(null)
@@ -2274,17 +2337,30 @@ export default function App() {
     setPendingCropImageQuery(searchQuery || null)
 
     try {
-      const randomImage = await fetchRandomPuzzleImageResult(searchQuery || undefined)
+      const randomImage = await fetchRandomPuzzleImageResult(searchQuery || undefined,signal)
+      if (signal?.aborted) return
       handleImageLoaded(randomImage.imageSrc, true, randomImage.source, searchQuery)
     } catch (error) {
+      if (signal?.aborted) return
       setRandomImageError(`${searchQuery ? `Bildsuche für "${searchQuery}"` : 'Zufälliges Bild'} konnte nicht geladen werden: ${getErrorMessage(error)}`)
       setPendingCropImageQuery(null)
     } finally {
-      setIsFetchingRandom(false)
+      signal?.removeEventListener('abort',cancel)
+      if (!signal?.aborted) setIsFetchingRandom(false)
     }
   }, [handleImageLoaded])
 
-  const handleReplayGalleryEntry = useCallback((entry: SolvedGalleryEntry, mode: GalleryReplayMode = 'motif') => {
+  const handleReplayGalleryEntry = useCallback(async (entry: SolvedGalleryEntry, mode: GalleryReplayMode = 'motif') => {
+    let source = gallery
+    if (source?.overview) {
+      try {
+        source = await loadSolvedGallery()
+        const original = source.entries.find(e=>e.id===entry.id)
+        if (!original) throw Error('Motiv nicht mehr vorhanden.')
+        entry = original
+        setGallery(source)
+      } catch(error) { setGalleryError(getErrorMessage(error)); return }
+    }
     const replayImage = entry.sourceImage ?? entry.previewImage
     if (!replayImage) {
       setGalleryError('Dieses Galerie-Bild kann nicht erneut gespielt werden, weil kein Bild gespeichert ist.')
@@ -2296,7 +2372,7 @@ export default function App() {
       ? entry.replaySetup
       : null
     const medalTarget = replaySetup && mode !== 'practice' && mode !== 'motif'
-      ? getMedalTargetForRun(entry, gallery?.entries ?? [])
+      ? getMedalTargetForRun(entry, source?.entries ?? [])
       : null
 
     if ((mode === 'run' || mode === 'practice' || mode === 'qualification') && replaySetup) {
@@ -2405,6 +2481,7 @@ export default function App() {
     clearGalleryChallengeState,
     commitCropDraftSnapshot,
     gallery,
+    setGallery,
     resetRunArtifacts,
     restartPuzzleRun,
     setImagePalette,
@@ -3173,6 +3250,7 @@ export default function App() {
           key: 'welcome',
           content: (
             <StartScreen
+              goals={<Goals entries={gallery?.entries ?? []} collections={collections?.collections ?? []} history={statsOverview?.completionHistory ?? []} replay={handleReplayGalleryEntry} />}
               onStart={handleEnterApp}
               onResumeSession={startResumeCandidate ? handleResumeLastSession : undefined}
               onOpenGalleryMedalFilter={handleOpenStartScreenMedalFilter}
@@ -3185,6 +3263,7 @@ export default function App() {
               startPaletteSource={startScreenPaletteCandidate.source}
               registerAppContextMenuHandler={registerAppContextMenuHandler}
               resumeGame={startResumeCandidate?.kind === 'save' ? {
+                id: startResumeCandidate.save.id,
                 name: startResumeCandidate.save.name,
                 previewImage: startResumeCandidate.save.previewImage,
                 config: startResumeCandidate.save.config,
@@ -3197,7 +3276,7 @@ export default function App() {
               medalHuntAction={startScreenMedalHuntAction}
               savedGamesCount={savedGames.length}
               solvedCount={statsOverview?.totalSolved ?? 0}
-              galleryCount={gallery?.entries.length ?? 0}
+              galleryCount={new Set(gallery?.entries.map(getGalleryMotifKey)).size}
             />
           ),
         }
@@ -3230,7 +3309,7 @@ export default function App() {
                 isLoadingStats={isLoadingStats}
                 isResettingStats={isResettingStats}
                 statsError={statsError}
-                gallery={gallery}
+                gallery={gallery?.overview && ['stats','gallery','collections'].includes(lastSessionSnapshot?.uploadWindow ?? '') ? null : gallery}
                 isLoadingGallery={isLoadingGallery}
                 isResettingGallery={isResettingGallery}
                 galleryError={galleryError}

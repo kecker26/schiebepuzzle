@@ -1,3 +1,4 @@
+import {inspectTiles} from '../services/motifPreview'
 import { Check, Hand } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
@@ -963,6 +964,13 @@ export default function CropScreen({
             >
               Zurück
             </AnimatedButton>
+            <button type="button" disabled={!sourceImage || isFetchingRandom} onClick={async ()=>{
+              if(!sourceImage)return
+              try {
+                const src=useFullImage ? exportFullImage(sourceImage,fullImageRotationDeg) : exportCroppedImage(sourceImage,cropAspectRatio,preview?.transform ?? transform,viewportSize)
+                window.alert(await inspectTiles(src,config))
+              } catch {window.alert('Kacheln konnten nicht geprüft werden. Du kannst trotzdem starten.')}
+            }} aria-label="Kacheln prüfen" data-app-tooltip="Kacheln auf Ähnlichkeit und Konturen prüfen">Prüfen</button>
             <AnimatedButton
               className="crop-play"
               onClick={handleConfirm}

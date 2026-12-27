@@ -1,3 +1,4 @@
+import { applyDisplay } from './components/PlayerHub'
 import ReactDOM from 'react-dom/client'
 import App from './App.tsx'
 import { ThemeProvider } from './contexts/ThemeContext.tsx'
@@ -8,6 +9,7 @@ import './styles/emotion-theme.css'
 import './styles/components/confirm-window.css'
 import './styles/components/feedback.css'
 
+applyDisplay()
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <ThemeProvider>
     <MotionProvider>

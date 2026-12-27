@@ -1,15 +1,18 @@
+import { Tutorial } from '../../components/PlayerHub'
 import { useEffect, useRef } from 'react'
 import PuzzleScreenIcon from '../../components/PuzzleScreenIcon.tsx'
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
 import { formatElapsedTime } from './puzzleScreenUtils.ts'
 
 interface PuzzlePauseOverlayProps {
+  trainingBoard?: number[]
+  cols?: number
   elapsedTime: number
   onResume: () => void
 }
 
 export default function PuzzlePauseOverlay({
-  elapsedTime,
+  elapsedTime, trainingBoard, cols,
   onResume,
 }: PuzzlePauseOverlayProps) {
   const resumeButtonRef = useRef<HTMLButtonElement | null>(null)
@@ -47,6 +50,7 @@ export default function PuzzlePauseOverlay({
         <span>Weiterspielen</span>
         <span className="puzzle-button-hotkey" aria-hidden="true">P</span>
       </AnimatedButton>
+      {trainingBoard && <div className="player-tools"><Tutorial board={trainingBoard} cols={cols} /></div>}
     </div>
   )
 }

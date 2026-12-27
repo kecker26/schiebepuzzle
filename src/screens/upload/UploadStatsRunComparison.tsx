@@ -1,505 +1,181 @@
-import type { RefObject } from 'react'
-import SpringNumber from '../../motion/SpringNumber.tsx'
-import { PuzzleCompletionRecord, PuzzleStats } from '../../types/index'
-import { formatDifficultyLabel } from '../../utils/puzzleDifficulty.ts'
-import {
-  ComparisonTrend,
-  ComparisonTone,
-  compareAssistance,
-  compareGapToBest,
-  compareLowerIsBetterMetric,
-  countExtraMoves,
-  isSamePuzzleConfig,
-  resolveComparisonTone,
-  toComparableRun,
-} from '../../utils/puzzleRunComparison.ts'
-import UploadStatsSection from './UploadStatsSection.tsx'
-import {
-  formatAssistanceModeLabel,
-  formatDuration,
-  formatExtraMoves,
-  formatOptionalDuration,
-  formatOptionalMoves,
-} from './uploadUtils.ts'
+import type {GalleryReplayRequestHandler} from './galleryReplayRequest'
+import { useState } from 'react'
+import { Clock, Puzzle, Undo2, Zap } from 'lucide-react'
+import StatsMotif from './StatsMotif'
+import type { PuzzleCompletionRecord as Run, PuzzleStats } from '../../types'
+import { formatDifficultyLabel } from '../../utils/puzzleDifficulty'
+import { createCropKey, createStartBoardFingerprint } from '../../utils/puzzleEstimates'
+import { isSamePuzzleConfig } from '../../utils/puzzleRunComparison'
+import type { RunIndex } from './runChartData'
+import { formatDate, formatDuration, formatAssistanceModeLabel } from './uploadUtils'
+import UploadStatsSection from './UploadStatsSection'
 
-interface UploadStatsRunComparisonProps {
+interface Actions {
+  replay?:GalleryReplayRequestHandler
+  detail?:(id:string)=>void
+}
+interface Props extends Actions {
+  latestCompletion: Run
+  completionHistory: Run[]
+  gallery: RunIndex
   stats: PuzzleStats | null
-  latestCompletion: PuzzleCompletionRecord | null
-  completionHistory: PuzzleCompletionRecord[]
   onReloadView: () => void
   onBackToStart: () => void
-  summaryButtonRef?: RefObject<HTMLButtonElement>
 }
 
-interface ComparisonBadge {
-  label: string
-  tone: ComparisonTone
+const choices = ['Vorheriger Lauf', 'Rekorde', 'Durchschnitt', 'Letzte 10 Läufe', 'Gleiches Motiv', 'Gleiches Startbrett'] as const
+const metrics = [
+  ['time', 'Spielzeit', Clock], ['moves', 'Spielzüge', Puzzle],
+  ['undoCount', 'Rücknahmen', Undo2], ['suggestedMoveCount', 'Auto-Züge', Zap],
+] as const
+const aids = [
+  ['hintCount', 'Hinweise'], ['suggestedMoveCount', 'Auto-Züge'],
+  ['ghostUsageCount', 'Geisterbild'], ['ghostUsageDurationMs', 'Geisterbild in Sek.'],
+  ['heatmapUsageCount', 'Heatmap'], ['heatmapUsageDurationMs', 'Heatmap in Sek.'],
+] as const
+type Metric = typeof metrics[number][0] | typeof aids[number][0]
+
+function value(run: Run, key: Metric) {
+  if (key !== 'time' && key !== 'moves' && !run.hasDetailedProfile) return null
+  const n = run[key]
+  if (n == null) return null
+  return key.endsWith('Ms') ? Math.round(n / 100) / 10 : n
 }
 
-interface RunVerdict {
-  title: string
-  copy: string
-  tone: ComparisonTone
-}
-
-interface ComparisonTableRow {
-  label: string
-  current: string
-  previous: string
-  insight: string
-  tone: ComparisonTone
-  detail?: string
-}
-
-function formatCount(value: number, singular: string, plural: string): string {
-  return `${value} ${value === 1 ? singular : plural}`
-}
-
-function formatUsageDuration(durationMs: number): string {
-  return `${Math.round(durationMs / 1000)}s`
-}
-
-function formatShortDuration(seconds: number): string {
-  if (seconds < 60) {
-    return formatCount(seconds, 'Sek.', 'Sek.')
+function mean(rows: Run[], key: Metric) {
+  if (!rows.length) return null
+  let sum = 0
+  for (const row of rows) {
+    const n = value(row, key)
+    if (n === null) return null
+    sum += n
   }
-
-  return formatDuration(seconds)
+  const scale = key === 'time' ? 1 : 10
+  return Math.round(sum * scale / rows.length) / scale
 }
 
-function getToneClass(tone: ComparisonTone): string {
-  switch (tone) {
-    case 'positive':
-      return ' is-positive'
-    case 'negative':
-      return ' is-negative'
-    default:
-      return ''
-  }
+function display(n: number | null, key: Metric) {
+  return n === null ? 'Keine Daten' : key === 'time' ? formatDuration(n) : n.toLocaleString('de-DE')
 }
 
-function getComparisonCellClassName(tone: ComparisonTone): string {
-  return `stats-run-comparison-insight${tone === 'positive' ? ' is-positive' : tone === 'negative' ? ' is-negative' : ''}`
+function difference(n: number, ref: number, key: Metric) {
+  if (n === ref) return 'Unverändert'
+  const amount = Math.abs(n - ref)
+  if (key === 'time') return amount + ' Sek. ' + (n < ref ? 'schneller' : 'langsamer')
+  const unit = key === 'moves' ? ' Züge' : key === 'suggestedMoveCount' ? ' Auto-Züge' : ' Rücknahmen'
+  const singular = key === 'moves' ? ' Zug' : key === 'suggestedMoveCount' ? ' Auto-Zug' : ' Rücknahme'
+  return amount.toLocaleString('de-DE') + (amount === 1 ? singular : unit) + (n < ref ? ' weniger' : ' mehr')
 }
 
-function formatTrendPhrase(
-  trend: ComparisonTrend,
-  betterLabel: string,
-  worseLabel: string,
-  sameLabel: string,
-  unknownLabel: string
-): string {
-  switch (trend) {
-    case 'better':
-      return betterLabel
-    case 'worse':
-      return worseLabel
-    case 'same':
-      return sameLabel
-    default:
-      return unknownLabel
-  }
-}
-
-function formatBadgeSummary(badges: ComparisonBadge[], fallback: string): string {
-  return badges.length > 0 ? badges.map((badge) => badge.label).join(' / ') : fallback
-}
-
-function createRunVerdict(
-  previousCompletion: PuzzleCompletionRecord | null,
-  timeTrend: ComparisonTrend,
-  movesTrend: ComparisonTrend,
-  assistanceTrend: ComparisonTrend,
-  currentAssistanceModeLabel: string,
-  difficultyLabel: string
-): RunVerdict {
-  if (!previousCompletion) {
-    return {
-      title: `Neuer Vergleich für ${difficultyLabel}`,
-      copy: 'Dieser Lauf ist schon gegen die aktuellen Rekorde eingeordnet. Der Direktvergleich startet, sobald ein weiterer Abschluss derselben Stufe dazukommt.',
-      tone: 'neutral',
-    }
-  }
-
-  const timePhrase = formatTrendPhrase(timeTrend, 'schneller', 'langsamer', 'gleich schnell', 'zeitlich eingeordnet')
-  const movesPhrase = formatTrendPhrase(movesTrend, 'sparsamer', 'mit mehr Zügen', 'gleich sparsam', 'nach Zügen eingeordnet')
-  const assistancePhrase = formatTrendPhrase(
-    assistanceTrend,
-    'sauberer',
-    'mit mehr Hilfe',
-    currentAssistanceModeLabel === 'Clean' ? 'weiterhin clean' : 'gleich sauber',
-    currentAssistanceModeLabel === 'Legacy-Daten' ? 'ohne volles Hilfsprofil' : currentAssistanceModeLabel
-  )
-  const positiveCount = [timeTrend, movesTrend, assistanceTrend].filter((trend) => trend === 'better').length
-  const negativeCount = [timeTrend, movesTrend, assistanceTrend].filter((trend) => trend === 'worse').length
-  const tone = positiveCount > 0 && negativeCount === 0
-    ? 'positive'
-    : negativeCount > 0 && positiveCount === 0
-      ? 'negative'
-      : 'neutral'
-
-  return {
-    title: `${capitalizeFirst(timePhrase)}, ${movesPhrase} und ${assistancePhrase}`,
-    copy: 'Die wichtigsten Unterschiede stehen direkt in der Tabelle. Grüne Punkte markieren Verbesserungen, rote Punkte Verschlechterungen, neutrale Punkte gleich gebliebene Werte oder fehlende Vergleichsdaten.',
-    tone,
-  }
-}
-
-function capitalizeFirst(value: string): string {
-  return value.length === 0 ? value : `${value.charAt(0).toUpperCase()}${value.slice(1)}`
-}
-
-function createTimeDeltaBadge(delta: number | null): ComparisonBadge | null {
-  if (delta === null) {
-    return null
-  }
-
-  if (delta === 0) {
-    return {
-      label: 'Zeit wie zuletzt',
-      tone: 'neutral',
-    }
-  }
-
-  return {
-    label: `${formatShortDuration(Math.abs(delta))} ${delta < 0 ? 'schneller' : 'langsamer'}`,
-    tone: delta < 0 ? 'positive' : 'negative',
-  }
-}
-
-function createMovesDeltaBadge(
-  delta: number | null,
-  singular: string,
-  plural: string
-): ComparisonBadge | null {
-  if (delta === null) {
-    return null
-  }
-
-  if (delta === 0) {
-    return {
-      label: 'Wie zuletzt',
-      tone: 'neutral',
-    }
-  }
-
-  return {
-    label: `${formatCount(Math.abs(delta), singular, plural)} ${delta < 0 ? 'weniger' : 'mehr'}`,
-    tone: delta < 0 ? 'positive' : 'negative',
-  }
-}
-
-function createBestGapBadge(
-  currentGap: number | null,
-  deltaToPreviousGap: number | null,
-  trend: 'better' | 'worse' | 'same' | 'unknown',
-  zeroLabel: string,
-  targetLabel: string,
-  singular: string,
-  plural: string,
-  isTime: boolean = false
-): ComparisonBadge | null {
-  if (currentGap === null) {
-    return null
-  }
-
-  if (currentGap === 0) {
-    return {
-      label: zeroLabel,
-      tone: 'positive',
-    }
-  }
-
-  if (deltaToPreviousGap !== null && trend !== 'unknown' && trend !== 'same') {
-    const deltaLabel = isTime
-      ? formatShortDuration(Math.abs(deltaToPreviousGap))
-      : formatCount(Math.abs(deltaToPreviousGap), singular, plural)
-
-    return {
-      label: `${deltaLabel} ${trend === 'better' ? 'näher an' : 'weiter weg von'} ${targetLabel}`,
-      tone: trend === 'better' ? 'positive' : 'negative',
-    }
-  }
-
-  const remainingLabel = isTime
-    ? formatShortDuration(currentGap)
-    : formatCount(currentGap, singular, plural)
-
-  return {
-    label: `${remainingLabel} bis ${targetLabel}`,
-    tone: 'neutral',
-  }
-}
-
-function createAssistanceBadge(
-  trend: 'better' | 'worse' | 'same' | 'unknown'
-): ComparisonBadge | null {
-  switch (trend) {
-    case 'better':
-      return { label: 'Sauberer als zuletzt', tone: 'positive' }
-    case 'worse':
-      return { label: 'Mehr Hilfe als zuletzt', tone: 'negative' }
-    case 'same':
-      return { label: 'Gleich sauber wie zuletzt', tone: 'neutral' }
-    default:
-      return null
-  }
-}
-
-function formatAssistanceBreakdown(run: {
-  hintCount: number
-  suggestedMoveCount: number
-  ghostUsageCount: number
-  ghostUsageDurationMs: number
-  heatmapUsageCount: number
-  heatmapUsageDurationMs: number
-}): string {
-  return [
-    formatCount(run.hintCount, 'Hinweis', 'Hinweise'),
-    formatCount(run.suggestedMoveCount, 'Auto-Zug', 'Auto-Züge'),
-    `${run.ghostUsageCount}x Ghost (${formatUsageDuration(run.ghostUsageDurationMs)})`,
-    `${run.heatmapUsageCount}x Heatmap (${formatUsageDuration(run.heatmapUsageDurationMs)})`,
-  ].join(', ')
+function Preview({ run, gallery, title,replay,detail }: Actions & { run: Run; gallery: RunIndex; title: string }) {
+  const entry=gallery.get(run.id)
+  return <div className="rc-preview">
+    <StatsMotif key={run.id} run={run} gallery={gallery} alt={'Motiv · ' + title} />
+    <div><b>{title}</b><div>{formatDate(run.completedAt)} Uhr</div>
+      <span>{formatDifficultyLabel(run.config)} · {run.hasDetailedProfile ? formatAssistanceModeLabel(run.assistanceMode) : 'Ohne Profil'}</span>
+      {entry && <div className="rc-options">
+        {detail && <button type="button" onClick={()=>detail(entry.id)}>Laufdetails</button>}
+        {entry.replaySetup && (entry.sourceImage || entry.previewImage) && replay && <>
+          <button type="button" onClick={()=>replay(entry,'practice')}>Gleiches Brett üben</button>
+          <button type="button" onClick={()=>replay(entry,'run')}>Rekord angreifen</button>
+        </>}
+      </div>}
+    </div>
+  </div>
 }
 
 export default function UploadStatsRunComparison({
-  stats,
-  latestCompletion,
-  completionHistory,
-  onReloadView,
-  onBackToStart,
-  summaryButtonRef,
-}: UploadStatsRunComparisonProps) {
-  if (!latestCompletion) {
-    return null
+  latestCompletion: last, completionHistory, stats, gallery, replay,detail, onReloadView, onBackToStart,
+}: Props) {
+  const [mode, setMode] = useState<typeof choices[number]>('Vorheriger Lauf')
+  const history = completionHistory.filter(r => r.id !== last.id && isSamePuzzleConfig(last.config, r.config))
+  const best = stats?.byDifficulty.find(d => isSamePuzzleConfig(last.config, d.config))
+  const level = formatDifficultyLabel(last.config)
+  const current = gallery.get(last.id)
+  const motif = current?.sourceImage || current?.previewImage || last.previewImage
+  function sameMotif(r: Run) {
+    const other = gallery.get(r.id)
+    return Boolean(motif && motif === (other?.sourceImage || other?.previewImage || r.previewImage))
   }
-
-  const difficultyLabel = formatDifficultyLabel(latestCompletion.config)
-  const previousCompletion = completionHistory.find(
-    (entry) => entry.id !== latestCompletion.id && isSamePuzzleConfig(entry.config, latestCompletion.config)
-  ) ?? null
-  const difficultyStats = stats?.byDifficulty.find((entry) => (
-    isSamePuzzleConfig(entry.config, latestCompletion.config)
-  )) ?? null
-
-  const currentRun = toComparableRun(latestCompletion)
-  const previousRun = previousCompletion ? toComparableRun(previousCompletion) : null
-  const currentExtraMoves = currentRun.hasDetailedProfile ? countExtraMoves(currentRun) : null
-  const previousExtraMoves = previousRun?.hasDetailedProfile ? countExtraMoves(previousRun) : null
-
-  const timeComparison = compareLowerIsBetterMetric(currentRun.time, previousRun?.time ?? null)
-  const movesComparison = compareLowerIsBetterMetric(currentRun.moves, previousRun?.moves ?? null)
-  const timeGapComparison = compareGapToBest(
-    currentRun.time,
-    previousRun?.time ?? null,
-    difficultyStats?.bestTime ?? null
-  )
-  const movesGapComparison = compareGapToBest(
-    currentRun.moves,
-    previousRun?.moves ?? null,
-    difficultyStats?.bestMoves ?? null
-  )
-  const extraComparison = currentExtraMoves === null
-    ? null
-    : compareLowerIsBetterMetric(currentExtraMoves, previousExtraMoves)
-  const assistanceComparison = compareAssistance(currentRun, previousRun)
-
-  const timeBadges = [
-    createTimeDeltaBadge(timeComparison.deltaToPrevious),
-    createBestGapBadge(
-      timeGapComparison.currentGap,
-      timeGapComparison.deltaToPreviousGap,
-      timeGapComparison.trend,
-      'Bestzeit erreicht',
-      'Bestzeit',
-      'Sek.',
-      'Sek.',
-      true
-    ),
-  ].filter((badge): badge is ComparisonBadge => badge !== null)
-
-  const movesBadges = [
-    createMovesDeltaBadge(movesComparison.deltaToPrevious, 'Zug', 'Züge'),
-    createBestGapBadge(
-      movesGapComparison.currentGap,
-      movesGapComparison.deltaToPreviousGap,
-      movesGapComparison.trend,
-      'Rekord erreicht',
-      'Rekord',
-      'Zug',
-      'Züge'
-    ),
-  ].filter((badge): badge is ComparisonBadge => badge !== null)
-
-  const extraBadges = [
-    extraComparison
-      ? createMovesDeltaBadge(extraComparison.deltaToPrevious, 'Korrektur', 'Korrekturen')
-      : null,
-  ].filter((badge): badge is ComparisonBadge => badge !== null)
-
-  const assistanceBadges = [
-    createAssistanceBadge(assistanceComparison.trend),
-  ].filter((badge): badge is ComparisonBadge => badge !== null)
-
-  const timeTone = resolveComparisonTone(timeComparison.trend, timeGapComparison.trend)
-  const movesTone = resolveComparisonTone(movesComparison.trend, movesGapComparison.trend)
-  const extraTone = resolveComparisonTone(extraComparison?.trend ?? 'unknown')
-  const assistanceTone = resolveComparisonTone(assistanceComparison.trend)
-  const currentAssistanceLabel = currentRun.hasDetailedProfile
-    ? formatAssistanceModeLabel(currentRun.assistanceMode)
-    : 'Legacy-Daten'
-  const verdict = createRunVerdict(
-    previousCompletion,
-    timeComparison.trend,
-    movesComparison.trend,
-    assistanceComparison.trend,
-    currentAssistanceLabel,
-    difficultyLabel
-  )
-  const comparisonRows: ComparisonTableRow[] = [
-    {
-      label: 'Zeit',
-      current: formatDuration(currentRun.time),
-      previous: previousCompletion
-        ? formatDuration(previousCompletion.time)
-        : `Rekord ${formatOptionalDuration(difficultyStats?.bestTime ?? null)}`,
-      insight: formatBadgeSummary(timeBadges, previousCompletion ? 'Zeit wie zuletzt' : 'Noch kein Vorlauf'),
-      tone: timeTone,
-    },
-    {
-      label: 'Züge',
-      current: `${currentRun.moves}`,
-      previous: previousRun
-        ? `${previousRun.moves}`
-        : `Rekord ${formatOptionalMoves(difficultyStats?.bestMoves ?? null)}`,
-      insight: formatBadgeSummary(movesBadges, previousCompletion ? 'Züge wie zuletzt' : 'Noch kein Vorlauf'),
-      tone: movesTone,
-      detail: 'Reine Puzzle-Züge bis zur Lösung.',
-    },
-    {
-      label: 'Rücknahmen',
-      current: formatExtraMoves(currentExtraMoves),
-      previous: previousRun
-        ? previousExtraMoves === null ? 'Vorlauf ohne Profil' : formatExtraMoves(previousExtraMoves)
-        : '--',
-      insight: formatBadgeSummary(extraBadges, currentExtraMoves === null ? 'Ohne Laufprofil' : 'Keine Veränderung'),
-      tone: extraTone,
-      detail: 'Rücknahmen sind Zusatzaktionen über die eigentlichen Puzzle-Züge hinaus.',
-    },
-    {
-      label: 'Hilfen & Sauberkeit',
-      current: currentAssistanceLabel,
-      previous: previousRun?.hasDetailedProfile
-        ? formatAssistanceModeLabel(previousRun.assistanceMode)
-        : previousRun ? 'Legacy-Daten' : '--',
-      insight: formatBadgeSummary(assistanceBadges, currentRun.hasDetailedProfile ? 'Kein Hilfsvergleich' : 'Ohne Hilfsprofil'),
-      tone: assistanceTone,
-      detail: currentRun.hasDetailedProfile
-        ? `Jetzt ${formatAssistanceBreakdown(currentRun)}.${previousRun?.hasDetailedProfile
-          ? ` Davor ${formatAssistanceBreakdown(previousRun)}.`
-          : ''}`
-        : 'Der neueste Lauf enthält kein volles Hilfsprofil.',
-    },
-  ]
-
-  const comparisonCopy = previousCompletion
-    ? 'Der neueste Lauf wird gegen den vorherigen Abschluss derselben Stufe und gegen die aktuellen Rekorde gestellt.'
-    : 'Der neueste Lauf wird bereits gegen die Rekorde dieser Stufe eingeordnet.'
-
-  return (
-    <UploadStatsSection
-      id="stats-report-run-comparison"
-      kicker="Laufvergleich"
-      title="Letzten Lauf direkt einordnen"
-      copy={comparisonCopy}
-      summaryMeta={
-        <>
-          <span className="stats-report-summary-pill">Zuletzt {difficultyLabel}</span>
-          <span className="stats-report-summary-pill">
-            {previousCompletion ? 'Voriger Lauf vorhanden' : 'Noch kein Vorlauf'}
-          </span>
-          <span className="stats-report-summary-pill">
-            {currentRun.hasDetailedProfile
-              ? formatAssistanceModeLabel(currentRun.assistanceMode)
-              : 'Legacy-Daten'}
-          </span>
-        </>
-      }
-      collapsible
-      defaultOpen
-      onReloadView={onReloadView}
-      onBackToStart={onBackToStart}
-      summaryButtonRef={summaryButtonRef}
-    >
-      <div className="stats-run-comparison-layout">
-        <section className={`stats-report-card stats-report-run-verdict${getToneClass(verdict.tone)}`}>
-          <div className="stats-run-verdict-main">
-            <span className="saved-games-kicker">Fazit</span>
-            <strong>{verdict.title}</strong>
-            <p>{verdict.copy}</p>
-          </div>
-
-          <div className="stats-run-verdict-metrics" aria-label="Aktuelle Werte">
-            <span>
-              <small>Stufe</small>
-              <strong>{difficultyLabel}</strong>
-            </span>
-            <span>
-              <small>Zeit</small>
-              <strong>
-                <SpringNumber value={currentRun.time} from={0} durationMs={1700} formatter={(value) => formatDuration(Math.round(value))} />
-              </strong>
-            </span>
-            <span>
-              <small>Züge</small>
-              <strong>
-                <SpringNumber value={currentRun.moves} from={0} durationMs={1700} />
-              </strong>
-            </span>
-            <span>
-              <small>Rücknahmen</small>
-              <strong>
-                <SpringNumber
-                  value={currentExtraMoves}
-                  from={0}
-                  durationMs={1700}
-                  fallback="--"
-                  formatter={(value) => formatExtraMoves(Math.round(value))}
-                />
-              </strong>
-            </span>
-          </div>
-        </section>
-
-        <div className="stats-run-comparison-table-shell">
-          <table className="stats-run-comparison-table">
-            <caption>Direktvergleich des letzten Laufs</caption>
-            <thead>
-              <tr>
-                <th scope="col">Wert</th>
-                <th scope="col">Dieser Lauf</th>
-                <th scope="col">Vergleich</th>
-                <th scope="col">Einordnung</th>
-              </tr>
-            </thead>
-            <tbody>
-              {comparisonRows.map((row) => (
-                <tr key={row.label}>
-                  <th scope="row">
-                    <span>{row.label}</span>
-                    {row.detail ? <small>{row.detail}</small> : null}
-                  </th>
-                  <td>{row.current}</td>
-                  <td>{row.previous}</td>
-                  <td>
-                    <span className={getComparisonCellClassName(row.tone)}>{row.insight}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+  function sameBoard(r: Run) {
+    const other = gallery.get(r.id)
+    return current?.replaySetup && other?.replaySetup && sameMotif(r)
+      && createCropKey(current) === createCropKey(other)
+      && (current.cropTransform?.rotationDeg ?? 0) === (other.cropTransform?.rotationDeg ?? 0)
+      && createStartBoardFingerprint(current.replaySetup) === createStartBoardFingerprint(other.replaySetup)
+  }
+  const records = mode === 'Rekorde'
+  const average = mode === 'Durchschnitt' || mode === 'Letzte 10 Läufe'
+  const rows = mode === 'Letzte 10 Läufe' ? history.slice(0, 10) : history
+  const previous = records || average ? undefined : mode === 'Gleiches Motiv' ? history.find(sameMotif)
+    : mode === 'Gleiches Startbrett' ? history.find(sameBoard) : history[0]
+  function reference(key: Metric) {
+    if (records) return (key === 'time' ? best?.bestTime : best?.bestMoves) ?? null
+    if (average) return mean(rows, key)
+    return previous ? value(previous, key) : null
+  }
+  const label = records ? 'Rekord' : average ? 'Durchschnitt' : 'Vorher'
+  const time = reference('time')
+  const baseline = records ? 'der Bestzeit' : average ? 'dem Durchschnitt' : 'dem vorherigen Lauf'
+  const verdict = time === null ? 'Kein Zeitvergleich möglich'
+    : last.time === time ? 'Zeit entspricht ' + baseline
+    : difference(last.time, time, 'time') + ' als ' + (records ? 'die Bestzeit' : average ? 'der Durchschnitt' : 'im vorherigen Lauf')
+  const description = records ? 'Bestzeit und Zugrekord können aus verschiedenen Partien stammen.'
+    : average ? rows.length ? 'Durchschnitt der vorherigen Abschlüsse · ' + rows.length + (rows.length === 1 ? ' Lauf' : ' Läufe') : 'Noch kein früherer Abschluss.'
+    : !previous ? 'Kein passender früherer Lauf verfügbar.'
+    : sameBoard(previous) ? 'Gleiches Motiv, gleicher Zuschnitt und gleiches Startbrett.'
+    : sameMotif(previous) ? 'Gleiches Motiv. Startbrett oder Zuschnitt abweichend oder unbekannt.'
+    : current?.sourceImage && gallery.get(previous.id)?.sourceImage ? 'Unterschiedliche Motive auf derselben Stufe.'
+    : 'Gleiche Stufe. Die Motive lassen sich nicht sicher zuordnen.'
+  return <UploadStatsSection id="stats-report-run-comparison" kicker="Laufvergleich"
+    title={'Dein letzter Lauf im Vergleich · ' + level}
+    copy={'Vergleich mit anderen Abschlüssen auf ' + level + ', einschließlich Läufen mit Spielhilfen.'}
+    collapsible defaultOpen onReloadView={onReloadView} onBackToStart={onBackToStart}>
+    <div className="run-compare">
+      <div className="rc-options" role="group" aria-label="Vergleichsgrundlage">
+        {choices.map(choice => <button key={choice} type="button" aria-pressed={mode === choice}
+          onClick={() => setMode(choice)}>{choice}</button>)}
       </div>
-    </UploadStatsSection>
-  )
+      <div className="rc-pair">
+        <Preview replay={replay} detail={detail} title="Letzter Lauf" run={last} gallery={gallery} />
+        {previous ? <Preview replay={replay} detail={detail} title={mode === 'Vorheriger Lauf' ? mode : 'Vorheriger Lauf · ' + mode}
+          run={previous} gallery={gallery} /> : <div className="rc-preview"><div><b>{mode} · {level}</b><div>{description}</div></div></div>}
+      </div>
+      <div className="rc-result" aria-live="polite">
+        <b>{verdict}</b>
+        {previous && <span>{description}</span>}
+      </div>
+      {time !== null && <div className="rc-legend"><span>Letzter Lauf</span><span>{average ? 'Durchschnitt' : mode}</span></div>}
+      <div className="rc-cards">
+        {metrics.map(([key, title, Icon]) => {
+          if (records && key !== 'time' && key !== 'moves') return null
+          const n = value(last, key)
+          const ref = reference(key)
+          const max = Math.max(n ?? 0, ref ?? 0, 1)
+          return <div className="rc-card" key={key}>
+            <b><Icon aria-hidden="true" />{title}</b>
+            <div className="rc-values"><strong>{display(n, key)}</strong><span>{label} {display(ref, key)}</span></div>
+            {n !== null && ref !== null ? <>
+              <div className="rc-bars" aria-hidden="true">
+                <i style={{ width: n / max * 100 + '%' }} /><i style={{ width: ref / max * 100 + '%' }} />
+              </div>
+              <div className={n < ref ? 'rc-good' : n > ref ? 'rc-bad' : ''}>
+                {n < ref ? '↓ ' : n > ref ? '↑ ' : '= '}{difference(n, ref, key)}
+              </div>
+            </> : <span>Kein Vergleich möglich</span>}
+          </div>
+        })}
+      </div>
+      {!records && best && <div className="rc-best"><b>Persönliche Rekorde · {level}</b>
+        <div>Bestzeit <b>{display(best.bestTime, 'time')}</b>{best.bestTime != null && ' · ' + (last.time - best.bestTime) + ' Sek. Abstand'}</div>
+        <div>Zugrekord <b>{display(best.bestMoves, 'moves')}</b>{best.bestMoves != null && ' · ' + (last.moves - best.bestMoves) + ' Züge Abstand'}</div>
+      </div>}
+      {!records && <details><summary>Alle Spielhilfen vergleichen</summary>
+        <table><thead><tr><th>Spielhilfe</th><th>Letzter Lauf</th><th>{average ? 'Durchschnitt' : 'Vorheriger Lauf'}</th></tr></thead>
+          <tbody>{aids.map(([key, title]) => <tr key={key}><th>{title}</th>
+            <td>{display(value(last, key), key)}</td><td>{display(reference(key), key)}</td></tr>)}</tbody>
+        </table>
+      </details>}
+    </div>
+  </UploadStatsSection>
 }

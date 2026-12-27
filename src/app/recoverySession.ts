@@ -1,5 +1,6 @@
-const RECOVERY_SESSION_STORAGE_KEY = 'schiebepuzzle.recovery-session.v1'
-const RECOVERY_IGNORE_STORAGE_KEY = 'schiebepuzzle.recovery-session.ignore.v1'
+import { playerKey } from './playerProfile'
+const RECOVERY_SESSION_STORAGE_KEY = playerKey('schiebepuzzle.recovery-session.v1')
+const RECOVERY_IGNORE_STORAGE_KEY = playerKey('schiebepuzzle.recovery-session.ignore.v1')
 
 export interface RecoverySessionSnapshot {
   version: 1

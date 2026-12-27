@@ -1,6 +1,7 @@
+import { playerKey } from './playerProfile'
 import type { HistoryFilter, UploadWorkspaceWindow } from '../screens/upload/uploadUtils.ts'
 
-const LAST_SESSION_STORAGE_KEY = 'schiebepuzzle.last-session.v1'
+const LAST_SESSION_STORAGE_KEY = playerKey('schiebepuzzle.last-session.v1')
 
 export interface LastSessionSnapshot {
   version: 1

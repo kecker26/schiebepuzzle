@@ -1,3 +1,4 @@
+import { player, aiAllowed } from '../../app/playerProfile'
 async function parseApiError(response: Response): Promise<string> {
   try {
     const payload = (await response.json()) as { error?: string }
@@ -10,10 +11,13 @@ async function parseApiError(response: Response): Promise<string> {
 }
 
 export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  if ((url.includes('/analyze') && !aiAllowed('tags')) || (url.includes('/title') && !aiAllowed('titles'))
+    || (url.includes('/win-effect-tags') && !aiAllowed('effects'))) throw Error('Externe Bildanalyse ist deaktiviert.')
   const response = await fetch(url, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...(player ? { 'X-Puzzle-Profile': player } : {}),
       ...(init?.headers ?? {}),
     },
   })
@@ -26,7 +30,7 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
 }
 
 export async function requestOk(url: string, init?: RequestInit): Promise<void> {
-  const response = await fetch(url, init)
+  const response = await fetch(url, player ? { ...init, headers: { ...init?.headers, "X-Puzzle-Profile": player } } : init)
   if (!response.ok) {
     throw new Error(await parseApiError(response))
   }

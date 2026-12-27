@@ -6,12 +6,17 @@ export const runFilters = {
   aid: { label: 'Spielhilfe', options: { hint: 'Hinweis', auto: 'Auto-Zug', ghost: 'Geisterbild', heatmap: 'Heatmap' } },
   days: { label: 'Zeitraum', options: { 7: 'Letzte 7 Tage', 30: 'Letzte 30 Tage', 90: 'Letzte 90 Tage' } },
   medal: { label: 'Medaille', options: { diamond: 'Diamant', gold: 'Gold', silver: 'Silber', bronze: 'Bronze', none: 'Ohne Zuordnung' } },
-  corrections: { label: 'Korrekturen', options: { none: 'Ohne Korrektur', some: 'Mit Korrektur' } },
+  corrections: { label: 'Zusatzaktionen', options: { none: 'Ohne Korrektur', some: 'Mit Korrektur' } },
   time: { label: 'Spielzeit', options: { short: 'Unter 3 Min.', medium: '3 bis 5 Min.', long: 'Über 5 Min.' } },
   moves: { label: 'Züge', options: { few: 'Unter 50', medium: '50 bis 100', many: '101 bis 200', most: 'Über 200' } },
 }
 
 export type RunFilters = Partial<Record<keyof typeof runFilters, string>>
+
+export function usedAssistance(entry: PuzzleCompletionRecord) {
+  return entry.assistanceMode !== 'clean' || entry.hintCount > 0 || entry.suggestedMoveCount > 0
+    || (entry.ghostUsageCount ?? 0) > 0 || (entry.heatmapUsageCount ?? 0) > 0
+}
 
 export function filterRuns(entries: PuzzleCompletionRecord[], filters: RunFilters,
   index: ReadonlyMap<string, ChallengeMedal>, now = new Date()) {
@@ -35,7 +40,7 @@ export function filterRuns(entries: PuzzleCompletionRecord[], filters: RunFilter
       ghost: entry.ghostUsageCount ?? 0, heatmap: entry.heatmapUsageCount ?? 0,
     }
     if (aid && !aids[aid as keyof typeof aids]) return false
-    const assisted = entry.assistanceMode !== 'clean' || Object.values(aids).some(count => count > 0)
+    const assisted = usedAssistance(entry)
     return !mode || mode === (assisted ? 'assisted' : 'clean')
   })
 }

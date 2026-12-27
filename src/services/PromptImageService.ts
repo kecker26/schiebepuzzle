@@ -6,9 +6,9 @@ export interface GeneratedPromptImageResult {
   source: RandomImageSourceInfo
 }
 
-export async function generatePromptImage(prompt: string): Promise<GeneratedPromptImageResult> {
+export async function generatePromptImage(prompt: string, signal?: AbortSignal): Promise<GeneratedPromptImageResult> {
   return requestJson<GeneratedPromptImageResult>('/api/generated-image', {
-    method: 'POST',
+    method: 'POST', signal,
     body: JSON.stringify({ prompt }),
   })
 }

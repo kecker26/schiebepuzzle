@@ -186,7 +186,7 @@ export default function UploadStatsComparisonMatrix({
     },
     {
       id: 'averageExtraMoves',
-      label: 'Korrekturen',
+      label: 'Zusatzaktionen',
       copy: 'Aktionen minus Netto-Züge im Schnitt',
       tone: 'neutral',
       renderValue: (column) => formatExtraMoves(column.averageExtraMoves),

@@ -1,8 +1,9 @@
+import { playerKey } from './playerProfile'
 import { createDefaultCropTransform, type CropTransform } from '../services/CropService.ts'
 import type { RandomImageSourceInfo } from '../services/RandomImageService.ts'
 import type { PuzzleConfig } from '../types/index'
 
-const CROP_DRAFT_SESSION_STORAGE_KEY = 'schiebepuzzle.crop-draft-session.v1'
+const CROP_DRAFT_SESSION_STORAGE_KEY = playerKey('schiebepuzzle.crop-draft-session.v1')
 const LEGACY_CROP_DRAFT_SESSION_STORAGE_KEY = CROP_DRAFT_SESSION_STORAGE_KEY
 
 export interface CropDraftSnapshot {

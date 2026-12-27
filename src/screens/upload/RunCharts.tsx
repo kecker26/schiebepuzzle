@@ -37,7 +37,7 @@ export function RunInspector({ rows, gallery, close }: { rows: Run[], gallery: R
     {r.previewImage && <img alt="" src={r.previewImage} />}
     <div aria-live="polite">
       <strong>{short(r)} {medal && getChallengeMedalEmoji(medal)}</strong>
-      <div>{r.hasDetailedProfile ? [r.actionMoves + ' Aktionen', measure(r, 'corrections') + ' Korrekturen',
+      <div>{r.hasDetailedProfile ? [r.actionMoves + ' Aktionen', measure(r, 'corrections') + ' Zusatzaktionen',
         r.hintCount + ' Hinweise', r.suggestedMoveCount + ' Auto-Züge', (r.ghostUsageCount ?? 0) + '× Geisterbild',
         (r.heatmapUsageCount ?? 0) + '× Heatmap'].join(' · ') : 'Ohne Laufprofil'}</div>
     </div>
