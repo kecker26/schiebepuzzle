@@ -1,6 +1,6 @@
 /* Startseite mit Panorama und gemeinsamer Aktionsleiste. */
 .app:has(.start-screen, .selection-screen, .crop-screen) { padding: 0; align-items: flex-start; }
-.start-screen, .selection-screen, .crop-screen, .saves-screen, .gallery-detail-overlay, .gallery-challenge-start-overlay, .collection-dialog-overlay, .gallery-tag-manager-overlay, .backup-browser-overlay, .win-overlay, .recovery-resume-overlay, .delete-confirm-overlay, .puzzle-confirm-overlay, .puzzle-context-menu, .error-toast-container, .status-toast-container, .app-tooltip-layer, .cursor-tooltip-portal, .app-screen-fallback, .app-background-activity, .upload-drop-overlay, .global-help-overlay, .command-palette-overlay, .music-overlay, .theme-switcher--welcome {
+.start-screen, .selection-screen, .crop-screen, .saves-screen, .balance-overlay, .gallery-detail-overlay, .gallery-challenge-start-overlay, .collection-dialog-overlay, .gallery-tag-manager-overlay, .backup-browser-overlay, .win-overlay, .recovery-resume-overlay, .delete-confirm-overlay, .puzzle-confirm-overlay, .puzzle-context-menu, .error-toast-container, .status-toast-container, .app-tooltip-layer, .cursor-tooltip-portal, .app-screen-fallback, .app-background-activity, .upload-drop-overlay, .global-help-overlay, .command-palette-overlay, .music-overlay, .theme-switcher--welcome {
   --start-bar: clamp(68px, 9.6dvh, 96px);
   --start-paper: #fff;
   --start-ink: #102032;
@@ -11,7 +11,7 @@
   --start-on-accent: #fff;
   --start-tint: color-mix(in srgb, var(--motif-color, #f5fdfa) 14%, #f5fdfa);
 }
-[data-theme="dark"] :is(.start-screen, .selection-screen, .crop-screen, .saves-screen, .gallery-detail-overlay, .gallery-challenge-start-overlay, .collection-dialog-overlay, .gallery-tag-manager-overlay, .backup-browser-overlay, .win-overlay, .recovery-resume-overlay, .delete-confirm-overlay, .puzzle-confirm-overlay, .puzzle-context-menu, .error-toast-container, .status-toast-container, .app-tooltip-layer, .cursor-tooltip-portal, .app-screen-fallback, .app-background-activity, .upload-drop-overlay, .global-help-overlay, .command-palette-overlay, .music-overlay, .theme-switcher--welcome) {
+[data-theme="dark"] :is(.start-screen, .selection-screen, .crop-screen, .saves-screen, .balance-overlay, .gallery-detail-overlay, .gallery-challenge-start-overlay, .collection-dialog-overlay, .gallery-tag-manager-overlay, .backup-browser-overlay, .win-overlay, .recovery-resume-overlay, .delete-confirm-overlay, .puzzle-confirm-overlay, .puzzle-context-menu, .error-toast-container, .status-toast-container, .app-tooltip-layer, .cursor-tooltip-portal, .app-screen-fallback, .app-background-activity, .upload-drop-overlay, .global-help-overlay, .command-palette-overlay, .music-overlay, .theme-switcher--welcome) {
   --start-paper: #132635;
   --start-ink: #f1faf9;
   --start-muted: #bed4df;
@@ -23,7 +23,7 @@
 }
 /* Resolve the accent within each palette scope, including dialogs rendered in portals. */
 :is(.start-screen, .selection-screen, .crop-screen, .saves-screen, .puzzle-screen,
-    .gallery-detail-overlay, .gallery-challenge-start-overlay, .collection-dialog-overlay,
+    .balance-overlay, .gallery-detail-overlay, .gallery-challenge-start-overlay, .collection-dialog-overlay,
     .gallery-tag-manager-overlay, .backup-browser-overlay, .win-overlay, .recovery-resume-overlay,
     .delete-confirm-overlay, .puzzle-confirm-overlay, .puzzle-context-menu, .error-toast-container,
     .status-toast-container, .app-tooltip-layer, .cursor-tooltip-portal, .app-screen-fallback,
@@ -168,21 +168,33 @@
 .start-screen-board .start-screen-animated-board-overlay { display: none; }
 
 .start-screen-actions {
-  display: flex; align-items: stretch; gap: 1.4vw;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px;
   padding: clamp(12px, 2.4dvh, 30px) 1.6vw;
   background: var(--start-paper); border-bottom: 1px solid var(--start-line);
 }
 .start-screen .start-screen-button {
   display: inline-flex; align-items: center; justify-content: center; gap: .55em;
-  padding: .5em 1em; min-height: clamp(52px,8.8dvh,100px);
+  padding: .5em .35em; min-height: clamp(52px,8.8dvh,100px);
   border-radius: clamp(12px,1.1vw,22px); border: 1px solid var(--start-line);
   background: var(--start-paper); color: inherit; box-shadow: none;
-  font: 750 clamp(20px,2.1vw,40px)/1.12 Outfit,sans-serif;
-  min-width: 24%;
+  font: 750 clamp(15px,1.42vw,30px)/1.12 Outfit,sans-serif;
+  min-width: 0;
 }
 .start-screen-button svg { width: 1.18em; height: 1.18em; flex: none; }
-.start-screen .start-screen-button-primary { background: var(--start-accent); color: var(--start-on-accent); border-color: transparent; min-width: 41.5%; }
-.start-screen .start-screen-exit { min-width: 17.5%; margin-left: auto; font-size: clamp(18px,1.85vw,32px); }
+.start-screen .start-screen-button-primary { background: var(--start-accent); color: var(--start-on-accent); border-color: transparent; }
+.start-screen .start-screen-resume {
+  border-color: var(--start-accent);
+  background: color-mix(in srgb, var(--start-accent) 9%, var(--start-paper));
+}
+.start-screen .start-screen-exit:hover:not(:disabled) {
+  background: color-mix(in srgb, #e34848 14%, var(--start-paper));
+  box-shadow: inset 0 0 0 2px #e34848;
+}
+@media (max-width: 899px) {
+  .start-screen-actions { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .start-screen-button-primary:has(~ button:nth-child(5)) { grid-column: 1 / -1; }
+  .start-screen .start-screen-button { min-height: 46px; }
+}
 .start-screen-quit-hint { padding: 10px var(--start-space); font-weight: 650; }
 .start-screen-progress {
   display: grid; grid-template-columns: 44% 56%; padding: clamp(18px,3.8dvh,52px) var(--start-space) 0;
@@ -273,10 +285,8 @@
   .start-screen-session h2, .start-screen-session h2.is-long { font-size: clamp(22px,6.8vw,32px); }
   .start-screen-session p { font-size: 14px; }
   .start-screen-session .start-screen-session-meta { font-size: 16px; }
-  .start-screen-actions { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px; padding: 12px; }
+  .start-screen-actions { padding: 12px; }
   .start-screen .start-screen-button { min-width: 0; min-height: 46px; padding: 8px 4px; font-size: 16px; }
-  .start-screen .start-screen-exit { margin-left: 0; }
-  .start-screen-button-primary:has(+ button + button) { grid-column: 1 / -1; }
   .start-screen-progress { padding-top: 16px; gap: 14px; }
   .start-screen-progress section + section { padding-top: 14px; }
   .start-screen-stats { margin-top: 10px; }
@@ -312,4 +322,8 @@
   .start-screen-progress section + section { padding-top: 10px; }
   .start-screen-medals { gap: 6px; margin-top: 8px; }
   .start-screen .start-screen-medal { min-height: 42px; }
+}
+
+@media (max-width: 379px) {
+  .start-screen .start-screen-button { font-size: 14px; gap: .25em; padding-inline: 2px; }
 }

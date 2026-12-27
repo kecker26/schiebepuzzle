@@ -106,7 +106,7 @@ class RandomImageProviderCoordinator {
 
   constructor(private readonly providers: RandomImageProvider[]) {}
 
-  async fetch(query?: string): Promise<RandomPuzzleImageResult> {
+  async fetch(query?: string, signal?:AbortSignal): Promise<RandomPuzzleImageResult> {
     const searchQuery = query?.trim()
     const mode = searchQuery ? 'search' : 'random'
     const providers = searchQuery
@@ -115,14 +115,17 @@ class RandomImageProviderCoordinator {
     const orderedProviders = this.getOrderedProviders(providers, mode)
 
     for (const provider of orderedProviders) {
+      signal?.throwIfAborted()
       try {
         const imageSrc = await fetchProviderImageWithTimeout(provider, searchQuery)
+        signal?.throwIfAborted()
         this.markProviderReady(provider, mode)
         return {
           imageSrc,
           source: provider.source,
         }
       } catch {
+        signal?.throwIfAborted()
         this.markProviderFailure(provider)
       }
     }
@@ -340,8 +343,8 @@ function createRandomImageProviders(): RandomImageProvider[] {
 
 const randomImageProviderCoordinator = new RandomImageProviderCoordinator(createRandomImageProviders())
 
-export async function fetchRandomPuzzleImageResult(query?: string): Promise<RandomPuzzleImageResult> {
-  return randomImageProviderCoordinator.fetch(query)
+export async function fetchRandomPuzzleImageResult(query?: string, signal?:AbortSignal): Promise<RandomPuzzleImageResult> {
+  return randomImageProviderCoordinator.fetch(query,signal)
 }
 
 export async function fetchRandomPuzzleImage(query?: string): Promise<string> {

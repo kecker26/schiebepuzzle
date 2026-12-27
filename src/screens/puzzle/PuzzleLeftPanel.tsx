@@ -337,7 +337,7 @@ export default function PuzzleLeftPanel({
       : effectiveChallengeMode === 'soft'
       ? challengeForecast?.isClean
         ? challengeForecast.medal
-          ? 'Clean bleiben, um diese Prognose zu sichern.'
+          ? 'Ohne Hilfen weiterspielen, um diese Prognose zu sichern.'
           : 'Aktuell keine Einstufung; mindestens ein Ziel muss strikt unterboten werden.'
         : 'Mit Hilfe bleibt der Vergleich informativ und zählt als unterstützt.'
       : effectiveChallengeMode === 'qualification'
@@ -606,8 +606,11 @@ export default function PuzzleLeftPanel({
           </div>
         ) : challengeTarget && (
           <div className="round-budget" aria-label={challengeAccessibilityLabel}>
-            <span>{effectiveChallengeMode === 'soft' ? 'Schätzung' : challengeModeLabel}{effectiveChallengeMode !== 'qualification' && <> · {challengeForecastLabel}</>}</span>
-            <span>{fixedMedals ? 'Gold' : 'Ziel'} {formatElapsedTime(challengeTarget.time)} · {challengeTarget.moves} Züge</span>
+            {fixedMedals && diamondLimits ? <details>
+              <summary>Aktuell erreichbar: {challengeForecastLabel}</summary>
+              Gold und zusätzlich höchstens {formatElapsedTime(diamondLimits.time)}{diamondLimits.moves !== null ? ' oder ' + diamondLimits.moves + ' Züge' : ''} für Diamant.
+            </details> : <span>{effectiveChallengeMode === 'soft' ? 'Schätzung' : challengeModeLabel}{effectiveChallengeMode !== 'qualification' && <> · {challengeForecastLabel}</>}</span>}
+            <span>{fixedMedals ? 'Gold bis' : 'Ziel'} {formatElapsedTime(challengeTarget.time)} und {challengeTarget.moves} Züge</span>
           </div>
         )}
         {!isPaused ? (

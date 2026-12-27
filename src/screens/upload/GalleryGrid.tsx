@@ -1,3 +1,4 @@
+import {previewSources} from '../../services/motifPreview'
 import { useMemo, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from 'react'
 import { Check, ChevronLeft, ChevronRight, Expand, Grid2X2, ImageOff, Layers, Search, Tag, X } from 'lucide-react'
 import { handleDirectionalFocusNavigation } from '../../app/directionalFocusNavigation.ts'
@@ -22,6 +23,8 @@ export function useGalleryPageSize() {
 }
 
 interface GalleryGridProps {
+  selection?: string[] | null
+  toggleSelection?: (id:string)=>void
   entries: GalleryDisplayEntry[]
   activeIndex: number
   pageSize: number
@@ -43,13 +46,13 @@ interface GalleryGridProps {
 
 function MotifImage({ item }: { item: SolvedGalleryEntry }) {
   const [failed, setFailed] = useState<string[]>([])
-  const src = [item.previewImage, item.sourceImage].find(image => image && !failed.includes(image))
+  const src = previewSources(item,null,true).find(image => image && !failed.includes(image))
   return src ? <img alt="" decoding="async" src={src} onError={() => setFailed(previous => [...previous, src])} />
     : <ImageOff aria-hidden="true" />
 }
 
 export default function GalleryGrid({
-  entries, activeIndex, pageSize, tags, activeTags, tagSearch, onSearch, onToggleTag, onClear, onManage,
+  selection, toggleSelection, entries, activeIndex, pageSize, tags, activeTags, tagSearch, onSearch, onToggleTag, onClear, onManage,
   onSelect, onOpen, nextMedals, gridRef, onNavigate, expanded, onExpand,
 }: GalleryGridProps) {
   const page = Math.floor(activeIndex / pageSize)
@@ -152,11 +155,11 @@ export default function GalleryGrid({
               const medalText = medal ? formatChallengeMedalLabel(medal) + (next ? '-Aufstieg' : '') : ''
               const caption = [difficulty, formatDate(item.completedAt), medalText].filter(Boolean).join(' · ')
               return (
-                <button type="button" key={entry.id} tabIndex={selected ? 0 : -1} aria-pressed={selected}
-                  aria-label={`Motiv ${index + 1} ${selected ? 'öffnen' : 'auswählen'}, ${caption}`}
-                  data-app-tooltip={caption} onClick={() => selected ? onOpen(entry) : onSelect(index)}>
+                <button type="button" key={entry.id} tabIndex={selected ? 0 : -1} aria-pressed={selection ? selection.includes(item.id) : selected}
+                  aria-label={`Motiv ${index + 1} ${selection ? 'markieren' : selected ? 'öffnen' : 'auswählen'}, ${caption}`}
+                  data-app-tooltip={caption} onClick={() => selection ? toggleSelection?.(item.id) : selected ? onOpen(entry) : onSelect(index)}>
                   <MotifImage key={item.id} item={item} />
-                  {selected && <Check className="catalog-check" />}
+                  {(selection ? selection.includes(item.id) : selected) && <Check className="catalog-check" />}
                   <span className="catalog-legend">
                     <i style={{ backgroundColor: STATS_DIFFICULTY_COLORS[level] }} />
                     <span>{difficulty}</span>

@@ -749,7 +749,7 @@ function isReplayableGalleryEntry(entry: Pick<SolvedGalleryEntry, 'sourceImage' 
 }
 
 export function getGalleryMotifKey(entry: SolvedGalleryEntry): string {
-  return entry.sourceImage ?? entry.previewImage ?? `missing:${entry.id}`
+  return ('motifKey' in entry && typeof entry.motifKey === 'string' ? entry.motifKey : entry.sourceImage) ?? entry.previewImage ?? `missing:${entry.id}`
 }
 
 export function getUniqueGalleryMotifEntryIds(entries: SolvedGalleryEntry[]): string[] {

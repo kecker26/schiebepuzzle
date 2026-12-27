@@ -1,4 +1,5 @@
-﻿import {
+import { player } from '../app/playerProfile'
+import {
   PersistedPuzzleProgress,
   ImageThemePalette,
   PuzzleConfig,
@@ -7,7 +8,14 @@
 } from '../types/index'
 import { requestJson, requestOk } from './api/apiClient.ts'
 
+export function editSave(id: string, patch: { name?: string; pinned?: boolean }) {
+  return requestJson<SavedGameSummary>('/api/saves/' + encodeURIComponent(id) + '?compact=1', {
+    method: 'PATCH', body: JSON.stringify(patch),
+  })
+}
+
 interface CreateSavePayload {
+  archiveId?: string
   image: string
   croppedImage: string
   previewImage: string
@@ -33,7 +41,7 @@ export async function loadSavedGame(id: string): Promise<SavedGameData> {
 }
 
 export function getSavedGamePreviewUrl(id: string): string {
-  return `/api/saves/${encodeURIComponent(id)}/preview`
+  return `/api/saves/${encodeURIComponent(id)}/preview` + (player ? '?profile=' + player : '')
 }
 
 export async function createSavedGame(

@@ -1,3 +1,5 @@
+import { restorePreferences } from '../services/BackupService'
+import { loadPreference, preference } from '../app/playerProfile'
 import { getDifficultyOption } from '../utils/puzzleDifficulty.ts'
 import type { SaveTitleActions } from '../app/useSaveTitles.ts'
 import { type ChangeEvent, type DragEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -94,7 +96,7 @@ interface UploadScreenProps {
   isFetchingRandom: boolean
   randomImageError: string | null
   randomImageQuery?: string
-  onFetchRandomImage: (query?: string) => Promise<void> | void
+  onFetchRandomImage: (query?: string, signal?: AbortSignal) => Promise<void> | void
   onRandomImageQueryChange?: (query: string) => void
   onLoadSavedGame: (saveId: string) => Promise<void>
   onDeleteSavedGame: (saveId: string) => Promise<void>
@@ -261,6 +263,15 @@ export default function UploadScreen({
   const pendingStartFocusRef = useRef<StartFocusTarget | null>(null)
   const handledCommandRequestIdRef = useRef<number | null>(null)
   const dragDepthRef = useRef(0)
+  const imageRequest = useRef<AbortController | null>(null)
+  useEffect(()=>()=>imageRequest.current?.abort(),[])
+  const [queries, setQueries] = useState(() => loadPreference<string[]>('search-log', []))
+  const rememberQuery = useCallback((value: string) => {
+    if (!value || !loadPreference('historyOptIn',false)) return
+    const list = [value,...loadPreference<string[]>('search-log',[]).filter(s => s !== value)].slice(0,12)
+    preference('search-log',list)
+    setQueries(list)
+  },[])
   const selectionImageRequestLockRef = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [isDragActive, setIsDragActive] = useState(false)
@@ -282,6 +293,7 @@ export default function UploadScreen({
   const [isShowingBackupBrowser, setIsShowingBackupBrowser] = useState(false)
   const [availableBackupFiles, setAvailableBackupFiles] = useState<PuzzleDataBackupFile[]>([])
   const [backupStatusMessage, setBackupStatusMessage] = useState<string | null>(null)
+  const [restoreOptions,setRestoreOptions] = useState(false)
   const [pendingBackupImport, setPendingBackupImport] = useState<PuzzleDataBackupFile | null>(null)
   const [contextMenuState, setContextMenuState] = useState<UploadContextMenuState | null>(null)
   const [uploadClipboardPasteStatus, setUploadClipboardPasteStatus] = useState<UploadClipboardPasteStatus>('idle')
@@ -294,12 +306,15 @@ export default function UploadScreen({
 
     const searchQuery = randomImageQuery.trim()
     selectionImageRequestLockRef.current = true
+    const request = new AbortController()
     try {
-      await onFetchRandomImage(searchQuery || undefined)
+      imageRequest.current = request
+      rememberQuery(searchQuery)
+      await onFetchRandomImage(searchQuery || undefined, request.signal)
     } finally {
-      selectionImageRequestLockRef.current = false
+      if (imageRequest.current === request) selectionImageRequestLockRef.current = false
     }
-  }, [isSelectionImageRequestBusy, onFetchRandomImage, randomImageQuery])
+  }, [isSelectionImageRequestBusy, onFetchRandomImage, randomImageQuery, rememberQuery])
 
   useEffect(() => {
     const uploadContainer = uploadContainerRef.current
@@ -746,16 +761,22 @@ export default function UploadScreen({
 
     clearError()
     selectionImageRequestLockRef.current = true
+    const request = new AbortController()
+    imageRequest.current = request
     setIsGeneratingPromptImage(true)
 
     try {
-      const generatedImage = await generatePromptImage(prompt)
+      const generatedImage = await generatePromptImage(prompt, request.signal)
+      if (request.signal.aborted) return
       onImageLoaded(generatedImage.imageSrc, true, generatedImage.source)
     } catch (promptImageError) {
+      if (request.signal.aborted) return
       setTimedError(`KI-Bild konnte nicht erstellt werden: ${getErrorMessage(promptImageError)}`)
     } finally {
-      setIsGeneratingPromptImage(false)
-      selectionImageRequestLockRef.current = false
+      if (request === imageRequest.current) {
+        setIsGeneratingPromptImage(false)
+        selectionImageRequestLockRef.current = false
+      }
     }
   }, [clearError, isSelectionImageRequestBusy, onImageLoaded, promptImagePrompt, setTimedError])
 
@@ -1051,6 +1072,8 @@ export default function UploadScreen({
 
   const handleBackupImportSelection = (backupFile: PuzzleDataBackupFile) => {
     setIsShowingBackupBrowser(false)
+    setRestoreOptions(false)
+    setRestoreOptions(false)
     setPendingBackupImport(backupFile)
   }
 
@@ -1102,6 +1125,10 @@ export default function UploadScreen({
     setIsImportingBackup(true)
     try {
       const result = await onImportBackupFile(pendingBackupImport.fileName)
+      if (restoreOptions && pendingBackupImport.preferences) {
+        restorePreferences(pendingBackupImport.preferences)
+        window.location.reload()
+      }
       const galleryMotifsCount = countUniqueGalleryEntries(result.gallery.entries)
       const galleryMotifsLabel = formatGalleryMotifDativeCount(galleryMotifsCount)
       setPendingBackupImport(null)
@@ -1235,10 +1262,10 @@ export default function UploadScreen({
     },
     {
       id: 'clean',
-      label: 'Sauber',
+      label: 'Ohne Hilfen',
       value: isLoadingStats ? '...' : `${stats?.cleanSolvedCount ?? 0}`,
       detail: 'Ohne Hinweise oder Auto-Züge, soweit erfasst',
-      helpText: 'Siege ohne Hilfen (Hinweise, Ghost, Heatmap, Auto-Züge oder Solver-Unterstützung). Ältere Läufe ohne Profil können nicht sauber eingeordnet werden.',
+      helpText: 'Siege ohne Hilfen (Hinweise, Geisterbild, Heatmap, Auto-Züge oder Solver-Unterstützung). Ältere Läufe ohne Profil können nicht sauber eingeordnet werden.',
       springValue: isLoadingStats ? null : stats?.cleanSolvedCount ?? 0,
     },
     {
@@ -1246,7 +1273,7 @@ export default function UploadScreen({
       label: 'Unterstützt',
       value: isLoadingStats ? '...' : `${stats?.assistedSolvedCount ?? 0}`,
       detail: 'Mit Hilfen oder Auto-Zügen, soweit erfasst',
-      helpText: 'Siege mit mindestens einem Hinweis, Auto-Zug oder Solver-Schritt. Gezahlt werden nur Läufe mit auswertbarem Profil.',
+      helpText: 'Siege mit mindestens einem Hinweis, Auto-Zug, Geisterbild, Heatmap-Einsatz oder Solver-Schritt. Gezählt werden nur Läufe mit auswertbarem Profil.',
       springValue: isLoadingStats ? null : stats?.assistedSolvedCount ?? 0,
     },
     {
@@ -1500,6 +1527,19 @@ export default function UploadScreen({
         >
           <AnimatedReveal level="medium">
             <h2>Bild auswählen</h2>
+            {isSelectionImageRequestBusy ? <button className="image-cancel" type="button" onClick={() => {
+              imageRequest.current?.abort()
+              selectionImageRequestLockRef.current = false
+              setIsGeneratingPromptImage(false)
+            }} data-app-tooltip="Bereits laufende Anbieteranfragen können trotzdem Kosten verursachen.">Anfrage abbrechen</button> : loadPreference('historyOptIn', false) && <div className="image-history">
+              <select aria-label="Bildverlauf" value="" onChange={e => {
+                const value = e.target.value
+                if (value.startsWith('Prompt: ')) setPromptImagePrompt(value.slice(8))
+                else onRandomImageQueryChange(value)
+              }}><option value="">Bildverlauf</option>{queries.map(q => <option key={q}>{q}</option>)}</select>
+              <button type="button" disabled={!promptImagePrompt.trim()} onClick={() => rememberQuery('Prompt: ' + promptImagePrompt.trim())}>Prompt merken</button>
+              <button type="button" onClick={() => { preference('search-log',[]); setQueries([]) }}>Verlauf löschen</button>
+            </div>}
             <UploadMenuCards
               fileInputRef={fileInputRef}
               promptInputRef={promptInputRef}
@@ -1655,6 +1695,9 @@ export default function UploadScreen({
                 {pendingBackupImport.savedGamesCount} Spielstände · {pendingBackupImport.totalSolved} Siege · {pendingBackupImportMotifsLabel}</>}
               description={
                 <p>
+                  Aktuell: {savedGames.length} Spielstände · {stats?.totalSolved ?? 0} Siege · {galleryUniqueEntriesCount} Motive.<br />
+                  {pendingBackupImport.skipped?.length ? <>Nicht übernommen (ungültig oder über 30): {pendingBackupImport.skipped.join(', ')}.<br /></> : null}
+                  {pendingBackupImport.preferences && <label><input type="checkbox" checked={restoreOptions} onChange={e => setRestoreOptions(e.target.checked)} /> Einstellungen übernehmen und neu laden<br /></label>}
                   Sammlungen, Tags und Bilddaten sind ebenfalls enthalten. Der aktuelle Datenstand wird dabei komplett ersetzt.
                 </p>
               }

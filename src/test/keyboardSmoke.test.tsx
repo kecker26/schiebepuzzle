@@ -824,10 +824,10 @@ describe('keyboard smoke tests', () => {
       />
     )
 
-    const resumeButton = await screen.findByRole('button', { name: 'Letzte Sitzung fortsetzen' })
+    const resumeButton = await screen.findByRole('button', { name: 'Fortsetzen' })
 
     await waitFor(() => {
-      expect(document.activeElement).toBe(resumeButton)
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Spiel starten' }))
     })
 
     expect(screen.getByText('Statistik zuletzt geöffnet.')).toBeTruthy()
@@ -848,7 +848,7 @@ describe('keyboard smoke tests', () => {
     const { rerender } = render(<StartScreen {...props} />)
     const start = screen.getByRole('button', { name: 'Spiel starten' })
     await waitFor(() => expect(document.activeElement).toBe(start))
-    expect(screen.queryByRole('button', { name: 'Letzte Sitzung fortsetzen' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Fortsetzen' })).toBeNull()
     fireEvent.click(start)
     expect(onStart).toHaveBeenCalledOnce()
 
@@ -866,8 +866,9 @@ describe('keyboard smoke tests', () => {
         }}
       />
     )
-    const resume = screen.getByRole('button', { name: 'Letzte Sitzung fortsetzen' })
-    await waitFor(() => expect(document.activeElement).toBe(resume))
+    const resume = screen.getByRole('button', { name: 'Fortsetzen' })
+    expect(start.nextElementSibling).toBe(resume)
+    expect(document.activeElement).toBe(start)
     expect(screen.getByRole('heading', { name: 'Am Bergsee' })).toBeTruthy()
     expect(screen.getByText(/4 × 4.*1:23/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Nächstes Medaillenziel.*3 Motive für Silber/ }))
@@ -3357,6 +3358,8 @@ describe('keyboard smoke tests', () => {
 
     veryHardFilterButton.focus()
     fireEvent.keyDown(window, { key: 'Tab' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Filter zurücksetzen' }))
+    fireEvent.keyDown(window, { key: 'Tab' })
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Filter' }))
     fireEvent.keyDown(window, { key: 'Tab' })
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Vollbild' }))
@@ -4262,9 +4265,9 @@ describe('keyboard smoke tests', () => {
     )
 
     expect(screen.getByText(/Dieser Lauf bleibt eine Übung und erhält keine Medaille/)).toBeTruthy()
-    expect(screen.getByText('Ghost 1x / 12s')).toBeTruthy()
+    expect(screen.getByText('Geisterbild 1x / 12s')).toBeTruthy()
     expect(screen.getByText('Heatmap 1x / 8s')).toBeTruthy()
-    expect(screen.getByText(/1x Ghost \(12s\)/)).toBeTruthy()
+    expect(screen.getByText(/1x Geisterbild \(12s\)/)).toBeTruthy()
     expect(screen.getByText(/1x Heatmap \(8s\)/)).toBeTruthy()
     expect(screen.getByText('Mit Hilfe: als verwandter Übungslauf gespeichert')).toBeTruthy()
     expect(screen.getByText('Übung abgeschlossen')).toBeTruthy()
@@ -4633,7 +4636,7 @@ describe('keyboard smoke tests', () => {
     expect(document.activeElement).toBe(replayButton)
   })
 
-  it('does not render a status badge when recording stats fails', async () => {
+  it('offers a keyboard-accessible retry when recording stats fails', async () => {
     const user = userEvent.setup()
 
     render(
@@ -4667,10 +4670,12 @@ describe('keyboard smoke tests', () => {
     const startButton = screen.getByRole('button', { name: 'Zur Startseite' })
 
     expect(screen.getByText(/Tastatur: Tab, Shift\+Tab, Pfeile, Pos1 und Ende/i)).toBeTruthy()
-    expect(screen.queryByText('Statistik konnte nicht aktualisiert werden.')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('Statistik konnte nicht aktualisiert werden.')
+    const retry = screen.getByRole('button', { name: 'Erneut sichern' })
     expect(document.activeElement).toBe(replayButton)
 
+    await user.tab()
+    expect(document.activeElement).toBe(retry)
     await user.tab()
     const details = screen.getByRole('button', { name: 'Stufenvergleich' })
     expect(document.activeElement).toBe(details)
@@ -5011,7 +5016,7 @@ describe('keyboard smoke tests', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Weitere Auswertungen' }))
     expect(container.querySelector('.stats-visual-kpi-grid')).toBeTruthy()
     expect(container.querySelector('.stats-visual-dashboard-grid')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Diagramme und Verteilungen' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Diagramme und Verteilungen · Gesamt' }))
     expect(container.querySelectorAll('.stats-visual-dashboard-grid > .stats-report-card')).toHaveLength(5)
     expect(screen.getByText('Challenge-Erfolge')).toBeTruthy()
     expect(screen.getByText('1 Motive')).toBeTruthy()
@@ -5183,7 +5188,7 @@ describe('keyboard smoke tests', () => {
       { ...createCompletionRecord('2', '2026-04-11T10:00:00.000Z'), config: { rows: 4, cols: 4 } },
     ]
     const standardDifficultyStats = DIFFICULTY_OPTIONS.map((option) => ({ option, stats: null }))
-    const { container } = render(
+    render(
       <UploadStatsVisualReport
         stats={null}
         gallery={null}
@@ -5204,22 +5209,21 @@ describe('keyboard smoke tests', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Weitere Auswertungen' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Diagramme und Verteilungen' }))
-    const runTypeCard = container.querySelector<HTMLElement>('.stats-visual-donut-card')
-    expect(runTypeCard).toBeTruthy()
-    const allButton = within(runTypeCard!).getByRole('button', { name: 'Alle' })
-    const normalButton = within(runTypeCard!).getByRole('button', { name: 'Normal' })
+    fireEvent.click(screen.getByRole('button', { name: 'Diagramme und Verteilungen · Gesamt' }))
+    const levelFilters = within(screen.getByRole('group', { name: 'Schwierigkeiten filtern' }))
+    const allButton = levelFilters.getByRole('button', { name: 'Alle' })
+    const normalButton = levelFilters.getByRole('button', { name: 'Normal' })
     expect(allButton.getAttribute('aria-pressed')).toBe('true')
     expect(normalButton.getAttribute('aria-pressed')).toBe('false')
 
     fireEvent.click(normalButton)
 
-    const updatedRunTypeCard = container.querySelector<HTMLElement>('.stats-visual-donut-card')
-    expect(updatedRunTypeCard).toBeTruthy()
-    expect(within(updatedRunTypeCard!).getByRole('button', { name: 'Alle' }).getAttribute('aria-pressed')).toBe('false')
-    expect(within(updatedRunTypeCard!).getByRole('button', { name: 'Normal' }).getAttribute('aria-pressed')).toBe('true')
+    expect(allButton.getAttribute('aria-pressed')).toBe('false')
+    expect(normalButton.getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByText(/Durchschnittlicher Score für Normal/)).toBeTruthy()
     expect(screen.getByText('Challenge-Erfolge')).toBeTruthy()
+    fireEvent.click(levelFilters.getByRole('button', { name: 'Filter zurücksetzen' }))
+    expect(allButton.getAttribute('aria-pressed')).toBe('true')
   })
 
   it.each([
@@ -5501,10 +5505,10 @@ describe('keyboard smoke tests', () => {
     expect(screen.queryByText(/^grid$/i)).toBeNull()
 
     const extraMoveBadges = Array.from(container.querySelectorAll('.stats-extra-moves-badge'))
-    expect(extraMoveBadges.map((badge) => badge.textContent?.trim())).toEqual(['+2 Korr.', '+3 Korr.'])
+    expect(extraMoveBadges.map((badge) => badge.textContent?.trim())).toEqual(['1 zurück · 0 vor', '1 zurück · 0 vor'])
 
     const assistanceBadges = Array.from(container.querySelectorAll<HTMLElement>('.stats-assistance-badge'))
-    const cleanBadges = assistanceBadges.filter((badge) => badge.textContent?.includes('Clean'))
+    const cleanBadges = assistanceBadges.filter((badge) => badge.textContent?.includes('Ohne Hilfen'))
     const autoBadges = assistanceBadges.filter((badge) => badge.textContent?.includes('Auto-Zug'))
 
     expect(cleanBadges.length).toBe(2)
@@ -6363,6 +6367,7 @@ describe('keyboard smoke tests', () => {
         screen.getByRole('button', { name: 'Anderes Bild mit diesen Suchbegriffen laden' }),
         ...screen.getAllByRole('radio'),
         screen.getByRole('button', { name: 'Zurück' }),
+        screen.getByRole('button', { name: 'Kacheln prüfen' }),
         playButton,
       ]
       for (const action of nextActions) {

@@ -303,7 +303,7 @@ export function getCompletionExtraMoves(entry: Pick<PuzzleCompletionRecord, 'mov
 export function formatAssistanceModeLabel(mode: PuzzleAssistanceMode | null | undefined): string {
   switch (mode) {
     case 'clean':
-      return 'Clean'
+      return 'Ohne Hilfen'
     case 'hinted':
       return 'Hilfen'
     case 'auto-assisted':
@@ -314,7 +314,7 @@ export function formatAssistanceModeLabel(mode: PuzzleAssistanceMode | null | un
 }
 
 export function formatProfileSourceLabel(hasDetailedProfile: boolean): string {
-  return hasDetailedProfile ? 'Laufprofil' : 'Legacy-Daten'
+  return hasDetailedProfile ? 'Laufprofil' : 'Ohne Profil'
 }
 
 export function formatDayLabel(days: number): string {
@@ -512,7 +512,7 @@ export const GALLERY_ASSISTANCE_FILTER_OPTIONS: GallerySelectOption<GalleryAssis
   { id: 'assisted', label: 'Nur unterstützt' },
   { id: 'hinted', label: 'Nur mit Hilfen' },
   { id: 'auto-assisted', label: 'Nur mit Auto-Zug' },
-  { id: 'legacy', label: 'Nur Legacy-Daten' },
+  { id: 'legacy', label: 'Ohne Profil' },
 ]
 
 export const GALLERY_MEDAL_HUNT_FILTER_OPTIONS: GallerySelectOption<GalleryMedalHuntFilter>[] = [
@@ -528,7 +528,7 @@ export const GALLERY_SORT_OPTIONS: GallerySelectOption<GallerySortOption>[] = [
   { id: 'fastest', label: 'Schnellste Zeit' },
   { id: 'fewest-moves', label: 'Wenigste Netto-Züge' },
   { id: 'fewest-actions', label: 'Wenigste Aktionen' },
-  { id: 'fewest-detours', label: 'Wenigste Korrekturen' },
+  { id: 'fewest-detours', label: 'Wenigste Zusatzaktionen' },
   { id: 'upgrade-potential', label: 'Bestes Upgrade-Potenzial' },
 ]
 
@@ -652,7 +652,7 @@ export function getCompletionBadges(entry: PuzzleCompletionRecord, stats: Puzzle
     && entry.assistanceMode === 'clean'
     && entry.moves === bestCleanMoves
   ) {
-    badges.push('Clean-Rekord')
+    badges.push('Rekord ohne Hilfen')
   }
 
   return badges

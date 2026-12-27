@@ -40,7 +40,7 @@ export default function UploadSavedGameItem({
         </span>
         <span className="save-name">
           <strong title={save.name}>{needsSaveTitle(save) ? 'Ohne Titel' : save.name}</strong>
-          <time dateTime={save.updatedAt}>{formatDate(save.updatedAt)}</time>
+          <time dateTime={save.updatedAt}>{save.pinned && "Angeheftet · "}{formatDate(save.updatedAt)}</time>
         </span>
         <span className="save-level">
           <strong>{save.config.rows} × {save.config.cols}</strong>

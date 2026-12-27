@@ -1,3 +1,4 @@
+import { loadPreference } from '../app/playerProfile'
 import MusicPlaybackController from './MusicPlaybackController.ts'
 import type { MusicStyleId } from './musicStyles.ts'
 
@@ -132,6 +133,7 @@ class AudioService {
   }
 
   playMove(): void {
+    if (loadPreference('silentEffects', false)) return
     const context = this.ensureReadyContext()
     if (!context || !this.sfxGain) return
 
@@ -185,6 +187,7 @@ class AudioService {
   }
 
   playCorrectPlacement(durationMs: number): void {
+    if (loadPreference('silentEffects', false)) return
     const context = this.ensureReadyContext()
     if (!context || !this.sfxGain) return
 
@@ -216,6 +219,7 @@ class AudioService {
   }
 
   playBlockedTile(): void {
+    if (loadPreference('silentEffects', false)) return
     const context = this.ensureReadyContext()
     if (!context || !this.sfxGain) return
 
@@ -248,6 +252,7 @@ class AudioService {
   }
 
   playWinCelebration(durationMs: number): void {
+    if (loadPreference('silentEffects', false)) return
     const context = this.ensureReadyContext()
     if (!context || !this.sfxGain) return
 

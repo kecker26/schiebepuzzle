@@ -1,3 +1,4 @@
+import { Recordings } from '../../components/Recording'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import {
   Maximize2, ChartNoAxesColumn, ChevronDown, ChevronRight, Crosshair, Image, Layers,
@@ -366,6 +367,7 @@ export default function UploadGalleryDetailDialog({
                 )}
               </div>
             )}
+            {view === 'compare' && <Recordings entries={timelineEntries} />}
             {view === 'compare' && choice && (
               <GalleryRunComparison
                 choice={choice}

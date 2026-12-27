@@ -14,7 +14,7 @@ interface SolvedGalleryResult {
   resetGallery: () => Promise<void>
 }
 
-export function useSolvedGallery(): SolvedGalleryResult {
+export function useSolvedGallery(welcome = false): SolvedGalleryResult {
   const [gallery, setGallery] = useState<SolvedGallery | null>(null)
   const [isLoadingGallery, setIsLoadingGallery] = useState(true)
   const [isResettingGallery, setIsResettingGallery] = useState(false)
@@ -53,8 +53,18 @@ export function useSolvedGallery(): SolvedGalleryResult {
   }, [])
 
   useEffect(() => {
-    void refreshGallery()
-  }, [refreshGallery])
+    if (!welcome) {
+      if (!gallery || gallery.overview) void refreshGallery()
+      return
+    }
+    if (gallery) return
+    let cancelled = false
+    void loadSolvedGallery(true).then(data => {
+      if (!cancelled) setGallery(current=>current ?? data)
+    }).catch(error=>{ if (!cancelled) setGalleryError(getErrorMessage(error)) })
+      .finally(()=>{ if (!cancelled) setIsLoadingGallery(false) })
+    return () => {cancelled=true}
+  }, [refreshGallery,welcome,gallery])
 
   return {
     gallery,

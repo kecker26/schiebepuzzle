@@ -7,6 +7,9 @@ dist/
 *.log
 *.tsbuildinfo
 spielstaende/
+spielstaende.previous/
+spielstaende.*.stage/
+spielerprofile/
 backups/
 statistik-exporte/
 preview.*.txt

@@ -209,6 +209,8 @@ export default function UploadGalleryPanel({
   const [currentIndex, setCurrentIndex] = useState(0)
   const pageSize = useGalleryPageSize()
   const gridRef = useRef<HTMLDivElement>(null)
+  const [multi, setMulti] = useState<string[]|null>(null)
+  const [multiBusy,setMultiBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [tagSearch, setTagSearch] = useState('')
   const [pendingDeleteEntry, setPendingDeleteEntry] = useState<PendingGalleryDeletionRequest | null>(null)
@@ -1046,7 +1048,31 @@ export default function UploadGalleryPanel({
               />
             </div>
 
-            <GalleryGrid
+            <div className="multi-actions">
+              <button disabled={multiBusy} onClick={()=>setMulti(multi?null:[])}>{multi?'Auswahl aufheben ('+multi.length+')':'Mehrfachauswahl'}</button>
+              {!!multi?.length && <>
+                <button disabled={multiBusy} onClick={async ()=>{
+                  const tag=window.prompt('Tag für '+multi.length+' Motive')?.trim()
+                  if(!tag) return
+                  setMultiBusy(true)
+                  try { await handleEditEntryTags(multi,[tag]); setMulti(null) } catch { /* Fehler im Galeriepanel */ } finally {setMultiBusy(false)}
+                }}>Tag hinzufügen</button>
+                <select aria-label="Zur Sammlung" disabled={multiBusy} value="" onChange={async e=>{
+                  const id=e.target.value
+                  if (!id) return
+                  setMultiBusy(true)
+                  try {
+                    if (id==='new') {
+                      const name=window.prompt('Name der Sammlung')?.trim()
+                      if(!name)return
+                      await onCreateCollection(name,multi)
+                    } else await onAddCollectionImages(id,multi)
+                    setMulti(null)
+                  } catch { /* Fehler im Galeriepanel */ } finally {setMultiBusy(false)}
+                }}><option value="">Zur Sammlung …</option><option value="new">Neue Sammlung …</option>{collections.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+              </>}
+            </div>
+            <GalleryGrid selection={multi} toggleSelection={id=>setMulti(prev=>prev?.includes(id)?prev.filter(v=>v!==id):[...prev??[],id])}
               entries={visibleEntries}
               activeIndex={activeIndex}
               pageSize={pageSize}

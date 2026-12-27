@@ -1,3 +1,5 @@
+import { loadPreference } from '../app/playerProfile'
+import { useRecording, type Frame } from '../components/Recording'
 import { AnimatePresence } from 'motion/react'
 import { type ChangeEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type AppContextMenuHandler, type AppContextMenuRequest } from '../app/appContextMenu.ts'
@@ -111,7 +113,7 @@ interface PuzzleScreenProps {
   challengeMode?: PersistedPuzzleProgress['challengeMode']
   onProgressChange?: (progress: PersistedPuzzleProgress | null) => void
   registerProgressSnapshotProvider?: (provider: (() => PersistedPuzzleProgress | null) | null) => void
-  onWin: (stats: WinStats) => void
+  onWin: (stats: WinStats, frames?: Frame[]) => void
   onQuit: () => void
   onGoToStartScreen: () => void
   onRestart: () => void
@@ -613,9 +615,12 @@ export default function PuzzleScreen({
     hideTileNumbers()
   }, [cancelSuggestionFlow, hideTileNumbers])
 
+  const allowAid = useCallback(() => challengeTarget?.medalRulesVersion !== 2 || isMedalPractice ||
+    !loadPreference('askAid', true) || window.confirm('Als Übung fortsetzen? Mit dieser Hilfe ist für diese Partie keine Medaille mehr möglich.'), [challengeTarget?.medalRulesVersion, isMedalPractice])
   const handleShowTileNumbers = useCallback(() => {
     if (!puzzleState || isPaused || areGameAidsLocked) return
 
+    if (!allowAid()) return
     showBoardToolHelp('tile-numbers')
     endActiveBoardHelp()
     setAreTileNumbersVisible(true)
@@ -627,7 +632,7 @@ export default function PuzzleScreen({
       tileNumbersTimeoutRef.current = null
       hideTileNumbers()
     }, TILE_NUMBER_PREVIEW_MS)
-  }, [areGameAidsLocked, challengeTarget?.medalRulesVersion, endActiveBoardHelp, hideTileNumbers, isPaused, puzzleState, showBoardToolHelp, startTileNumberCorrectnessPulse])
+  }, [allowAid, areGameAidsLocked, challengeTarget?.medalRulesVersion, endActiveBoardHelp, hideTileNumbers, isPaused, puzzleState, showBoardToolHelp, startTileNumberCorrectnessPulse])
 
   const mapTileValueToId = useCallback((state: PuzzleState, tileValue: number): string | null => {
     const directTile = state.tiles[tileValue]
@@ -957,6 +962,7 @@ export default function PuzzleScreen({
     correctTilePulseFrameRef.current = window.requestAnimationFrame(animate)
   }, [prefersReducedMotion, stopCorrectTilePulse])
 
+  const frames = useRecording(puzzleState, runMetrics, elapsedTime)
   const startWinCelebration = useCallback((stats: WinStats) => {
     stopCelebrationFrame()
     clearCorrectTilePulse()
@@ -977,11 +983,11 @@ export default function PuzzleScreen({
       celebrationFrameRef.current = null
       celebrationRendererRef.current?.clear()
       setIsCelebratingWin(false)
-      onWin(stats)
+      onWin(stats, frames.current)
     }
 
     celebrationFrameRef.current = window.requestAnimationFrame(animateCelebration)
-  }, [clearCorrectTilePulse, onWin, prefersReducedMotion, stopCelebrationFrame])
+  }, [frames, clearCorrectTilePulse, onWin, prefersReducedMotion, stopCelebrationFrame])
 
 
   useEffect(() => {
@@ -2312,7 +2318,23 @@ export default function PuzzleScreen({
     setContextMenuPosition(null)
   }, [])
 
+  const drag = useRef<{ id: number; x: number; y: number; tile: string | null } | null>(null)
+  const suppressClick = useRef(false)
+  const finishDrag = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const start = drag.current
+    if (!start || start.id !== event.pointerId) return
+    drag.current = null
+    const dx = event.clientX - start.x, dy = event.clientY - start.y
+    if (Math.hypot(dx,dy) < 9) return
+    suppressClick.current = true
+    if (!puzzleState || isPaused || isInteractionLocked || !start.tile || !engineRef.current?.canMoveTile(puzzleState,start.tile)) return
+    const tile = puzzleState.tiles.find(t => t.id === start.tile)
+    if (!tile) return
+    const distance = dx * (puzzleState.emptyCol - tile.col) + dy * (puzzleState.emptyRow - tile.row)
+    if (distance > Math.hypot(dx,dy) * 0.72) startAnimatedMove(tile.id)
+  }
   const handleCanvasClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    if (event.detail && suppressClick.current) return
     event.currentTarget.focus({ preventScroll: true })
 
     if (!puzzleState || !engineRef.current || puzzleState.isSolved || isPaused || isMoveAnimating || isComputingSuggestionRef.current) {
@@ -2459,6 +2481,7 @@ export default function PuzzleScreen({
 
   const handleShowHint = () => {
     if (areGameAidsLocked) return
+    if (!allowAid()) return
     showBoardToolHelp('hint')
     hideTileNumbers()
     runSuggestionResolution(false)
@@ -2466,6 +2489,7 @@ export default function PuzzleScreen({
 
   const handleShowHintFromHotkey = () => {
     if (areGameAidsLocked) return
+    if (!allowAid()) return
     showBoardToolHelp('hint')
     hideTileNumbers()
     runSuggestionResolution(false, HOTKEY_HINT_PREVIEW_MS)
@@ -2475,6 +2499,7 @@ export default function PuzzleScreen({
   const handleSuggestedMove = () => {
     if (areGameAidsLocked || !puzzleState || !engineRef.current || puzzleState.isSolved || isInteractionLocked) return
 
+    if (!allowAid()) return
     showBoardToolHelp('suggested-move')
 
     const suggestedMoveFromPreview = hintPreview?.tileId ?? null
@@ -2504,6 +2529,7 @@ export default function PuzzleScreen({
     showBoardToolHelp('ghost-preview')
     const nextValue = !isGhostPreviewVisible
     if (nextValue) {
+      if (!allowAid()) return
       endActiveBoardHelp()
       setIsHeatmapOverlayVisible(false)
       setRunMetrics((current) => ({
@@ -2516,13 +2542,14 @@ export default function PuzzleScreen({
       }))
     }
     setIsGhostPreviewVisible(nextValue)
-  }, [areGameAidsLocked, endActiveBoardHelp, ghostPreviewMode, isGhostPreviewVisible, isPaused, showBoardToolHelp])
+  }, [allowAid, areGameAidsLocked, endActiveBoardHelp, ghostPreviewMode, isGhostPreviewVisible, isPaused, showBoardToolHelp])
 
   const toggleHeatmapOverlayVisibility = useCallback(() => {
     if (isPaused || areGameAidsLocked) return
     showBoardToolHelp('heatmap')
     const nextValue = !isHeatmapOverlayVisible
     if (nextValue) {
+      if (!allowAid()) return
       endActiveBoardHelp()
       setIsGhostPreviewVisible(false)
       setRunMetrics((current) => ({
@@ -2535,7 +2562,7 @@ export default function PuzzleScreen({
       }))
     }
     setIsHeatmapOverlayVisible(nextValue)
-  }, [areGameAidsLocked, endActiveBoardHelp, heatmapMode, isHeatmapOverlayVisible, isPaused, showBoardToolHelp])
+  }, [allowAid, areGameAidsLocked, endActiveBoardHelp, heatmapMode, isHeatmapOverlayVisible, isPaused, showBoardToolHelp])
 
   const handleGhostPreviewWeightChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     if (isPaused || areGameAidsLocked) return
@@ -3033,6 +3060,14 @@ export default function PuzzleScreen({
                         cursor: !isInteractionLocked && activeHoverId && puzzleState && rendererRef.current?.isTileMovable(puzzleState, activeHoverId)
                           ? 'grab' : undefined,
                       }}
+                      onPointerDown={e => {
+                        if (!e.isPrimary || e.button !== 0) return
+                        suppressClick.current = false
+                        e.currentTarget.setPointerCapture(e.pointerId)
+                        drag.current = { id:e.pointerId,x:e.clientX,y:e.clientY,tile:getTileIdFromCanvasEvent(e) }
+                      }}
+                      onPointerCancel={() => { drag.current = null; suppressClick.current = true }}
+                      onPointerUp={finishDrag}
                       onClick={handleCanvasClick}
                       onFocus={() => setIsBoardFocused(true)}
                       onBlur={() => setIsBoardFocused(false)}
@@ -3099,6 +3134,8 @@ export default function PuzzleScreen({
                   </div>
                   {isPaused && (
                     <PuzzlePauseOverlay
+                      trainingBoard={(!challengeTarget || isMedalPractice) && !areGameAidsLocked ? puzzleState?.board : undefined}
+                      cols={config.cols}
                       elapsedTime={elapsedTime}
                       onResume={resumePuzzle}
                     />
@@ -3110,8 +3147,12 @@ export default function PuzzleScreen({
                   ? 'Das Puzzlebrett ist der zentrale Spielbereich. Pfeiltasten oder WASD bewegen Kacheln und B holt den Fokus zurück auf das Brett. Im Zielmodus sind die Spielhilfen gesperrt.'
                   : 'Das Puzzlebrett ist der zentrale Spielbereich. Pfeiltasten oder WASD bewegen Kacheln, H zeigt einen Hinweis, Enter spielt den empfohlenen Zug und B holt den Fokus zurück auf das Brett.'}
               </p>
-              <p id={boardCaptionId} className="puzzle-board-caption" aria-live="polite">
-                {boardCaption}
+              <p id={boardCaptionId} className={'puzzle-board-caption' + (!isPaused && loadPreference('spokenBoard',false)?' readable-board':'')} aria-live="polite">
+                {!isPaused && puzzleState && loadPreference('spokenBoard',false)
+                  ? 'Leerfeld in Reihe ' + (puzzleState.emptyRow+1) + ', Spalte ' + (puzzleState.emptyCol+1) + '. Beweglich (Zielreihe/Zielspalte): ' +
+                    puzzleState.tiles.filter(t => engineRef.current?.canMoveTile(puzzleState,t.id))
+                      .map(t => (t.row+1) + '/' + (t.col+1) + ' nach ' + (Math.floor(t.correctIndex/config.cols)+1) + '/' + (t.correctIndex%config.cols+1)).join(', ')
+                  : boardCaption}
               </p>
             </div>
           </div>

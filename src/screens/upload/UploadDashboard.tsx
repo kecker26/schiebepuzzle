@@ -788,7 +788,7 @@ export default function UploadDashboard({
                   {latestGalleryEntry && (
                     <p>Zuletzt gelöst am {formatDate(latestGalleryEntry.completedAt)} · {formatDifficultyLabel(latestGalleryEntry.config)}
                       {' · '}{formatTime(latestGalleryEntry.time)} · {latestGalleryEntry.moves} Netto-Züge · {latestGalleryEntry.hasDetailedProfile
-                        ? `${latestGalleryEntry.actionMoves} Aktionen` : 'Legacy-Daten'}
+                        ? `${latestGalleryEntry.actionMoves} Aktionen` : 'Ohne Profil'}
                     </p>
                   )}
                 </>

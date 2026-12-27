@@ -6855,26 +6855,15 @@
   transform: translate(-50%, -4px);
 }
 
-.stats-visual-kpi-card > .stats-kpi-tooltip {
-  right: 16px;
-  left: auto;
-}
-
 .stats-compact-kpi:hover,
 .stats-compact-kpi:focus,
-.stats-compact-kpi:focus-within,
-.stats-visual-kpi-card:hover,
-.stats-visual-kpi-card:focus,
-.stats-visual-kpi-card:focus-within {
+.stats-compact-kpi:focus-within {
   z-index: 650;
 }
 
 .stats-compact-kpi:hover .stats-kpi-tooltip,
 .stats-compact-kpi:focus .stats-kpi-tooltip,
-.stats-compact-kpi:focus-within .stats-kpi-tooltip,
-.stats-visual-kpi-card:hover .stats-kpi-tooltip,
-.stats-visual-kpi-card:focus .stats-kpi-tooltip,
-.stats-visual-kpi-card:focus-within .stats-kpi-tooltip {
+.stats-compact-kpi:focus-within .stats-kpi-tooltip {
   opacity: 1;
   transform: translateY(4px);
 }
@@ -6885,8 +6874,7 @@
   transform: translate(-50%, 0);
 }
 
-.stats-compact-kpi:focus-visible,
-.stats-visual-kpi-card:focus-visible {
+.stats-compact-kpi:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--primary-color) 72%, white);
   outline-offset: 3px;
 }
@@ -7316,207 +7304,6 @@
 
 /* ─── Stats visual report ─────────────────────────────────────────── */
 
-.stats-run-comparison-layout {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.stats-report-run-verdict {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 16px;
-  padding: 18px 20px;
-}
-
-.stats-report-run-verdict.is-positive {
-  border-color: color-mix(in srgb, #16a34a 30%, var(--glass-panel-border));
-  background:
-    radial-gradient(circle at top left, color-mix(in srgb, #22c55e 18%, transparent) 0%, transparent 54%),
-    color-mix(in srgb, var(--glass-panel-bg) 82%, var(--image-accent-soft));
-}
-
-.stats-report-run-verdict.is-negative {
-  border-color: color-mix(in srgb, var(--danger-color) 30%, var(--glass-panel-border));
-  background:
-    radial-gradient(circle at top left, color-mix(in srgb, var(--danger-color) 16%, transparent) 0%, transparent 54%),
-    color-mix(in srgb, var(--glass-panel-bg) 82%, var(--image-accent-soft));
-}
-
-.stats-run-verdict-main {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.stats-run-verdict-main strong {
-  color: var(--text-main);
-  font-family: var(--font-display);
-  font-size: clamp(20px, 2.2vw, 28px);
-  line-height: 1.05;
-  font-weight: 900;
-  letter-spacing: -0.035em;
-}
-
-.stats-run-verdict-main p {
-  max-width: 76ch;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.6;
-  margin: 0;
-}
-
-.stats-run-verdict-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 0;
-  min-width: 0;
-}
-
-.stats-run-verdict-metrics span {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 7px;
-  min-width: 0;
-  padding: 0 12px;
-}
-
-.stats-run-verdict-metrics span + span {
-  border-left: 1px solid color-mix(in srgb, var(--image-accent-solid) 18%, rgba(148, 163, 184, 0.2));
-}
-
-.stats-run-verdict-metrics small {
-  display: block;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.stats-run-verdict-metrics strong {
-  display: block;
-  color: var(--text-main);
-  font-size: 24px;
-  line-height: 1;
-  font-weight: 900;
-  letter-spacing: -0.04em;
-}
-
-.stats-run-comparison-table-shell {
-  overflow-x: auto;
-  border-radius: 18px;
-  border: 1px solid color-mix(in srgb, var(--image-radiance-border) 42%, var(--glass-panel-border));
-  background:
-    radial-gradient(circle at top right, color-mix(in srgb, var(--image-glow) 16%, transparent) 0%, transparent 42%),
-    color-mix(in srgb, var(--glass-panel-bg) 76%, var(--image-accent-soft));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 8px 18px color-mix(in srgb, var(--image-accent-solid) 4%, rgba(2, 6, 23, 0.08));
-}
-
-.stats-run-comparison-table {
-  width: 100%;
-  min-width: 720px;
-  border-collapse: collapse;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.stats-run-comparison-table caption {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-  border: 0;
-}
-
-.stats-run-comparison-table th,
-.stats-run-comparison-table td {
-  padding: 13px 15px;
-  border-bottom: 1px solid color-mix(in srgb, var(--image-accent-solid) 14%, rgba(148, 163, 184, 0.16));
-  text-align: left;
-  vertical-align: top;
-}
-
-.stats-run-comparison-table thead th {
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  background: color-mix(in srgb, var(--secondary-bg) 54%, transparent);
-}
-
-.stats-run-comparison-table tbody tr:last-child th,
-.stats-run-comparison-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.stats-run-comparison-table tbody th {
-  width: 32%;
-  color: var(--text-main);
-  font-weight: 900;
-}
-
-.stats-run-comparison-table tbody th span,
-.stats-run-comparison-table tbody th small {
-  display: block;
-}
-
-.stats-run-comparison-table tbody th small {
-  margin-top: 5px;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 650;
-  line-height: 1.45;
-}
-
-.stats-run-comparison-table td {
-  font-weight: 750;
-}
-
-.stats-run-comparison-table td:nth-child(2) {
-  color: var(--text-main);
-  font-weight: 900;
-}
-
-.stats-run-comparison-insight {
-  --stats-run-comparison-marker: var(--text-muted);
-  position: relative;
-  display: inline-block;
-  padding-left: 15px;
-  color: var(--text-secondary);
-  line-height: 1.45;
-}
-
-.stats-run-comparison-insight::before {
-  content: '';
-  position: absolute;
-  top: 0.55em;
-  left: 0;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--stats-run-comparison-marker);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--stats-run-comparison-marker) 18%, transparent);
-}
-
-.stats-run-comparison-insight.is-positive {
-  --stats-run-comparison-marker: #16a34a;
-}
-
-.stats-run-comparison-insight.is-negative {
-  --stats-run-comparison-marker: var(--danger-color);
-}
-
 .stats-visual-report {
   display: flex;
   flex-direction: column;
@@ -7635,74 +7422,12 @@
   overflow: visible;
 }
 
-.stats-visual-kpi-grid {
-  position: relative;
-  z-index: 40;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
-  overflow: visible;
-}
-
-.stats-visual-kpi-card {
-  flex: 0 0 calc((100% - 36px) / 4);
-  max-width: calc((100% - 36px) / 4);
-  min-height: 170px;
-  display: grid;
-  grid-template-rows: 40px 34px 44px;
-  align-content: center;
-  align-items: center;
-  justify-items: center;
-  gap: 6px;
-  padding: 14px 16px;
-  text-align: center;
-  overflow: visible;
-}
-
-.stats-visual-kpi-card > * {
-  align-self: center;
-  justify-self: stretch;
-  width: 100%;
-}
-
-.stats-visual-kpi-card .stats-kpi-label-row {
-  align-self: center;
-  justify-content: center;
-  text-align: center;
-}
-
-.stats-visual-kpi-card .saved-games-kicker,
-.stats-visual-kpi-card .stats-report-card-value,
-.stats-visual-kpi-card .stats-report-card-copy {
-  align-self: center;
-  text-align: center;
-}
-
-.stats-visual-kpi-card .saved-games-kicker {
-  line-height: 1.25;
-}
-
-.stats-visual-kpi-card .stats-report-card-copy {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1.45;
-}
-
 .stats-visual-dashboard-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
   align-items: stretch;
   overflow: visible;
-}
-
-@media (max-width: 1100px) {
-  .stats-visual-kpi-card {
-    flex-basis: calc((100% - 12px) / 2);
-    max-width: calc((100% - 12px) / 2);
-  }
 }
 
 .stats-visual-overview-grid {
@@ -11132,83 +10857,6 @@
     grid-template-columns: 1fr;
   }
 
-  .stats-report-run-verdict {
-    grid-template-columns: 1fr;
-    align-items: start;
-  }
-
-  .stats-run-verdict-metrics {
-    justify-content: flex-start;
-    row-gap: 6px;
-  }
-
-  .stats-run-verdict-metrics span:first-child {
-    padding-left: 0;
-  }
-
-  .stats-run-comparison-table {
-    min-width: 0;
-  }
-
-  .stats-run-comparison-table thead {
-    display: none;
-  }
-
-  .stats-run-comparison-table,
-  .stats-run-comparison-table tbody,
-  .stats-run-comparison-table tr,
-  .stats-run-comparison-table th,
-  .stats-run-comparison-table td {
-    display: block;
-  }
-
-  .stats-run-comparison-table tr {
-    padding: 12px 14px;
-    border-bottom: 1px solid color-mix(in srgb, var(--image-accent-solid) 14%, rgba(148, 163, 184, 0.16));
-  }
-
-  .stats-run-comparison-table tbody tr:last-child {
-    border-bottom: 0;
-  }
-
-  .stats-run-comparison-table th,
-  .stats-run-comparison-table td {
-    padding: 0;
-    border-bottom: 0;
-  }
-
-  .stats-run-comparison-table tbody th {
-    width: auto;
-    margin-bottom: 9px;
-  }
-
-  .stats-run-comparison-table td {
-    display: grid;
-    grid-template-columns: minmax(110px, 42%) minmax(0, 1fr);
-    gap: 8px;
-    padding: 4px 0;
-  }
-
-  .stats-run-comparison-table td::before {
-    color: var(--text-muted);
-    font-size: 11px;
-    font-weight: 900;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  .stats-run-comparison-table td:nth-child(2)::before {
-    content: 'Dieser Lauf';
-  }
-
-  .stats-run-comparison-table td:nth-child(3)::before {
-    content: 'Vergleich';
-  }
-
-  .stats-run-comparison-table td:nth-child(4)::before {
-    content: 'Einordnung';
-  }
-
   .stats-report-table-head {
     display: none;
   }
@@ -11262,17 +10910,11 @@
     width: 100%;
   }
 
-  .stats-visual-kpi-grid,
   .stats-visual-dashboard-grid,
   .stats-visual-overview-grid,
   .stats-raw-field-groups,
   .stats-visual-assistance-grid {
     grid-template-columns: 1fr;
-  }
-
-  .stats-visual-kpi-card {
-    flex-basis: 100%;
-    max-width: 100%;
   }
 
   .stats-visual-difficulty-row,
@@ -11300,11 +10942,6 @@
 
   .stats-visual-difficulty-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .stats-visual-kpi-card > .stats-kpi-tooltip {
-    right: auto;
-    left: 16px;
   }
 
   .stats-raw-field-row {
@@ -12388,3 +12025,6 @@
 [data-motion="reduced"] .gallery-card::before {
   display: none;
 }
+
+/* Die seitliche Einblendung eines Arbeitsfensters bleibt im sichtbaren Bereich. */
+body:has(.workspace-window-shell) { overflow-x:clip; }

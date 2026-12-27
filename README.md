@@ -113,7 +113,30 @@ npm run generate:audio
 
 Der Dev-Server ist in `vite.config.ts` auf `http://127.0.0.1:5173/` mit `strictPort: true` konfiguriert.
 
+## Einstellungen und Spielziele
+
+[Alle 43 Änderungen mit Prüfwegen](docs/app-ueberarbeitung.md)
+
+- Auf der Startseite öffnet **Einstellungen** die Profilwahl, Schriftgröße, Kontrast, reduzierte Bewegung, Motivfarben, Leerfeld, Brettbeschreibung, Ton und KI. Die Darstellung lässt sich direkt ausprobieren. F8 bleibt der Schnellzugriff. F1 öffnet die Hilfe mit dem freiwilligen 3×3-Probepuzzle.
+- **Fotos nur lokal verarbeiten** sperrt in der App die externe Bildanalyse für Spielstandstitel, Galerie-Tags und Gewinneffekte. Die drei Aufgaben lassen sich auch einzeln abschalten. Bildsuche und Prompt übertragen weiterhin Suchtexte. Abbrechen verwirft verspätete Ergebnisse und stoppt die weitere Anbietersuche. Bereits ausgelöste externe Anfragen können weiterlaufen und Kosten verursachen.
+- Mit aktiviertem Bildverlauf bleiben bis zu zwölf Suchbegriffe und ausdrücklich gemerkte Prompts lokal verfügbar. Übernehmen, im Eingabefeld bearbeiten oder den Verlauf löschen.
+- **Meine Ziele** zeigt beim ersten Öffnen des Tages eine gespeicherte Galerievorlage. Die Auswahl bleibt für den Kalendertag erhalten. Ein Wochenziel zählt von Montag bis Sonntag nur gewonnene Partien ohne Hilfen mit vollständigem Profil im gewählten Raster.
+- Für eine Sammlungsrunde ein Raster auswählen und alle passenden Motive oder fünf zufällige starten. Unter **Meine Ziele** geht es nach einem Sieg mit dem nächsten Brett weiter. Eine automatische Sammlung kombiniert einen Tag mit der Bedingung, dass für das Motiv noch kein Gold oder Diamant vorliegt. Die Regel wird beim Öffnen neu ausgewertet.
+- Im Zuschnitt schätzt **Prüfen** anhand der Konturen und Farbunterschiede, ob Kacheln schwer zu unterscheiden sind. Der Hinweis ist unverbindlich. Kacheln lassen sich anklicken, per Tastatur verschieben oder ins Leerfeld ziehen.
+- In einer Medaillenpartie fragt die App vor der ersten wertungsrelevanten Hilfe nach. Das lässt sich in den Einstellungen abschalten. Die aufklappbare Prognose erklärt die Wege zu Diamant. In der Pause einer Übung lässt sich das aktuelle Brett als separates Zahlentraining mit einem wiederherstellbaren Zwischenstand öffnen.
+- Bei aktivierter **Zugfolge** erscheint unter Galerie → Laufdetails → Vergleich die Aufzeichnung als Zahlenbrett mit Zeitleiste, Hilfsereignissen und Einzelschritten. Nach einem Neuladen beginnt die Aufnahme am wiederaufgenommenen Brett. Aufzeichnungen lassen sich dort löschen. Sie benötigen freien Browserspeicher.
+- Im Spielstandsfenster helfen die Suche nach Titel oder Raster, die Sortierung und angeheftete Partien. Ein eigener Titel hat Vorrang vor KI-Titeln. Bei 30 Partien nennt die App vor dem Ersetzen die älteste ungeschützte Partie und sichert den Bestand lokal. Ablehnen lässt die neue Partie zunächst ungesichert. Über die Mehrfachauswahl der Galerie lassen sich Motive über mehrere Seiten markieren, gemeinsam verschlagworten oder sammeln.
+- Unter Statistik → Weitere Auswertungen können Bilanzfilter an **Diagramme & Trends** übergeben werden. Medaillen und Gesamtübersichten bleiben global. Zusatzaktionen sind die Differenz zwischen Aktionen und Netto-Zügen. Rücknahmen und Wiederholungen stammen aus getrennten Zählern. Bei gespeicherten Vorlagen kann man vom Vergleich aus üben oder einen Rekordversuch starten.
+
 ## Lokale Daten
+
+Das Standardprofil nutzt die bisherigen Ordner. Weitere lokale Profile liegen unter `spielerprofile/<UUID>/` mit eigenen Spielständen, Sicherungen und Statistikexporten. Die Profilwahl trennt Spielverläufe auf demselben Gerät und bietet keinen Passwortschutz. Die Zuordnung von Profilnamen zu IDs liegt im Browser. Farbmodus, Musik und Leerfeldstil sind geräteweit. Ziele, Regeln, Suchverlauf, Aufzeichnungen und die Erlaubnis zur Bildanalyse sind profilbezogen im Browser gespeichert.
+
+Neue Abschlüsse werden vor dem Versand in IndexedDB vorgemerkt. Die App verwendet dieselbe ID in Galerie und Statistik und versucht fehlende Schritte beim nächsten Start erneut. Bei gesperrtem Browserspeicher ist diese Wiederaufnahme eingeschränkt. Erst nach beiden Bestätigungen darf der abgeschlossene Spielstand entfallen.
+
+Spielstände wechseln als vollständiger Ordner mit gemeinsamer Versionskennung. Beim Import wird der Ersatz separat aufgebaut und geprüft. Die vorherige Generation bleibt als `spielstaende.previous` bis zum nächsten Import erhalten. Fehlt der aktive Ordner nach einer Unterbrechung, stellt die Middleware die vorherige Generation beim nächsten Zugriff wieder her. JSON-Dateien behalten beim Ersetzen eine Fassung mit Endung `.previous-json`. Bei einem Lesefehler die Meldung prüfen und eine intakte Sicherung wählen.
+
+Lokale Sicherungen können auf Wunsch Darstellung, Bedienung und Audiowerte mitnehmen. Beim Wiederherstellen ist die Übernahme separat wählbar. Zugangsdaten, Sitzungen, Profilnamen, Zugfolgen, Suchhistorie und Ziele sind nicht Bestandteil dieses Pakets.
 
 Die App arbeitet lokal. Die Vite-Middleware in `localApi.ts` verwaltet die Daten direkt im Projektordner:
 
@@ -126,6 +149,8 @@ Die App arbeitet lokal. Die Vite-Middleware in `localApi.ts` verwaltet die Daten
 Diese Nutzdaten und Build-Artefakte sind fuer manuelle Bearbeitung tabu, sofern eine Aufgabe das nicht ausdruecklich verlangt.
 
 ## Lokale API
+
+Das Frontend übergibt das Profil mit `X-Puzzle-Profile`, für Vorschaubilder per `?profile=`. Ohne Profil gilt der bisherige Speicherort. `GET /api/gallery?compact=1&overview=1` liefert eine verkleinerte Übersicht ohne Originale. `GET /api/saves/:id/board` liest die Brettbelegung, `PATCH /api/saves/:id` ändert Titel oder Anheftung. `GET /api/ai-provider` liefert die Anbieternamen ohne Schlüssel.
 
 Die Frontend-Services greifen ueber lokale API-Routen auf die Middleware zu:
 
@@ -214,7 +239,19 @@ In der Liste wechseln ↑ und ↓ die Auswahl. Pos1 und Ende springen zur ersten
 
 Das Dashboard vergleicht Siege, Bestzeiten und den Anteil der Siege ohne Hilfe für alle vier Stufen. Die zuletzt gespielte Stufe ist vorausgewählt. Wähle eine Zeile oder „Alle Stufen“, um die Verteilung und den letzten Lauf zu sehen. Bei älteren Läufen ohne Detaildaten steht „Ohne Profil“. Die Prozentwerte beziehen sich auf alle Siege der Auswahl.
 
-„Verlauf für …“ öffnet den Verlauf mit der gewählten Stufe und dem gesamten Zeitraum. „Vergleichsmatrix öffnen“ führt direkt zur Matrix in den Rohdaten. „Weitere Auswertungen“ zeigt zuerst die Kennzahlen. Über „Diagramme und Verteilungen“ gelangst du zu den Diagrammen und zur Laufanalyse. Mit „Zurück zu den Kennzahlen“ kehrst du zur Übersicht zurück. Die vier Statistikansichten bleiben unten erreichbar.
+Unter „Diagramme und Verteilungen“ vergleicht „Dein letzter Lauf“ den jüngsten Abschluss mit dem vorherigen Lauf derselben Stufe. Die beiden Vorschauen zeigen die beteiligten Motive. Alternativ kannst du die persönlichen Stufenrekorde, den Durchschnitt aller früheren Abschlüsse der Stufe oder die letzten bis zu zehn davon wählen. „Gleiches Motiv“ und „Gleiches Startbrett“ suchen den jeweils jüngsten passenden früheren Lauf. Beim Startbrett müssen auch Motiv und Zuschnitt übereinstimmen. Läufe mit Hilfen zählen mit. Unter „Alle Spielhilfen vergleichen“ findest du die einzelnen Hilfen. Fehlende Detailwerte bleiben auch beim Durchschnitt offen.
+
+„Verlauf für …“ öffnet den Verlauf mit der gewählten Stufe und dem gesamten Zeitraum. „Vergleichsmatrix öffnen“ führt direkt zur Matrix in den Rohdaten. „Weitere Auswertungen“ öffnet deine Puzzle-Bilanz. Filtere die gespeicherten Abschlüsse nach Stufe, Zeitraum und Spielen ohne Hilfen. Die letzten 7 oder 30 Kalendertage schließen heute ein. Die Gesamtspielzeit summiert die Lösungszeiten. Aktive Tage sind Tage mit mindestens einem Abschluss.
+
+Die beiden Rekordkarten öffnen die schnellste Partie und die Partie mit den wenigsten Zügen in der Auswahl. Über das Ringdiagramm oder die zugehörigen Schaltflächen öffnest du die passenden Partien. Läufe ohne Profil bleiben separat ausgewiesen.
+
+„Deine Entwicklung“ zeigt ab der ersten Partie Zeit, Spielzüge, Rücknahmen, Spielhilfen, Aktionen pro Minute oder Zusatzaktionen. Wähle eine Stufe aus der gefilterten Bilanz und die letzten 5, 10, 20, 50 oder alle Partien. Die neueste Partie steht rechts. Ab zwei Partien werden zwei gleich große Gruppen mit höchstens fünf Partien je Gruppe verglichen. Überzählige ältere Partien bleiben im Diagramm. Die vier Karten vergleichen die durchschnittliche Zeit, die Spielzüge und Rücknahmen pro Partie sowie die Anzahl der Partien mit Hilfen.
+
+Wechsle zwischen Säulen und Linie oder öffne das Vollbild. Gold markiert den besten angezeigten Wert. Der Trend mittelt die aktuelle und bis zu zwei vorherige Partien, der gestrichelte Durchschnitt berücksichtigt alle verfügbaren Messwerte im Diagramm. Fehlende Werte erscheinen als Lücken. Spielhilfen zählen Hinweise, Auto-Züge und erfasste Aktivierungen von Geisterbild und Heatmap. Bewege den Mauszeiger über einen Lauf oder fokussiere ihn für eine Vorschau. Ein Klick oder Enter öffnet die Laufdetails. Die Hinweise zur Entwicklung entstehen lokal.
+
+Über „Diagramme und Verteilungen“ gelangst du zu den Diagrammen und zur Laufanalyse. Die Stufenauswahl dort gilt für Laufarten und Laufanalyse. Der Pfeil neben der Überschrift führt zurück zur gefilterten Bilanz. Die vier Statistikansichten bleiben unten erreichbar.
+
+Die Filter bleiben beim Scrollen sichtbar. Bei aktiven Einschränkungen erscheint „Filter zurücksetzen“, bei wenig Platz als Pfeil im Kreis. Das Zurücksetzen in „Diagramme & Trends“ entfernt auch übernommene Bilanzfilter aus dem Diagramm. Die Auswahl in der Bilanz bleibt erhalten.
 
 „Diagramme & Trends“ bietet neun Diagramme. Die Navigation liegt links, bei kleinen Fenstern oberhalb der Diagramme. Stufe und Laufart greifen vor der Auswahl der letzten 12, 30 oder 60 Läufe. Alternativ sind alle Läufe oder die letzten 30 Kalendertage aufrufbar. Die Verteilung hat einen eigenen Zeitraum und Messwert und kann gleich breite Intervalle anzeigen. Als Messwerte stehen Zeit, Aktionen, Netto-Züge und Korrekturen zur Verfügung. „Vollbild“ blendet die umgebende Navigation aus. Über „Läufe ansehen“ oder einen Klick ins Diagramm sind Laufdetails erreichbar.
 
@@ -263,6 +300,13 @@ Verbesserungsvorschlaege sind willkommen. Wenn du einen Bug findest, eine Idee h
 Konkrete Code-Aenderungen koennen ueber einen Pull Request vorgeschlagen werden. Bitte beschreibe kurz, was geaendert wurde und warum die Aenderung hilfreich ist.
 
 ## Verifikation
+
+Zusätzliche Prüfungen nach `npm install` mit Node 22 und lokalem Microsoft Edge für die Browsertests
+
+- `npm run check:api` prüft die Typen der Middleware.
+- `npm run test:api` arbeitet in einem temporären Verzeichnis. Geprüft werden unter anderem Speichergrenze, beschädigte Daten, getrennte Profile, doppelte Abschlüsse und abgebrochene Importe.
+- `npm run test:win` startet einen eigenen Vite-Server mit temporären Daten, zieht die letzte Kachel und prüft das gespeicherte Ergebnis.
+- `npm run build` und danach `npm run test:screens` prüfen die Produktionsansichten mit 25, 250 und 1.000 synthetischen Läufen bei 1280, 1920 und 390 Pixeln. Screenshots und Messwerte liegen unter `output/browser-check/`. Die Zeiten in Millisekunden enthalten Browser- und Wartezeiten. Der Speicherwert ist der JavaScript-Heap in MiB. Zwölf verschiedene Motive werden wiederverwendet. Die Messung simuliert die API und dient der Funktionskontrolle, nicht dem Vergleich der Gerätegeschwindigkeit.
 
 Fuer reine Dokumentationsaenderungen ist normalerweise kein Build noetig. Fuer Codeaenderungen gilt:
 

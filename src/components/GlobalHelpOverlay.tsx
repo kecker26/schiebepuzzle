@@ -1,3 +1,4 @@
+import { Tutorial } from './PlayerHub'
 import { Search, X, CircleHelp } from 'lucide-react'
 import '../styles/components/quick-dialog.css'
 import { useCallback, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -168,7 +169,7 @@ export default function GlobalHelpOverlay({ helpContext, onClose, paletteStyle }
           Mit Pfeiltasten, Bild hoch, Bild runter, Pos1, Ende und Leertaste kannst du den Hilfeinhalt scrollen.
         </p>
         <p id="global-help-description" className="visually-hidden">{helpView.description}</p>
-        <div className="global-help-header">
+        <div className="global-help-header"><Tutorial />
           <h2 id="global-help-title">
             <CircleHelp aria-hidden="true" /> <span aria-hidden="true">Hilfe</span>
             <span className="visually-hidden">Shortcuts und Bedienung</span>

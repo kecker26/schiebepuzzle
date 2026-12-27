@@ -234,7 +234,7 @@ describe('puzzle medal run controls', () => {
     })
 
     expect(screen.getByText('Prognose: Bronze')).toBeTruthy()
-    expect(screen.getByText('Clean bleiben, um diese Prognose zu sichern.')).toBeTruthy()
+    expect(screen.getByText('Ohne Hilfen weiterspielen, um diese Prognose zu sichern.')).toBeTruthy()
     expect(screen.queryByText('Gold bleibt erreichbar, solange der Lauf clean bleibt.')).toBeNull()
   })
 })

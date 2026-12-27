@@ -1,4 +1,5 @@
 import { packGallery } from './src/services/api/galleryTransport.ts'
+import { atomicFile, commitSave, dataDir, inDirectory, removeSaveDirectory, replaceDirectory, withStorage } from './server/storage.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
@@ -25,14 +26,8 @@ import type {
 } from './src/services/tagCategories/tagCategoryTypes.ts'
 
 const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url))
-const SAVES_DIR = path.join(ROOT_DIR, 'spielstaende')
-const BACKUPS_DIR = path.join(ROOT_DIR, 'backups')
-const STATS_EXPORTS_DIR = path.join(ROOT_DIR, 'statistik-exporte')
-const STATS_FILE = path.join(SAVES_DIR, '__stats.json')
-const GALLERY_FILE = path.join(SAVES_DIR, '__gallery.json')
-const COLLECTIONS_FILE = path.join(SAVES_DIR, '__collections.json')
-const TAG_CATEGORY_CACHE_FILE = path.join(SAVES_DIR, '__tag_category_cache.json')
-const CUSTOM_TAG_CATEGORIES_FILE = path.join(SAVES_DIR, '__custom_tag_categories.json')
+const gameFile = (name: string) => path.join(dataDir(), name)
+const sibling = (name: string) => path.join(path.dirname(dataDir()), name)
 const LEGACY_BACKUP_FILE_EXTENSION = '.spbkp'
 const COMPRESSED_BACKUP_FILE_EXTENSION = '.spbkp.gz'
 const BACKUP_FILE_EXTENSION = COMPRESSED_BACKUP_FILE_EXTENSION
@@ -205,7 +200,7 @@ interface StoredRunMetrics {
   heatmapUsageByMode?: Partial<Record<'classic' | 'arrows' | 'delta', number>>
 }
 
-type StoredSaveTitleSource = 'gemini' | 'reused' | 'fallback'
+type StoredSaveTitleSource = 'gemini' | 'reused' | 'fallback' | 'manual'
 type StoredSaveAiTitleStatus = 'generated' | 'reused' | 'failed' | 'unavailable' | 'pending'
 
 interface StoredSaveAiTitle {
@@ -287,12 +282,14 @@ interface StoredSaveFile {
   config: StoredPuzzleConfig
   progress: StoredSaveProgress
   imageFingerprint?: string
+  pinned?: boolean
   titleSource?: StoredSaveTitleSource
   aiTitle?: StoredSaveAiTitle
   imageTheme?: StoredImageThemePalette
 }
 
 interface StoredSaveMetaFile {
+  generation?: string
   id: string
   name: string
   createdAt: string
@@ -300,12 +297,14 @@ interface StoredSaveMetaFile {
   previewImage: string
   config: StoredPuzzleConfig
   imageFingerprint?: string
+  pinned?: boolean
   titleSource?: StoredSaveTitleSource
   aiTitle?: StoredSaveAiTitle
   imageTheme?: StoredImageThemePalette
 }
 
 interface StoredSaveProgressFile {
+  generation?: string
   progress: StoredSaveProgress
 }
 
@@ -322,6 +321,7 @@ interface SaveSummary {
   challengeTarget?: StoredGalleryChallengeTarget | null
   challengeMode?: 'soft' | 'qualification' | 'medal' | null
   imageFingerprint?: string
+  pinned?: boolean
   titleSource?: StoredSaveTitleSource
   aiTitle?: StoredSaveAiTitle
   imageTheme?: StoredImageThemePalette
@@ -576,6 +576,7 @@ interface BackupSaveResponse extends Omit<SaveSummary, 'previewImage'> {
 }
 
 interface BackupResponse {
+  preferences?: Record<string, string>
   app: 'schiebepuzzle'
   version: 1 | 2 | 3 | 4
   exportedAt: string
@@ -598,6 +599,8 @@ interface BackupImportResponse {
 }
 
 interface BackupFileResponse {
+  preferences?: Record<string, string>
+  skipped?: string[]
   fileName: string
   exportedAt: string | null
   savedGamesCount: number
@@ -735,7 +738,7 @@ function bufferToDataUrl(buffer: Buffer, contentType: string): string {
 }
 
 function isValidSaveId(id: string): boolean {
-  return SAVE_ID_PATTERN.test(id)
+  return SAVE_ID_PATTERN.test(id) && !/^__(stats|gallery|collections|tag_category_cache|custom_tag_categories)$/i.test(id)
 }
 
 function isValidPuzzleConfig(config: unknown): config is StoredPuzzleConfig {
@@ -804,15 +807,15 @@ function getIsoTimestampValue(value: string | null | undefined): number {
 }
 
 async function ensureSavesDir(): Promise<void> {
-  await mkdir(SAVES_DIR, { recursive: true })
+  await mkdir(dataDir(), { recursive: true })
 }
 
 async function ensureBackupsDir(): Promise<void> {
-  await mkdir(BACKUPS_DIR, { recursive: true })
+  await mkdir(sibling('backups'), { recursive: true })
 }
 
 async function ensureStatsExportsDir(): Promise<void> {
-  await mkdir(STATS_EXPORTS_DIR, { recursive: true })
+  await mkdir(sibling('statistik-exporte'), { recursive: true })
 }
 
 function legacySaveFilePath(saveId: string): string {
@@ -820,7 +823,7 @@ function legacySaveFilePath(saveId: string): string {
     throw new Error('Ungueltige Spielstand-ID')
   }
 
-  return path.join(SAVES_DIR, `${saveId}.json`)
+  return path.join(dataDir(), `${saveId}.json`)
 }
 
 function saveDirPath(saveId: string): string {
@@ -828,7 +831,7 @@ function saveDirPath(saveId: string): string {
     throw new Error('Ungueltige Spielstand-ID')
   }
 
-  return path.join(SAVES_DIR, saveId)
+  return path.join(dataDir(), saveId)
 }
 
 function saveMetaPath(saveId: string): string {
@@ -856,7 +859,7 @@ function backupFilePath(fileName: string): string {
     throw new Error('Ungueltiger Backup-Dateiname')
   }
 
-  return path.join(BACKUPS_DIR, fileName)
+  return path.join(sibling('backups'), fileName)
 }
 
 function isValidStatsExportFileName(fileName: string): boolean {
@@ -868,7 +871,7 @@ function statsExportFilePath(fileName: string): string {
     throw new Error('Ungueltiger Statistik-Export-Dateiname')
   }
 
-  return path.join(STATS_EXPORTS_DIR, fileName)
+  return path.join(sibling('statistik-exporte'), fileName)
 }
 
 function isCompressedBackupFileName(fileName: string): boolean {
@@ -898,11 +901,11 @@ function serializeBackupPayload(backup: BackupResponse): Buffer {
 
 function isReservedDataFilename(filename: string): boolean {
   return (
-    filename === path.basename(STATS_FILE)
-    || filename === path.basename(GALLERY_FILE)
-    || filename === path.basename(COLLECTIONS_FILE)
-    || filename === path.basename(TAG_CATEGORY_CACHE_FILE)
-    || filename === path.basename(CUSTOM_TAG_CATEGORIES_FILE)
+    filename === path.basename(gameFile('__stats.json'))
+    || filename === path.basename(gameFile('__gallery.json'))
+    || filename === path.basename(gameFile('__collections.json'))
+    || filename === path.basename(gameFile('__tag_category_cache.json'))
+    || filename === path.basename(gameFile('__custom_tag_categories.json'))
   )
 }
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
@@ -2041,7 +2044,8 @@ async function readJsonFile<T>(filePath: string): Promise<T | null> {
   try {
     const raw = await readFile(filePath, 'utf-8')
     return JSON.parse(raw) as T
-  } catch {
+  } catch (error) {
+    if (!isMissingFileError(error)) throw Error('Datei nicht lesbar: ' + path.basename(filePath) + '. Bitte ein Backup wiederherstellen.')
     return null
   }
 }
@@ -2119,7 +2123,7 @@ function sanitizeProgress(progress: unknown): StoredSaveProgress {
 }
 
 function sanitizeSaveTitleSource(value: unknown): StoredSaveTitleSource | undefined {
-  return value === 'gemini' || value === 'reused' || value === 'fallback'
+  return value === 'manual' || value === 'gemini' || value === 'reused' || value === 'fallback'
     ? value
     : undefined
 }
@@ -2171,6 +2175,7 @@ function toSummary(save: Pick<StoredSaveFile, 'id' | 'name' | 'createdAt' | 'upd
   return {
     id: save.id,
     name: save.name,
+    ...((save as StoredSaveFile).pinned ? { pinned: true } : {}),
     createdAt: save.createdAt,
     updatedAt: save.updatedAt,
     previewImage: save.previewImage,
@@ -2200,6 +2205,8 @@ async function readStructuredSaveMeta(saveId: string): Promise<StoredSaveMetaFil
 
   return {
     id: meta.id,
+    generation: meta.generation,
+    ...(meta.pinned ? { pinned: true } : {}),
     name: sanitizeTextValue(meta.name, generateSaveName()),
     createdAt: sanitizeTextValue(meta.createdAt, new Date().toISOString()),
     updatedAt: sanitizeTextValue(meta.updatedAt, meta.createdAt),
@@ -2212,16 +2219,20 @@ async function readStructuredSaveMeta(saveId: string): Promise<StoredSaveMetaFil
   }
 }
 
-async function readStructuredSaveProgress(saveId: string): Promise<StoredSaveProgress> {
+async function readStructuredSaveProgress(saveId: string, generation?: string): Promise<StoredSaveProgress> {
   const progressFile = await readJsonFile<StoredSaveProgressFile>(saveProgressPath(saveId))
-  return sanitizeProgress(progressFile?.progress)
+  if (!progressFile?.progress || (generation && progressFile.generation !== generation)) {
+    throw Error('Unvollständiger Spielstand. Die vorherige Fassung bleibt erhalten.')
+  }
+  return sanitizeProgress(progressFile.progress)
 }
 
 async function readLegacySaveById(saveId: string): Promise<StoredSaveFile | null> {
   try {
     const raw = await readFile(legacySaveFilePath(saveId), 'utf-8')
     return JSON.parse(raw) as StoredSaveFile
-  } catch {
+  } catch (error) {
+    if (!isMissingFileError(error)) throw Error('Älterer Spielstand nicht lesbar: ' + saveId)
     return null
   }
 }
@@ -2230,7 +2241,7 @@ async function readSaveById(saveId: string): Promise<StoredSaveFile | null> {
   const meta = await readStructuredSaveMeta(saveId)
   if (meta) {
     const [progress, image, croppedImage] = await Promise.all([
-      readStructuredSaveProgress(saveId),
+      readStructuredSaveProgress(saveId, meta.generation),
       readTextFile(saveImagePath(saveId)),
       readTextFile(saveCroppedImagePath(saveId)),
     ])
@@ -2252,7 +2263,7 @@ async function readSaveById(saveId: string): Promise<StoredSaveFile | null> {
 
 async function writeStructuredSave(save: StoredSaveFile): Promise<void> {
   await ensureSavesDir()
-  await mkdir(saveDirPath(save.id), { recursive: true })
+
 
   const meta: StoredSaveMetaFile = {
     id: save.id,
@@ -2262,6 +2273,7 @@ async function writeStructuredSave(save: StoredSaveFile): Promise<void> {
     previewImage: save.previewImage,
     config: save.config,
     ...(save.imageFingerprint ? { imageFingerprint: save.imageFingerprint } : {}),
+    ...(save.pinned ? { pinned: true } : {}),
     ...(save.titleSource ? { titleSource: save.titleSource } : {}),
     ...(save.aiTitle ? { aiTitle: save.aiTitle } : {}),
     ...(save.imageTheme ? { imageTheme: save.imageTheme } : {}),
@@ -2270,18 +2282,14 @@ async function writeStructuredSave(save: StoredSaveFile): Promise<void> {
     progress: sanitizeProgress(save.progress),
   }
 
-  // Write sequentially: images first (most valuable), then meta+progress, finally legacy cleanup.
-  // This avoids a partial-failure state where some files are written but others are not.
-  await writeFile(saveImagePath(save.id), save.image, 'utf-8')
-  await writeFile(saveCroppedImagePath(save.id), save.croppedImage, 'utf-8')
-  await writeFile(saveMetaPath(save.id), JSON.stringify(meta, null, 2), 'utf-8')
-  await writeFile(saveProgressPath(save.id), JSON.stringify(progressFile), 'utf-8')
+  await commitSave(saveDirPath(save.id), meta, progressFile, [save.image, save.croppedImage])
   await rm(legacySaveFilePath(save.id), { force: true })
 }
 
 async function updateSaveProgress(saveId: string, progress: StoredSaveProgress): Promise<SaveSummary | null> {
   const meta = await readStructuredSaveMeta(saveId)
   if (meta) {
+    await readStructuredSaveProgress(saveId,meta.generation)
     const nextUpdatedAt = new Date().toISOString()
     const nextMeta: StoredSaveMetaFile = {
       ...meta,
@@ -2289,10 +2297,7 @@ async function updateSaveProgress(saveId: string, progress: StoredSaveProgress):
     }
     const nextProgress = sanitizeProgress(progress)
 
-    await Promise.all([
-      writeFile(saveMetaPath(saveId), JSON.stringify(nextMeta, null, 2), 'utf-8'),
-      writeFile(saveProgressPath(saveId), JSON.stringify({ progress: nextProgress }), 'utf-8'),
-    ])
+    await commitSave(saveDirPath(saveId), nextMeta, { progress: nextProgress })
 
     return toSummary({
       ...nextMeta,
@@ -2316,12 +2321,12 @@ async function updateSaveProgress(saveId: string, progress: StoredSaveProgress):
 
 async function deleteAllSaves(): Promise<void> {
   await ensureSavesDir()
-  const entries = await readdir(SAVES_DIR, { withFileTypes: true })
+  const entries = await readdir(dataDir(), { withFileTypes: true })
   const deleteTasks: Array<Promise<void>> = []
 
   for (const entry of entries) {
     if (entry.isDirectory() && isValidSaveId(entry.name)) {
-      deleteTasks.push(rm(saveDirPath(entry.name), { recursive: true, force: true }))
+      deleteTasks.push(removeSaveDirectory(saveDirPath(entry.name)))
       continue
     }
 
@@ -2339,41 +2344,23 @@ async function deleteAllSaves(): Promise<void> {
 
 async function deleteSaveById(saveId: string): Promise<void> {
   await Promise.all([
-    rm(saveDirPath(saveId), { recursive: true, force: true }),
+    removeSaveDirectory(saveDirPath(saveId)),
     rm(legacySaveFilePath(saveId), { force: true }),
   ])
-}
-
-async function pruneSavesToRetentionLimit(limit: number): Promise<string[]> {
-  if (limit < 1) {
-    return []
-  }
-
-  const summaries = await listSaveCatalog('metadata')
-  const savesToDelete = summaries.slice(limit)
-  if (savesToDelete.length === 0) {
-    return []
-  }
-
-  await Promise.all(savesToDelete.map((save) => deleteSaveById(save.id)))
-  return savesToDelete.map((save) => save.id)
 }
 
 function listSaveCatalog(mode: 'metadata'): Promise<StoredSaveMetaFile[]>
 function listSaveCatalog(mode: 'summary'): Promise<SaveSummary[]>
 async function listSaveCatalog(mode: 'metadata' | 'summary'): Promise<StoredSaveMetaFile[]> {
   await ensureSavesDir()
-  const entries = await readdir(SAVES_DIR, { withFileTypes: true })
+  const entries = await readdir(dataDir(), { withFileTypes: true })
   const summaries: StoredSaveMetaFile[] = []
 
   async function readSummary(entry: typeof entries[number]) {
     if (entry.isDirectory() && isValidSaveId(entry.name)) {
-      if (mode === 'metadata') return readStructuredSaveMeta(entry.name)
-      const [meta, progress] = await Promise.all([
-        readStructuredSaveMeta(entry.name),
-        readStructuredSaveProgress(entry.name),
-      ])
-      return meta ? toSummary({ ...meta, progress }) : null
+      const meta = await readStructuredSaveMeta(entry.name)
+      if (!meta || mode === 'metadata') return meta
+      return toSummary({...meta, progress: await readStructuredSaveProgress(entry.name,meta.generation)})
     }
 
     if (!entry.isFile() || !entry.name.endsWith('.json') || isReservedDataFilename(entry.name)) {
@@ -2447,9 +2434,11 @@ async function updateSaveTitleMetadata(
     aiTitle?: StoredSaveAiTitle
   }
 ): Promise<SaveSummary | null> {
+  return withStorage(dataDir(), async () => {
   const save = await readSaveById(saveId)
   if (!save) return null
-
+  if (updates.imageFingerprint && save.imageFingerprint && updates.imageFingerprint !== save.imageFingerprint) return toSummary(save)
+  if (save.titleSource === "manual") return toSummary(save)
   const nextSave: StoredSaveFile = {
     ...save,
     ...(updates.name ? { name: updates.name } : {}),
@@ -2460,6 +2449,7 @@ async function updateSaveTitleMetadata(
 
   await writeStructuredSave(nextSave)
   return toSummary(nextSave)
+  })
 }
 
 function toBackupSaveResponse(
@@ -2516,6 +2506,7 @@ function normalizeImportedSave(
 
   return {
     id: saveId,
+    ...(input.pinned === true ? { pinned: true } : {}),
     name: sanitizeTextValue(input.name, `Importierter Spielstand ${index + 1}`),
     createdAt,
     updatedAt,
@@ -2625,15 +2616,18 @@ async function importBackupPayload(payload: {
     ])
   )
 
-  await deleteAllSaves()
-  await Promise.all(retainedImportedSaves.map((save) => writeStructuredSave(save)))
-  await Promise.all([
-    writeStatsFile(importedStats),
-    writeGalleryFile(importedGallery),
-    writeCollectionsFile(importedCollections),
-    writeTagCategoryCacheFile(importedTagCategoryCache),
-    writeCustomTagCategoriesFile(importedCustomTagCategories),
-  ])
+  await replaceDirectory(dataDir(), stage => inDirectory(stage, async () => {
+    for (const save of retainedImportedSaves) await writeStructuredSave(save)
+    await writeStatsFile(importedStats)
+    await writeGalleryFile(importedGallery)
+    await writeCollectionsFile(importedCollections)
+    await writeTagCategoryCacheFile(importedTagCategoryCache)
+    await writeCustomTagCategoriesFile(importedCustomTagCategories)
+    if ((await listAllSaveData()).length !== retainedImportedSaves.length) throw Error('Importprüfung fehlgeschlagen.')
+    for (const name of await readdir(stage)) {
+      if (name.endsWith('.json')) JSON.parse(await readFile(gameFile(name), 'utf8'))
+    }
+  }))
 
   return {
     importedAt,
@@ -2705,6 +2699,15 @@ function getBackupFileGalleryMotifsCount(gallery: unknown): number {
   return motifs.size
 }
 
+function safePreferences(input: unknown) {
+  if (!input || typeof input !== 'object') return undefined
+  const allowed = ['puzzle-theme-mode','puzzle-theme-intensity','puzzle-emotion-theme-enabled',
+    'schiebepuzzle.emptyTileLevel','schiebepuzzle.musicVolume','schiebepuzzle.musicStyle','schiebepuzzle.musicMuted',
+    'largeText','contrast','still','hideBoard','spokenBoard','askAid','silentEffects']
+  return Object.fromEntries(Object.entries(input).filter(([key,value]) =>
+    allowed.includes(key) && typeof value === 'string' && value.length < 100))
+}
+
 function buildBackupFileResponse(
   fileName: string,
   backup: {
@@ -2719,6 +2722,16 @@ function buildBackupFileResponse(
   deletedBackupFileNames: string[] = [],
   retentionLimit: number = MAX_BACKUP_FILES
 ): BackupFileResponse {
+  const extra = backup as {preferences?: unknown; assets?: unknown}
+  const assets = normalizeBackupAssetMap(extra.assets)
+  const skipped: string[] = []
+  const ids = new Set<string>()
+  const saves = (Array.isArray(backup.savedGames) ? backup.savedGames : []).flatMap((raw,i) => {
+    const save = normalizeImportedSave(raw,i,ids,assets)
+    if (!save) skipped.push('Ungültiger Eintrag ' + (i + 1))
+    return save ? [save] : []
+  })
+  skipped.push(...limitSavesToRetention(saves,saves.length).slice(MAX_SAVED_GAMES).map(s => s.name))
   const stats = backup.stats && typeof backup.stats === 'object'
     ? (backup.stats as { totalSolved?: unknown })
     : null
@@ -2726,7 +2739,9 @@ function buildBackupFileResponse(
   return {
     fileName,
     exportedAt: typeof backup.exportedAt === 'string' ? backup.exportedAt : null,
-    savedGamesCount: Array.isArray(backup.savedGames) ? backup.savedGames.length : 0,
+    savedGamesCount: Math.min(MAX_SAVED_GAMES, saves.length),
+    preferences: safePreferences(extra.preferences),
+    skipped,
     totalSolved: sanitizeCount(stats?.totalSolved),
     galleryEntriesCount: getBackupFileGalleryEntriesCount(backup.gallery),
     galleryMotifsCount: getBackupFileGalleryMotifsCount(backup.gallery),
@@ -2750,6 +2765,9 @@ function createBackupComparisonHash(backup: {
   const comparableBackup = {
     app: backup.app === 'schiebepuzzle' ? backup.app : 'schiebepuzzle',
     version: backup.version === 3 ? 3 : backup.version === 2 ? 2 : 1,
+    preferences: (backup as BackupResponse).preferences,
+    tagCache: (backup as BackupResponse).tagCategoryCache,
+    customTags: (backup as BackupResponse).customTagCategories,
     assets: normalizeBackupAssetMap(backup.assets),
     savedGames: Array.isArray(backup.savedGames) ? backup.savedGames : [],
     stats: backup.stats ?? null,
@@ -2762,7 +2780,7 @@ function createBackupComparisonHash(backup: {
 
 async function findMatchingBackupFile(backup: BackupResponse): Promise<BackupFileResponse | null> {
   await ensureBackupsDir()
-  const entries = await readdir(BACKUPS_DIR, { withFileTypes: true })
+  const entries = await readdir(sibling('backups'), { withFileTypes: true })
   const targetHash = createBackupComparisonHash(backup)
   let newestMatch: BackupFileResponse | null = null
 
@@ -2820,7 +2838,7 @@ async function findMatchingBackupFile(backup: BackupResponse): Promise<BackupFil
 
 async function listBackupFiles(): Promise<BackupFileResponse[]> {
   await ensureBackupsDir()
-  const entries = await readdir(BACKUPS_DIR, { withFileTypes: true })
+  const entries = await readdir(sibling('backups'), { withFileTypes: true })
 
   const backups = await Promise.all(entries.map(async (entry) => {
     if (!entry.isFile() || !isValidBackupFileName(entry.name)) {
@@ -2886,8 +2904,9 @@ async function pruneBackupFilesToRetentionLimit(limit: number): Promise<string[]
   return backupsToDelete.map((backup) => backup.fileName)
 }
 
-async function createBackupFile(): Promise<BackupFileResponse> {
+async function createBackupFile(settings?: unknown): Promise<BackupFileResponse> {
   const backup = await buildBackupResponse()
+  backup.preferences = safePreferences(settings)
   const existingMatch = await findMatchingBackupFile(backup)
   if (existingMatch) {
     return existingMatch
@@ -2897,7 +2916,7 @@ async function createBackupFile(): Promise<BackupFileResponse> {
   const filePath = backupFilePath(fileName)
 
   await ensureBackupsDir()
-  await writeFile(filePath, serializeBackupPayload(backup))
+  await atomicFile(filePath, serializeBackupPayload(backup))
 
   const deletedBackupFileNames = await pruneBackupFilesToRetentionLimit(MAX_BACKUP_FILES)
   const fileStats = await stat(filePath)
@@ -3822,7 +3841,7 @@ function normalizeDifficultyStats(entry: unknown): StoredDifficultyStats | null 
       generalValue: bestTime,
       cleanCount: cleanSolveCount,
       assistedCount: assistedSolveCount,
-      autoAssistedSolveCount: autoAssistedSolveCount,
+      autoAssistedCount: autoAssistedSolveCount,
     }),
     lastCompletedAt: typeof input.lastCompletedAt === 'string' ? input.lastCompletedAt : null,
   }
@@ -3930,7 +3949,7 @@ function normalizeStatsFile(payload: unknown, assets: BackupAssetMap = {}): Stor
       generalValue: bestTime,
       cleanCount: cleanSolvedCount,
       assistedCount: assistedSolvedCount,
-      autoAssistedSolvedCount: autoAssistedSolvedCount,
+      autoAssistedCount: autoAssistedSolvedCount,
       derivedValue: derivedBestCleanTime,
     }),
     byDifficulty,
@@ -4251,7 +4270,7 @@ function normalizeCollectionsFile(
   }
 }
 
-const STATIC_TAG_CATEGORY_IDS = new Set<StaticTagCategoryId>(
+const STATIC_TAG_CATEGORY_IDS = new Set<string>(
   STATIC_TAG_CATEGORIES.map((category) => category.id)
 )
 const TAG_CATEGORY_ICON_IDS = new Set<TagCategoryIconId>([
@@ -4379,11 +4398,11 @@ function toTagCategoryCatalog(
 async function readStatsFile(): Promise<StoredStatsFile> {
   try {
     await ensureSavesDir()
-    const raw = await readFile(STATS_FILE, 'utf-8')
+    const raw = await readFile(gameFile('__stats.json'), 'utf-8')
     return normalizeStatsFile(JSON.parse(raw))
   } catch (error) {
     if (!isMissingFileError(error)) {
-      console.warn('[localApi] Statistik-Datei konnte nicht gelesen werden, verwende leere Statistik:', error)
+      throw Error('Statistik nicht lesbar. Die Datei bleibt erhalten. Bitte ein Backup wiederherstellen.')
     }
     return createEmptyStatsFile()
   }
@@ -4391,13 +4410,13 @@ async function readStatsFile(): Promise<StoredStatsFile> {
 
 async function writeStatsFile(stats: StoredStatsFile): Promise<void> {
   await ensureSavesDir()
-  await writeFile(STATS_FILE, JSON.stringify(stats, null, 2), 'utf-8')
+  await atomicFile(gameFile('__stats.json'), JSON.stringify(stats, null, 2))
 }
 
 async function readGalleryFile(): Promise<StoredGalleryFile> {
   await ensureSavesDir()
 
-  const rawGallery = await readJsonFile<StoredGalleryFile>(GALLERY_FILE)
+  const rawGallery = await readJsonFile<StoredGalleryFile>(gameFile('__gallery.json'))
   if (rawGallery) {
     const gallery = normalizeGalleryFile(rawGallery)
     if (hasDanglingGalleryChallengeReferences(rawGallery)) {
@@ -4427,7 +4446,7 @@ function readGalleryForDisplay() {
 async function writeGalleryFile(gallery: StoredGalleryFile): Promise<void> {
   await ensureSavesDir()
   pendingGalleryRead = undefined
-  await writeFile(GALLERY_FILE, JSON.stringify(gallery, null, 2), 'utf-8')
+  await atomicFile(gameFile('__gallery.json'), JSON.stringify(gallery, null, 2))
 }
 
 function getGalleryMotifKey(entry: StoredGalleryEntry): string {
@@ -4442,7 +4461,7 @@ async function readCollectionsFile(gallery?: StoredGalleryFile): Promise<StoredI
   await ensureSavesDir()
 
   const currentGallery = gallery ?? await readGalleryFile()
-  const rawCollections = await readJsonFile<StoredImageCollectionsFile>(COLLECTIONS_FILE)
+  const rawCollections = await readJsonFile<StoredImageCollectionsFile>(gameFile('__collections.json'))
   if (!rawCollections) {
     return createEmptyCollectionsFile()
   }
@@ -4452,13 +4471,13 @@ async function readCollectionsFile(gallery?: StoredGalleryFile): Promise<StoredI
 
 async function writeCollectionsFile(collections: StoredImageCollectionsFile): Promise<void> {
   await ensureSavesDir()
-  await writeFile(COLLECTIONS_FILE, JSON.stringify(collections, null, 2), 'utf-8')
+  await atomicFile(gameFile('__collections.json'), JSON.stringify(collections, null, 2))
 }
 
 async function readTagCategoryCacheFile(): Promise<StoredTagCategoryCacheFile> {
   await ensureSavesDir()
   const customCategories = await readCustomTagCategoriesFile()
-  const rawCache = await readJsonFile<StoredTagCategoryCacheFile>(TAG_CATEGORY_CACHE_FILE)
+  const rawCache = await readJsonFile<StoredTagCategoryCacheFile>(gameFile('__tag_category_cache.json'))
   return normalizeTagCategoryCacheFile(
     rawCache,
     new Set([...STATIC_TAG_CATEGORY_IDS, ...customCategories.categories.map((category) => category.id)])
@@ -4467,18 +4486,18 @@ async function readTagCategoryCacheFile(): Promise<StoredTagCategoryCacheFile> {
 
 async function writeTagCategoryCacheFile(cache: StoredTagCategoryCacheFile): Promise<void> {
   await ensureSavesDir()
-  await writeFile(TAG_CATEGORY_CACHE_FILE, JSON.stringify(cache, null, 2), 'utf-8')
+  await atomicFile(gameFile('__tag_category_cache.json'), JSON.stringify(cache, null, 2))
 }
 
 async function readCustomTagCategoriesFile(): Promise<StoredCustomTagCategoriesFile> {
   await ensureSavesDir()
-  const rawCategories = await readJsonFile<StoredCustomTagCategoriesFile>(CUSTOM_TAG_CATEGORIES_FILE)
+  const rawCategories = await readJsonFile<StoredCustomTagCategoriesFile>(gameFile('__custom_tag_categories.json'))
   return normalizeCustomTagCategoriesFile(rawCategories)
 }
 
 async function writeCustomTagCategoriesFile(categories: StoredCustomTagCategoriesFile): Promise<void> {
   await ensureSavesDir()
-  await writeFile(CUSTOM_TAG_CATEGORIES_FILE, JSON.stringify(categories, null, 2), 'utf-8')
+  await atomicFile(gameFile('__custom_tag_categories.json'), JSON.stringify(categories, null, 2))
 }
 
 async function readTagCategoryCatalog(): Promise<TagCategoryCatalog> {
@@ -4679,12 +4698,18 @@ async function analyzeGalleryEntry(
   entryId: string,
   config: GeminiGalleryConfig
 ): Promise<AnalyzeGalleryEntryResponse | null> {
+  const before = await withStorage(dataDir(), async () => {
+    const gallery = await readGalleryFile()
+    const entry = gallery.entries.find(item => item.id === entryId)
+    return entry && {entry, collections: (await readCollectionsFile(gallery)).collections}
+  })
+  if (!before) return null
+  const analysis = await analyzeGalleryImageWithGemini(before.entry, before.collections, config)
+  return withStorage(dataDir(), async () => {
   const gallery = await readGalleryFile()
-  const entry = gallery.entries.find((galleryEntry) => galleryEntry.id === entryId)
+  const entry = gallery.entries.find(item => item.id === entryId)
   if (!entry) return null
-
-  const collections = await readCollectionsFile(gallery)
-  const analysis = await analyzeGalleryImageWithGemini(entry, collections.collections, config)
+  if (JSON.stringify(entry) !== JSON.stringify(before.entry)) return {gallery:toGalleryResponse(gallery), entry}
   const nowIso = new Date().toISOString()
   const nextEntry: StoredGalleryEntry = {
     ...entry,
@@ -4702,6 +4727,7 @@ async function analyzeGalleryEntry(
     gallery: toGalleryResponse(nextGallery),
     entry: nextEntry,
   }
+  })
 }
 
 async function updateGalleryTags(input: {
@@ -5071,6 +5097,8 @@ function validateUpdatePayload(payload: unknown): payload is { progress: StoredS
 }
 
 function validateCompletionPayload(payload: unknown): payload is {
+  id?: string
+  completedAt?: string
   config: StoredPuzzleConfig
   moves: number
   time: number
@@ -5744,8 +5772,17 @@ async function handleSaveApi(
           : { titleSource: 'fallback' }),
       }
 
+      const catalog = await listSaveCatalog('metadata')
+      const oldest = catalog.filter(s => !s.pinned).pop()
+      if (catalog.length >= MAX_SAVED_GAMES) {
+        if (!oldest || (body as { archiveId?: string }).archiveId !== oldest.id) {
+          sendJson(res, 409, { error: 'Alle 30 Plätze sind belegt. Bitte zuerst einen Platz freigeben.' })
+          return
+        }
+        await createBackupFile()
+      }
       await writeStructuredSave(save)
-      await pruneSavesToRetentionLimit(MAX_SAVED_GAMES)
+      if (catalog.length >= MAX_SAVED_GAMES && oldest) await deleteSaveById(oldest.id)
       sendJson(res, 201, summaryResponse(toSummary(save)))
       return
     }
@@ -5755,6 +5792,25 @@ async function handleSaveApi(
       return
     }
 
+    if (req.method === 'GET' && parts[3] === 'board') {
+      const meta = await readStructuredSaveMeta(saveId)
+      const progress = meta ? await readStructuredSaveProgress(saveId,meta.generation) : (await readLegacySaveById(saveId))?.progress
+      const state = progress?.puzzleState as { board?: number[] } | undefined
+      return sendJson(res, 200, state?.board ?? null)
+    }
+    if (req.method === 'PATCH' && parts.length === 3) {
+      const body = await readJsonBody(req) as { name?: string; pinned?: boolean }
+      const save = await readSaveById(saveId)
+      if (!save) return sendJson(res, 404, { error: 'Spielstand nicht gefunden' })
+      if (typeof body.pinned === 'boolean') save.pinned = body.pinned
+      if (typeof body.name === 'string' && body.name.trim()) {
+        save.name = body.name.trim().slice(0, 100)
+        save.titleSource = 'manual'
+        delete save.aiTitle
+      }
+      await writeStructuredSave(save)
+      return sendJson(res, 200, summaryResponse(toSummary(save)))
+    }
     if (req.method === 'GET' && parts.length === 4 && parts[3] === 'preview') {
       // Für die Detailansicht nur das fertige Spielbild lesen, ohne Original und Zugverlauf.
       const croppedImage = await readTextFile(saveCroppedImagePath(saveId))
@@ -5808,18 +5864,19 @@ async function handleSaveApi(
     }
 
     if (req.method === 'POST' && parts.length === 4 && parts[3] === 'title') {
-      const existing = await readSaveById(saveId)
+      const existing = await withStorage(dataDir(), () => readSaveById(saveId))
       if (!existing) {
         sendJson(res, 404, { error: 'Spielstand nicht gefunden' })
         return
       }
 
+      if (existing.titleSource === 'manual') return sendJson(res,200,summaryResponse(toSummary(existing)))
       const imageFingerprint =
         existing.imageFingerprint
         ?? createImageFingerprint(existing.previewImage)
         ?? createImageFingerprint(existing.croppedImage)
       const reusableTitle = imageFingerprint
-        ? await findReusableSaveTitleByFingerprint(imageFingerprint, existing.id)
+        ? await withStorage(dataDir(), () => findReusableSaveTitleByFingerprint(imageFingerprint, existing.id))
         : null
 
       if (reusableTitle) {
@@ -5895,7 +5952,8 @@ async function handleBackupApi(
     }
 
     if (req.method === 'POST' && parts.length === 3 && parts[2] === 'files') {
-      sendJson(res, 201, await createBackupFile())
+      const options = Number(req.headers['content-length']) > 0 ? await readJsonBody(req) as { preferences?: unknown } : {}
+      sendJson(res, 201, await createBackupFile(options.preferences))
       return
     }
 
@@ -5985,7 +6043,7 @@ async function handleGalleryApi(
   }
 
   function respond(gallery: StoredGalleryFile, status = 200) {
-    const response = toGalleryResponse(gallery)
+    const response = {...toGalleryResponse(gallery), ...(url.searchParams.get('overview')==='1' && {overview:true})}
     sendJson(res, status, url.searchParams.get('compact') === '1' ? packGallery(response) : response)
   }
 
@@ -5994,7 +6052,19 @@ async function handleGalleryApi(
   try {
     if (req.method === 'GET' && parts.length === 2) {
       const gallery = await readGalleryForDisplay()
-      respond(gallery)
+      if (url.searchParams.get('overview') === '1') {
+        const ids = new Map<string,string>()
+        const short = (value: string) => {
+          if (value.length < 120) return value
+          if (!ids.has(value)) ids.set(value,'overview-' + ids.size)
+          return ids.get(value)!
+        }
+        respond({...gallery, entries:gallery.entries.map(e=>({
+          ...e, sourceImage:null, motifKey:e.sourceImage ? short('image:' + e.sourceImage) : undefined,
+          ...(e.challengeTargetId && {challengeTargetId:short(e.challengeTargetId)}),
+          ...(e.estimatedChallengeTarget && {estimatedChallengeTarget:{...e.estimatedChallengeTarget,entryId:short(e.estimatedChallengeTarget.entryId)}}),
+        }))})
+      } else respond(gallery)
       return
     }
 
@@ -6172,6 +6242,10 @@ async function handleGalleryApi(
       }
 
       const gallery = await readGalleryFile()
+      if (body.id && gallery.entries.some(entry => entry.id === body.id)) {
+        respond(gallery, 200)
+        return
+      }
       const nowIso = new Date().toISOString()
       const moves = sanitizeCount(body.moves)
       const completedAt = typeof body.completedAt === 'string' && body.completedAt.length > 0
@@ -6519,7 +6593,19 @@ async function handleStatsApi(
         ghostUsageCount,
         heatmapUsageCount,
       })
-      const nowIso = new Date().toISOString()
+      const nowIso = typeof body.completedAt === 'string' && Number.isFinite(Date.parse(body.completedAt))
+        ? new Date(body.completedAt).toISOString() : new Date().toISOString()
+      const id = typeof body.id === 'string' && isValidSaveId(body.id) ? body.id : randomUUID()
+      const existing = stats.completionHistory.find(r => r.id === id)
+      if (existing) {
+        const difficulty = stats.byDifficulty.find(d => comparePuzzleConfig(d.config, existing.config) === 0)
+        if (!difficulty) throw Error('Stufe nicht gefunden')
+        sendJson(res, 200, { stats: toStatsResponse(stats), completion: existing,
+          difficultyStats: toDifficultyStatsResponse(difficulty, stats.completionHistory),
+          previousCompletion: null, previousRecentMedianMoves: null, previousRecentMedianTime: null,
+          isNewBestTime: false, isNewBestMoves: false, isNewBestCleanTime: false, isNewBestCleanMoves: false })
+        return
+      }
       const previousHistory = getCompletionHistoryForConfig(stats.completionHistory, body.config)
       const previousCompletion = previousHistory[0] ?? null
       const previousRecentMedianMoves = previousHistory.length > 0
@@ -6529,7 +6615,7 @@ async function handleStatsApi(
         ? calculateRecentMedian(previousHistory.map((entry) => entry.time))
         : null
       const completion: StoredCompletionRecord = {
-        id: randomUUID(),
+        id,
         completedAt: nowIso,
         previewImage: sanitizeOptionalPreviewImage(body.previewImage),
         config: body.config,
@@ -6730,7 +6816,32 @@ async function handleMusicApi(
   }
 }
 
-async function handleApiRequest(
+async function handleApiRequest(base: string, ...args: Parameters<typeof dispatchApiRequest>) {
+  const [req, res] = args
+  const url = new URL(req.url ?? '/', 'http://localhost')
+  if (url.pathname === '/api/ai-provider') {
+    const config = args[5]
+    sendJson(res,200,{provider:config.apiKey ? config.provider : 'Kein Anbieter eingerichtet', fallback:config.openRouterFallback?.provider})
+    return
+  }
+  if (!/^\/api\/(saves|stats|gallery|collections|backup)(\/|$)/.test(url.pathname)) return dispatchApiRequest(...args)
+  const profile = req.headers['x-puzzle-profile'] || (url.pathname.endsWith('/preview') ? url.searchParams.get('profile') : null)
+  if (profile && (typeof profile !== 'string' || !/^[a-f0-9-]{36}$/.test(profile))) {
+    sendJson(res, 400, { error: 'Ungültiges Profil.' })
+    return
+  }
+  const root = typeof profile === 'string' && profile ? path.join(base, 'spielerprofile', profile) : base
+  try {
+    // Provider requests wait outside the write queue. Their read and commit phases re-enter separately.
+    const remote = req.method === 'POST' && /^\/api\/(?:saves\/[^/]+\/title|gallery\/(?:[^/]+\/analyze|win-effect-tags))$/.test(url.pathname)
+    const run = remote ? inDirectory : withStorage
+    await run(path.join(root, 'spielstaende'), () => dispatchApiRequest(...args))
+  } catch (error) {
+    if (!res.headersSent) sendJson(res, 500, { error: error instanceof Error ? error.message : 'Speicherfehler' })
+  }
+}
+
+async function dispatchApiRequest(
   req: IncomingMessage,
   res: ServerResponse,
   next: () => void,
@@ -6789,7 +6900,7 @@ async function handleApiRequest(
   next()
 }
 
-export function apiPlugin(options: LocalApiPluginOptions = {}): Plugin {
+export function apiPlugin(options: LocalApiPluginOptions = {}, base = ROOT_DIR): Plugin {
   const musicProviderCoordinator = new MusicProviderCoordinator(options.jamendoClientId ?? '')
   const generatedImageConfig: GeneratedImageConfig = {
     pollinations: {
@@ -6824,12 +6935,12 @@ export function apiPlugin(options: LocalApiPluginOptions = {}): Plugin {
     name: 'schiebepuzzle-local-api',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        void handleApiRequest(req, res, next, musicProviderCoordinator, generatedImageConfig, geminiGalleryConfig)
+        void handleApiRequest(base, req, res, next, musicProviderCoordinator, generatedImageConfig, geminiGalleryConfig)
       })
     },
     configurePreviewServer(server) {
       server.middlewares.use((req, res, next) => {
-        void handleApiRequest(req, res, next, musicProviderCoordinator, generatedImageConfig, geminiGalleryConfig)
+        void handleApiRequest(base, req, res, next, musicProviderCoordinator, generatedImageConfig, geminiGalleryConfig)
       })
     },
   }

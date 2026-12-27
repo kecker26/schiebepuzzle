@@ -1,7 +1,7 @@
 import type { PuzzleCompletionRecord as Run, SolvedGalleryEntry } from '../../types'
 import { getCompletionExtraMoves, getStatsDifficultyKey, formatTime } from './uploadUtils'
 
-export const metrics = { time: 'Zeit', actions: 'Aktionen', moves: 'Netto-Züge', corrections: 'Korrekturen' }
+export const metrics = { time: 'Zeit', actions: 'Aktionen', moves: 'Netto-Züge', corrections: 'Zusatzaktionen' }
 export type Metric = keyof typeof metrics
 export type RunIndex = Map<string, SolvedGalleryEntry>
 

@@ -349,10 +349,10 @@ export function getChallengeMedalExplanation(
     return 'Challenge abgeschlossen, aber diese Vorlage enthält keine erreichbaren Medaillenziele.'
   }
   if (medal === null) return 'Challenge abgeschlossen, aber kein Ziel der Vorlage strikt unterboten.'
-  if (medal === 'diamond') return 'Clean gelöst und beide Ziele um mindestens 40 % unterboten.'
-  if (medal === 'gold') return 'Clean gelöst und beide Ziele um mindestens 20 % unterboten.'
-  if (medal === 'silver') return 'Clean gelöst und beide Ziele der Vorlage strikt unterboten.'
-  return 'Clean gelöst und genau ein Ziel der Vorlage strikt unterboten.'
+  if (medal === 'diamond') return 'Ohne Hilfen gelöst und beide Ziele um mindestens 40 % unterboten.'
+  if (medal === 'gold') return 'Ohne Hilfen gelöst und beide Ziele um mindestens 20 % unterboten.'
+  if (medal === 'silver') return 'Ohne Hilfen gelöst und beide Ziele der Vorlage strikt unterboten.'
+  return 'Ohne Hilfen gelöst und genau ein Ziel der Vorlage strikt unterboten.'
 }
 
 export function isChallengeCleanRun(metrics: {

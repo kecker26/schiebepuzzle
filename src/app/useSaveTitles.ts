@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { generateSavedGameTitle } from '../services/SaveService.ts'
+import { editSave, generateSavedGameTitle } from '../services/SaveService.ts'
 import type { SavedGameSummary } from '../types/index'
 
 export function needsSaveTitle(save: SavedGameSummary): boolean {
+  if (save.titleSource === 'manual') return false
   const status = save.aiTitle?.status
   if (save.titleSource === 'gemini' || save.titleSource === 'reused' || status === 'generated' || status === 'reused') {
     return false
@@ -22,6 +23,7 @@ function titleFailure(save: SavedGameSummary): string {
 }
 
 export interface SaveTitleActions {
+  edit?: (id: string, patch: { name?: string; pinned?: boolean }) => void
   pending: ReadonlySet<string>
   result: string | null
   progress: string | null
@@ -104,5 +106,11 @@ export function useSaveTitles(
     }
   }, [request])
 
-  return { startAutomatic, pending, progress, result, retry }
+  async function edit(id: string, patch: { name?: string; pinned?: boolean }) {
+    try {
+      const updated = await editSave(id, patch)
+      setSaves(prev => prev.map(item => item.id === id ? updated : item))
+    } catch { setResult('Änderung konnte nicht gespeichert werden.') }
+  }
+  return { startAutomatic, pending, progress, result, retry, edit }
 }

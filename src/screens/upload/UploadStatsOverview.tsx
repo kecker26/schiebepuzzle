@@ -64,7 +64,8 @@ export default function UploadStatsOverview({
       <section className="level-comparison" aria-label="Stufenvergleich">
         <div className="level-heading">
           <h3>Stufenvergleich</h3>
-          <button type="button" aria-pressed={!level} onClick={() => onSelect(null)}>
+          <button type="button" aria-pressed={!level} onClick={() => onSelect(null)}
+            data-app-tooltip={level ? 'Filter zurücksetzen und alle Stufen vergleichen' : 'Alle Stufen sind ausgewählt'}>
             <RotateCcw aria-hidden="true" />Alle Stufen
           </button>
         </div>

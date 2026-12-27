@@ -1,7 +1,12 @@
+import { getSavedGamePreviewUrl } from '../services/SaveService'
+import PlayerHub, { Tutorial } from '../components/PlayerHub'
+import { BoardFrame } from '../components/PracticeBoard'
+import { loadPreference } from '../app/playerProfile'
+import { requestJson } from '../services/api/apiClient'
 import { AnimatePresence } from 'motion/react'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { type AppContextMenuHandler, type AppContextMenuRequest } from '../app/appContextMenu.ts'
-import { ChevronDown, ChevronRight, Clock, Gem, Grid2X2, Medal, Play, Plus, Power } from 'lucide-react'
+import { ChevronDown, ChevronRight, Clock, Gem, Grid2X2, Medal, Play, Power, RotateCcw } from 'lucide-react'
 import panorama from '../assets/start-panorama.webp'
 import { handleDirectionalFocusNavigation } from '../app/directionalFocusNavigation.ts'
 import CompactContextMenu, { type ContextMenuItem, type ContextMenuPosition } from '../components/CompactContextMenu.tsx'
@@ -29,6 +34,7 @@ interface StartScreenMedalHuntAction {
 }
 
 interface StartScreenProps {
+  goals?: React.ReactNode
   onStart: () => void
   onResumeSession?: () => void
   onOpenGalleryMedalFilter?: (medal: ChallengeMedal) => void
@@ -40,7 +46,7 @@ interface StartScreenProps {
   startPalette?: ImageThemePalette | null
   startPaletteSource?: string | null
   registerAppContextMenuHandler: (handler: AppContextMenuHandler | null) => void
-  resumeGame?: Pick<SavedGameSummary, 'name' | 'config' | 'previewImage'> & { time: string }
+  resumeGame?: { id?: string } & Pick<SavedGameSummary, 'name' | 'config' | 'previewImage'> & { time: string }
   resumeActionLabel?: string | null
   resumeActionDetail?: string | null
   resumeActionMedalDetail?: string | null
@@ -85,6 +91,7 @@ const getCountLabel = (value: number, singular: string, plural: string) => (
 )
 
 export default function StartScreen({
+  goals,
   onStart,
   onResumeSession,
   onOpenGalleryMedalFilter,
@@ -106,7 +113,15 @@ export default function StartScreen({
   solvedCount,
   galleryCount,
 }: StartScreenProps) {
-  const resumeButtonRef = useRef<HTMLButtonElement | null>(null)
+  const [snapshot, setSnapshot] = useState<{id: string; board: number[]} | null>(null)
+  useEffect(() => {
+    const id = resumeGame?.id
+    if (!id || loadPreference('hideBoard',false)) return
+    let active = true
+    void requestJson<number[]>('/api/saves/' + encodeURIComponent(id) + '/board')
+      .then(board => { if (active && Array.isArray(board)) setSnapshot({ id, board }) }).catch(() => undefined)
+    return () => { active = false }
+  }, [resumeGame?.id])
   const startButtonRef = useRef<HTMLButtonElement | null>(null)
   const resumeDetailId = useId()
   const [contextMenuPosition, setContextMenuPosition] = useState<ContextMenuPosition | null>(null)
@@ -153,16 +168,15 @@ export default function StartScreen({
 
   useEffect(() => {
     const frameId = window.requestAnimationFrame(() => {
-      if (document.activeElement === document.body || document.activeElement === startButtonRef.current) {
-        const primary = hasResumeAction ? resumeButtonRef : startButtonRef
-        primary.current?.focus({ preventScroll: true })
+      if (document.activeElement === document.body) {
+        startButtonRef.current?.focus({ preventScroll: true })
       }
     })
 
     return () => {
       window.cancelAnimationFrame(frameId)
     }
-  }, [hasResumeAction])
+  }, [])
 
   const handleOpenContextWindow = useCallback((event: React.MouseEvent<HTMLElement>) => {
     openContextWindow({
@@ -235,34 +249,37 @@ export default function StartScreen({
           )}
         </div>
         <div className="start-screen-board">
-          <StartScreenAnimatedBoard imageSrc={resumeGame?.previewImage || heroImage || panorama} />
+          {resumeGame && loadPreference('hideBoard',false) ? <span>Vorschau verdeckt</span>
+            : resumeGame && snapshot && snapshot.id === resumeGame.id && resumeGame.previewImage
+              ? <BoardFrame board={snapshot.board} config={resumeGame.config} image={resumeGame.previewImage} original={getSavedGamePreviewUrl(resumeGame.id)} />
+              : <StartScreenAnimatedBoard imageSrc={resumeGame?.previewImage || heroImage || panorama} />}
         </div>
       </div>
 
       <AnimatedStaggerGroup className="start-screen-actions" level="subtle" onKeyDown={handleDirectionalFocusNavigation}>
+        <AnimatedButton
+          ref={startButtonRef}
+          className="start-screen-button start-screen-button-primary"
+          data-page-primary-focus="true"
+          onClick={onStart}
+          data-app-tooltip="Zur Bildauswahl wechseln und ein neues Puzzle vorbereiten."
+          reveal
+        >
+          <Play aria-hidden="true" /> Spiel starten
+        </AnimatedButton>
         {hasResumeAction && (
           <AnimatedButton
-            ref={resumeButtonRef}
-            className="start-screen-button start-screen-button-primary"
-            data-page-primary-focus="true"
+            className="start-screen-button start-screen-resume"
             aria-describedby={resumeDetailId}
             onClick={onResumeSession}
             data-app-tooltip={resumeGame ? 'Stellt die zuletzt automatisch gesicherte Runde wieder her.' : resumeActionDetail}
             reveal
           >
-            <Play aria-hidden="true" /> {resumeActionLabel}
+            <RotateCcw aria-hidden="true" /> Fortsetzen
           </AnimatedButton>
         )}
-        <AnimatedButton
-          ref={startButtonRef}
-          className={'start-screen-button' + (hasResumeAction ? '' : ' start-screen-button-primary')}
-          data-page-primary-focus={hasResumeAction ? undefined : 'true'}
-          onClick={onStart}
-          data-app-tooltip="Zur Bildauswahl wechseln und ein neues Puzzle vorbereiten."
-          reveal
-        >
-          <Plus aria-hidden="true" /> Spiel starten
-        </AnimatedButton>
+        {goals}
+        <PlayerHub />
         <AnimatedButton
           className="start-screen-button start-screen-exit"
           onClick={onQuit}
@@ -278,17 +295,18 @@ export default function StartScreen({
       <div className="start-screen-progress">
         <section>
           <h2>Dein Fortschritt</h2>
+          {!solvedCount ? <div className="player-row"><Tutorial /><span>Verschiebe benachbarte Kacheln ins Leerfeld. Nach dem ersten Sieg siehst du hier deinen Fortschritt.</span></div> :
           <dl className="start-screen-stats">
             {startStats.map((stat) => (
               <div key={stat.key}>
                 <dt>{stat.label}</dt>
-                <dd>{stat.value}</dd>
+                <dd>{stat.value}{stat.key === 'saved-games' && savedGamesCount>=28 ? ' / 30' : ''}</dd>
               </div>
             ))}
-          </dl>
+          </dl>}
         </section>
 
-        {(hasMedalHuntAction || hasMedalCounts) && (
+        {(hasMedalHuntAction || (hasMedalCounts && solvedCount > 0)) && (
           <section aria-label="Medaillen und nächste Ziele">
             {hasMedalHuntAction && medalHuntAction ? (
               <AnimatedButton

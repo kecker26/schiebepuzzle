@@ -1,4 +1,5 @@
-import { ClipboardList, Maximize2, Minimize2, Search, SlidersHorizontal, RotateCcw } from 'lucide-react'
+import { CalendarDays, ClipboardList, LayoutGrid, Lightbulb, Maximize2, Minimize2, Search, SlidersHorizontal } from 'lucide-react'
+import { StatsReset } from './StatsControls'
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAccessibilityAnnouncer } from '../../app/accessibilityAnnouncer.tsx'
 import AnimatedButton from '../../motion/AnimatedButton.tsx'
@@ -85,15 +86,15 @@ const HISTORY_SORT_LABELS: Record<HistorySortKey, string> = {
   difficulty: 'Stufe',
   time: 'Zeit',
   moves: 'Züge',
-  extraMoves: 'Korrekturen',
+  extraMoves: 'Zusatzaktionen',
   assistanceMode: 'Laufart',
 }
 
 const HISTORY_COLUMN_HELP: Partial<Record<HistorySortKey, string>> = {
   time: 'Die gespeicherte Laufzeit des einzelnen Siegs.',
   moves: 'Netto-Züge sind die eigentlichen Puzzle-Züge bis zur Lösung.',
-  extraMoves: 'Korrekturen (Undos) sind die Differenz aus Gesamtaktionen und Netto-Zügen. Nur mit Laufprofilen berechenbar.',
-  assistanceMode: 'Clean bedeutet ohne Hilfe. Hinweise und Auto-Zug markieren unterstützte Läufe. Legacy hat kein vollständiges Laufprofil.',
+  extraMoves: 'Zusatzaktionen sind die Differenz aus Gesamtaktionen und Netto-Zügen. Nur mit Laufprofilen berechenbar.',
+  assistanceMode: 'Hinweise, Auto-Züge, Geisterbild und Heatmap zählen als Hilfen. Ältere Läufe können ohne Profil vorliegen.',
 }
 
 
@@ -193,11 +194,11 @@ function formatCountLabel(count: number, singular: string, plural: string): stri
 function getAssistanceBadgeMeta(entry: PuzzleCompletionRecord): AssistanceBadgeMeta {
   if (!entry.hasDetailedProfile) {
     return {
-      label: 'Legacy',
+      label: 'Ohne Profil',
       tone: 'legacy',
       icon: 'L',
       detail: 'ohne Laufprofil',
-      title: 'Legacy: ohne Laufprofil',
+      title: 'Ohne Profil: ohne Laufprofil',
     }
   }
 
@@ -205,7 +206,7 @@ function getAssistanceBadgeMeta(entry: PuzzleCompletionRecord): AssistanceBadgeM
     entry.hintCount > 0 ? formatCountLabel(entry.hintCount, 'Hinweis', 'Hinweise') : null,
     entry.suggestedMoveCount > 0 ? `${entry.suggestedMoveCount} Auto` : null,
     (entry.ghostUsageCount ?? 0) > 0
-      ? `${entry.ghostUsageCount}x Ghost / ${Math.round((entry.ghostUsageDurationMs ?? 0) / 1000)}s`
+      ? `${entry.ghostUsageCount}x Geisterbild / ${Math.round((entry.ghostUsageDurationMs ?? 0) / 1000)}s`
       : null,
     (entry.heatmapUsageCount ?? 0) > 0
       ? `${entry.heatmapUsageCount}x Heatmap / ${Math.round((entry.heatmapUsageDurationMs ?? 0) / 1000)}s`
@@ -219,7 +220,7 @@ function getAssistanceBadgeMeta(entry: PuzzleCompletionRecord): AssistanceBadgeM
       tone: 'clean',
       icon: 'C',
       detail: detail || null,
-      title: detail ? `Clean, Ghost separat: ${detail}` : 'Clean: ohne Hilfen',
+      title: detail ? `Erfasste Hilfen: ${detail}` : 'Ohne Hilfen',
     }
   }
 
@@ -599,6 +600,7 @@ export default function UploadStatsHistorySection({
       actions={completionHistory.length > 0 && (
         <>
         <div className="dashboard-filter-row" role="group" aria-label="Verlauf filtern">
+          <LayoutGrid aria-hidden />
           {historyFilterOptions.map((filterOption) => (
             <AnimatedChipButton
               key={filterOption.id}
@@ -611,6 +613,10 @@ export default function UploadStatsHistorySection({
             </AnimatedChipButton>
           ))}
         </div>
+        {(historyFilter !== 'all' || extraCount > 0) && <StatsReset onReset={() => {
+          changeFilters({})
+          onHistoryFilterChange('all')
+        }} />}
         {!full && <button type="button" className={extraCount ? 'is-active' : ''} aria-expanded={more}
           onClick={() => setMore(!more)}><SlidersHorizontal /> Filter{extraCount ? ` (${extraCount})` : ''}</button>}
         <button type="button" aria-pressed={full} onClick={() => setFull(!full)}>
@@ -639,6 +645,8 @@ export default function UploadStatsHistorySection({
                 const { label, options } = runFilters[key]
                 return <label key={key}>
                   <span>{label}</span>
+                  {key === 'days' && <CalendarDays aria-hidden />}
+                  {key === 'aid' && <Lightbulb aria-hidden />}
                   <select aria-label={label} value={filters[key] ?? ''} className={filters[key] ? 'selected' : ''}
                     onChange={event => changeFilters({ ...filters, [key]: event.target.value })}>
                     <option value="">{label}</option>
@@ -646,9 +654,6 @@ export default function UploadStatsHistorySection({
                   </select>
                 </label>
               })}
-              <button type="button" onClick={() => { changeFilters({}); onHistoryFilterChange('all') }}>
-                <RotateCcw /> Zurücksetzen
-              </button>
             </div>
           )}
           <div className="run-results">
@@ -757,12 +762,12 @@ export default function UploadStatsHistorySection({
                             className="stats-table-sort"
                             data-history-sort-key="extraMoves"
                             interaction="chip"
-                            data-app-tooltip="Nach Korrekturen sortieren: Aktionen minus Netto-Züge."
+                            data-app-tooltip="Nach Zusatzaktionen sortieren: Aktionen minus Netto-Züge."
                             data-app-tooltip-position="top"
                             onClick={() => handleSort('extraMoves')}
                             onKeyDown={handleSortButtonKeyDown}
                           >
-                            {renderHistoryHeaderLabel('Korrekturen')}
+                            {renderHistoryHeaderLabel('Zusatzaktionen')}
                             <span className="stats-table-sort-indicator" aria-hidden="true">
                               {getSortIndicator('extraMoves', sortKey, sortDirection)}
                             </span>
@@ -886,13 +891,13 @@ export default function UploadStatsHistorySection({
                             </span>
                             {historyEntry.extraMovesValue !== null && historyEntry.extraMovesValue > 0 ? (
                               <div className="stats-data-badges">
-                                <span className={extraMovesBadgeClassName} style={difficultyCellStyle} title="Korrekturen (Undos)">
-                                  +{historyEntry.extraMovesValue} Korr.
+                                <span className={extraMovesBadgeClassName} style={difficultyCellStyle} title={historyEntry.entry.undoCount+' Rücknahmen, '+historyEntry.entry.redoCount+' Wiederholungen'}>
+                                  {historyEntry.entry.undoCount} zurück · {historyEntry.entry.redoCount} vor
                                 </span>
                               </div>
                             ) : (
                               <span className="stats-data-cell-copy">
-                                {historyEntry.extraMovesValue === null ? 'kein Laufprofil' : 'cleaner Zugweg'}
+                                {historyEntry.extraMovesValue === null ? 'kein Laufprofil' : 'Keine Zusatzaktionen'}
                               </span>
                             )}
                           </td>

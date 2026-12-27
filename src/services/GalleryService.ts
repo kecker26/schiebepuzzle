@@ -21,7 +21,8 @@ async function requestGallery(path: string, init?: RequestInit) {
   return unpackGallery(response)
 }
 
-export async function loadSolvedGallery(): Promise<SolvedGallery> {
+export async function loadSolvedGallery(overview = false): Promise<SolvedGallery> {
+  if (overview) return unpackGallery(await requestJson<SolvedGallery | CompactGallery>('/api/gallery?compact=1&overview=1'))
   return requestGallery('/api/gallery')
 }
 
